@@ -77,7 +77,7 @@ namespace KerbalNews.KSP
             var top = state.Articles.OrderByDescending(a => a.Significance).First();
             var ama = state.Forum.First(t => t.Kind == "ama");
             var urls = new List<string> { Sites.Home, Sites.ArticleUrl(top), "kerbnet.kb", Sites.ForumHost, Sites.ForumHost + "/t/" + ama.Id, Sites.ForumHost + "/submit",
-                "tracker.kb", "agency.kb", "agency.kb/assistant", "agency.kb/ledger", "agency.kb/mods", Sites.EngineeringHost, "settings.kb", "telemetry.kb", Sites.Home + "/search?q=mun", Sites.Home + "/polls", Sites.PressHost, Sites.GalleryHost, Sites.LiveHost };
+                "tracker.kb", "agency.kb", "agency.kb/assistant", "agency.kb/ledger", "agency.kb/mods", Sites.EngineeringHost, Sites.CrewHost, "settings.kb", "telemetry.kb", Sites.Home + "/search?q=mun", Sites.Home + "/polls", Sites.PressHost, Sites.GalleryHost, Sites.LiveHost };
             var rumor = state.Articles.FirstOrDefault(a => a.Outlet == "kraken");
             if (rumor != null) urls.Add(Sites.ArticleUrl(rumor));
             urls.AddRange(Outlets.All.Select(o => o.Domain));
@@ -614,6 +614,10 @@ namespace KerbalNews.KSP
             while (Time.realtimeSinceStartup - start < 90 && eng.CrewChatBusy != "") yield return new WaitForSeconds(1);
             var answer = val.Chat.Skip(lines).LastOrDefault(m => m.Role == "crew");
             Check(answer != null && !answer.Text.StartsWith("("), "crew chat: Valentina answered in " + (Time.realtimeSinceStartup - start).ToString("0") + " s" + (answer != null ? ": " + answer.Text : ""));
+            Log("  crew chat: Valentina is \"" + NewsEngine.Persona(val).Name + "\"; real roster: " + state.Crew.Values.Count(c => c.OnRoster) + " kerbals, " + state.Crew.Values.Count(c => c.Flight != null) + " with live flight readings, "
+                + state.Crew.Values.Count(c => c.Flight != null && c.Flight.SignalKnown) + " with a known signal state");
+            yield return Go(Sites.CrewUrl("Valentina Kerman"));
+            yield return Shot("ai-crewline");
 
             // Booking: the assistant schedules her for an interview.
             yield return Go("agency.kb/assistant");   // the ask box only exists on the assistant page

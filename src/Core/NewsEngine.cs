@@ -468,6 +468,7 @@ namespace KerbalNews
                     if (!reps.Contains(a.Reporter) && reps.Count < 4) reps.Add(a.Reporter);
                 }
                 State.Articles.Add(a);
+                RememberInterview(a, story);
             }
             double first = cov.Articles.Count > 0 ? cov.Articles.Min(a => a.PublishedUT) : ut;
             for (int i = 0; i < cov.Social.Count; i++)

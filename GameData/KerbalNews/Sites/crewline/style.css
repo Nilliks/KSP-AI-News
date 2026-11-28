@@ -1,0 +1,68 @@
+body { background: #f4f2fa; color: #1d1d1b; }
+a { color: #1a4f8b; }
+.head { background: #4a3391; padding: 10px 20px; display: flex; align-items: center; gap: 16px; }
+.head h1 { color: #ffffff; font-size: 22px; margin-bottom: 0px; }
+.head p { color: #e3dcf5; font-size: 13px; margin-bottom: 0px; }
+.brandrow { display: flex; align-items: center; gap: 10px; }
+.priv { color: #e3dcf5; font-size: 12px; }
+.spacer { flex: 1; }
+.pad { padding: 20px; }
+.cols { display: flex; gap: 14px; padding: 14px 18px; }
+.roster { width: 176px; }
+.talk { flex: 1; }
+.knows { width: 196px; }
+.lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #5d5870; margin-top: 4px; margin-bottom: 5px; }
+.who { display: flex; gap: 8px; align-items: center; background: #ffffff; color: #1d1d1b; padding: 6px 8px; margin-bottom: 5px; border-left: 3px solid #ffffff; text-decoration: none; }
+.who.sel { border-left: 3px solid #4a3391; }
+.who.lost { background: #ecebe6; border-left: 3px solid #ecebe6; color: #5d5870; }
+.wt { flex: 1; display: flex; flex-direction: column; }
+.wt b { font-size: 14px; }
+.sub { font-size: 12px; color: #5d5870; }
+.fly { font-size: 12px; color: #1f5131; }
+.av { width: 30px; height: 30px; color: #ffffff; font-weight: bold; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+.av.p { background: #b0562a; }
+.av.e { background: #8a6a12; }
+.av.s { background: #1d6a8a; }
+.av.x { background: #8a8478; }
+.av.lg { width: 52px; height: 52px; font-size: 18px; }
+.hd { background: #ffffff; padding: 10px 12px; display: flex; gap: 12px; align-items: flex-start; margin-bottom: 8px; }
+.nm { flex: 1; display: flex; flex-direction: column; }
+.nm b { font-size: 19px; }
+.per { font-size: 13px; margin-top: 4px; }
+.per b { font-size: 13px; }
+.meta { font-size: 12px; color: #5d5870; }
+.stats { width: 150px; }
+.stat { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 4px; }
+.stat span { width: 62px; }
+.bar { flex: 1; height: 6px; background: #e6e2f0; }
+.bar div { height: 6px; background: #4a3391; }
+.tags { display: flex; gap: 4px; flex-wrap: wrap; }
+.tag { background: #1d1d1b; color: #ffffff; padding: 1px 6px; font-size: 11px; }
+.sig { background: #e2f0e7; color: #1f5131; padding: 5px 10px; font-size: 12px; margin-bottom: 8px; }
+.sigoff { background: #f7e4e0; color: #8f2418; }
+.press { background: #fff3dc; color: #5a3a00; padding: 6px 10px; font-size: 13px; margin-bottom: 8px; }
+.chat { margin-bottom: 8px; }
+.day { text-align: center; font-size: 12px; color: #5d5870; margin-bottom: 6px; }
+.msg { padding: 8px 12px; margin-bottom: 8px; font-size: 15px; }
+.msg p { margin-bottom: 4px; }
+.you { background: #dbe6f1; margin-left: 70px; }
+.them { background: #ffffff; margin-right: 50px; }
+.by { font-size: 12px; color: #5d5870; margin-bottom: 2px; }
+.sysnote { font-size: 12px; color: #5d5870; font-style: italic; text-align: center; margin-bottom: 8px; }
+.sysnote p { margin-bottom: 2px; }
+.status { color: #5d5870; font-style: italic; font-size: 13px; margin-bottom: 8px; }
+.quick { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.qa { background: #ffffff; color: #1a4f8b; border: 1px solid #dcd6ea; padding: 5px 9px; font-size: 13px; text-decoration: none; }
+.sendrow { display: flex; gap: 8px; align-items: center; }
+.sendrow input { flex: 1; font-size: 15px; background: #ffffff; color: #1d1d1b; }
+.btn { background: #4a3391; color: #ffffff; font-weight: bold; padding: 8px 18px; }
+.blocked { background: #f7e4e0; color: #8f2418; padding: 8px 12px; font-size: 13px; }
+.foot { display: flex; gap: 14px; align-items: center; margin-top: 8px; }
+.small { font-size: 12px; }
+.warn { background: #fff3dc; color: #5a3a00; padding: 8px 12px; }
+.kbox { background: #ffffff; padding: 8px 10px; margin-bottom: 8px; }
+.r { display: flex; gap: 8px; font-size: 13px; margin-bottom: 3px; }
+.r span { flex: 1; color: #5d5870; }
+.kt { font-size: 12px; font-weight: bold; margin-top: 4px; margin-bottom: 3px; }
+.kl { font-size: 12px; margin-bottom: 4px; }
+.dim { color: #5d5870; }

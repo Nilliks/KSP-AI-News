@@ -394,6 +394,10 @@ namespace KerbalNews
             var o = FindOutlet(Arg(a, "outlet")) ?? Outlets.Get("herald");
             string who = Arg(a, "kerbal", "the director");
             string topic = ResponseParser.Clip(Arg(a, "topic", "the program"), 600);
+            // A real kerbal on the roster talks as themselves: their personality, their memory of talks with the director, and any coaching.
+            var real = FindKerbal(who);
+            if (real != null && !real.Dead)
+                return ScheduleAppearance(new Dictionary<string, object> { { "kerbal", real.Name }, { "kind", "interview" }, { "outlet", o.Id }, { "when", Arg(a, "when", "now") }, { "topic", topic } }, ut);
             var interviewer = Tie(o.Id, Arg(a, "reporter", null), 3, "got an exclusive interview with " + who, ut);
             var d = Log("interview", "Exclusive interview with " + who + " for " + o.Name + ": " + ResponseParser.Clip(topic, 60), 0, false, ut);
             d.Target = o.Id;

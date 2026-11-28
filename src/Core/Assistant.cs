@@ -183,7 +183,7 @@ ACTIONS:
 - town_hall {title, body, questions?: 3-10}: open a town hall Q&A on Snackboard.
 - release_photo {photo, caption?}: make a private gallery photo public.
 - add_lore {text}: add an entry to the lore journal (becomes canon for the press).
-- interview {outlet, kerbal, topic}: give one outlet an exclusive interview with a named kerbal. Rival outlets may grumble.
+- interview {outlet, kerbal, topic, when?}: give one outlet an exclusive interview. With a real kerbal from the roster it is booked like schedule_appearance (default: right away) and the kerbal speaks as themselves: their personality, what the director has told them in crew chat, and any coaching. With anyone else (the director, a spokesperson) it simply runs within a day.
 - schedule_appearance {kerbal, kind: interview|briefing, outlet? (interview), outlets?: [ids] (briefing), when, topic}: book one of the crew (a real kerbal on the roster) for a future interview with one outlet or a press briefing. when: ""tomorrow"", ""in 3 days"", ""day 120"", ""in 6 hours"". The director can then coach the kerbal in crew chat; how well they stick to it depends on their personality.
 - cancel_appearance {kerbal or appearance id}: call off a scheduled interview or briefing. The outlet will be annoyed.
 - respond {article, stance: deny|no_comment|confirm, statement?}: the agency's official response to a specific story.

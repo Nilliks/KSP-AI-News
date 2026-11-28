@@ -408,9 +408,73 @@ namespace KerbalNews.KSP
                 {
                     p.VesselName = Names.Of(ves);
                     p.Where = WhereText(ves);
+                    try { p.Flight = FlightFacts(ves); } catch (Exception) { p.Flight = null; }
                 }
                 Engine.SyncCrew(p);
             }
+        }
+
+        /// <summary>The craft's live readings for crew chat. Works for craft that are not loaded too (fewer numbers). Anything the game cannot say stays at -1.</summary>
+        static CrewFlight FlightFacts(Vessel v)
+        {
+            var f = new CrewFlight();
+            bool landed = v.situation == Vessel.Situations.LANDED || v.situation == Vessel.Situations.SPLASHED || v.situation == Vessel.Situations.PRELAUNCH;
+            if (!double.IsNaN(v.altitude) && !double.IsInfinity(v.altitude)) f.AltitudeM = landed ? -1 : Math.Max(0, v.altitude);
+            if (v.loaded) f.SpeedMs = landed || v.situation == Vessel.Situations.FLYING ? v.srfSpeed : v.obt_speed;
+            else if (!landed && v.obt_speed > 1) f.SpeedMs = v.obt_speed;
+            if (double.IsNaN(f.SpeedMs)) f.SpeedMs = -1;
+            if (v.loaded && v.VesselDeltaV != null && v.VesselDeltaV.IsReady) f.DeltaV = Math.Max(0, v.VesselDeltaV.TotalDeltaVActual);
+            // Electric charge: live parts when loaded, the saved snapshot otherwise.
+            double have = 0, max = 0;
+            if (v.loaded && v.parts != null)
+            {
+                foreach (var part in v.parts)
+                    if (part != null && part.Resources != null)
+                        foreach (var r in part.Resources) if (r != null && r.resourceName == "ElectricCharge") { have += r.amount; max += r.maxAmount; }
+            }
+            else if (v.protoVessel != null && v.protoVessel.protoPartSnapshots != null)
+            {
+                foreach (var pp in v.protoVessel.protoPartSnapshots)
+                {
+                    var list = CraftReader.Get(pp, "resources") as System.Collections.IEnumerable;
+                    if (list == null) continue;
+                    foreach (var r in list)
+                    {
+                        if ((CraftReader.Get(r, "resourceName") as string) != "ElectricCharge") continue;
+                        object a = CraftReader.Get(r, "amount"), m = CraftReader.Get(r, "maxAmount");
+                        if (a is double && m is double) { have += (double)a; max += (double)m; }
+                    }
+                }
+            }
+            if (max > 0) f.ChargePct = Math.Max(0, Math.Min(100, have / max * 100));
+            double ut = Planetarium.GetUniversalTime();
+            if (v.launchTime > 0 && ut > v.launchTime) f.MissionSeconds = ut - v.launchTime;
+            else if (v.missionTime > 0) f.MissionSeconds = v.missionTime;
+            var crew = v.GetVesselCrew();
+            if (crew != null) foreach (var k in crew) if (k != null && !string.IsNullOrEmpty(k.name)) f.Aboard.Add(k.name);
+            // Light time home.
+            var home = FlightGlobals.GetHomeBody();
+            if (home != null)
+            {
+                Vector3d a = v.GetWorldPos3D(), b = home.position;
+                double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z, dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (!double.IsNaN(dist) && dist > 0) f.DelaySeconds = dist / 299792458.0;
+            }
+            // CommNet, read by name so a mod that replaces it (RemoteTech) simply leaves the signal unknown.
+            object on = CraftReader.Static(CraftReader.FindType("CommNet.CommNetScenario"), "CommNetEnabled");
+            bool editor = HighLogic.LoadedScene == GameScenes.EDITOR;
+            object conn = on is bool && (bool)on && !editor && Time.timeSinceLevelLoad > 10 ? CraftReader.Get(v, "Connection") : null;
+            if (conn != null)
+            {
+                object linked = CraftReader.Get(conn, "IsConnected"), strength = CraftReader.Get(conn, "SignalStrength");
+                if (linked is bool)
+                {
+                    f.SignalKnown = true; f.HasSignal = (bool)linked;
+                    if (strength is double) f.SignalPct = Math.Max(0, Math.Min(100, (double)strength * 100));
+                    else if (strength is float) f.SignalPct = Math.Max(0, Math.Min(100, (float)strength * 100));
+                }
+            }
+            return f;
         }
 
         static string WhereText(Vessel v)

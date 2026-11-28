@@ -769,6 +769,8 @@ namespace KerbalNews
         public double LastWorldUT = -1, LastWorldTipUT = -1;
         /// <summary>Kerbals booked for interviews and briefings.</summary>
         public List<CrewAppearance> Appearances = new List<CrewAppearance>();
+        /// <summary>Group chats with the whole crew of one craft, by craft name. The speaker's name is kept in each message's Actions field.</summary>
+        public Dictionary<string, List<AssistantMessage>> CrewGroups = new Dictionary<string, List<AssistantMessage>>();
         /// <summary>The engineering team's group chat and what they remember about the director's plans.</summary>
         public List<AssistantMessage> EngChat = new List<AssistantMessage>();
         /// <summary>The mission the director last asked the team to plan, and every crash or failure with its investigation.</summary>
@@ -954,6 +956,12 @@ namespace KerbalNews
             foreach (var mm in Mail) mm.Save(mail.AddNode("MSG"));
             var crew = n.AddNode("CREW");
             foreach (var c in Crew.Values) c.Save(crew.AddNode("KERBAL"));
+            foreach (var g in CrewGroups.Where(x => x.Value.Count > 0))
+            {
+                var gn = crew.AddNode("GROUP");
+                gn.AddText("vessel", g.Key);
+                foreach (var m in g.Value) m.Save(gn.AddNode("MSG"));
+            }
             foreach (var a in Anniversaries) n.Add("anniversary", a);
             n.Add("lastReviewYear", LastReviewYear);
             n.Add("lastAnniversaryCheck", LastAnniversaryCheckUT);
@@ -1087,6 +1095,11 @@ namespace KerbalNews
             }
             var crewNode = n.GetNode("CREW");
             if (crewNode != null) foreach (var cn in crewNode.GetNodes("KERBAL")) { var c = CrewFame.Load(cn); if (c.Name != "") s.Crew[c.Name] = c; }
+            if (crewNode != null) foreach (var gn in crewNode.GetNodes("GROUP"))
+            {
+                string vn = gn.GetText("vessel");
+                if (vn != "") s.CrewGroups[vn] = gn.GetNodes("MSG").Select(AssistantMessage.Load).ToList();
+            }
             foreach (var an in n.GetAll("anniversary")) s.Anniversaries.Add(an);
             s.LastReviewYear = n.GetInt("lastReviewYear", -1);
             s.LastAnniversaryCheckUT = n.GetDouble("lastAnniversaryCheck", -1);

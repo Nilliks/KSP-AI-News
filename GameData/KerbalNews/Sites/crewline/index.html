@@ -1,0 +1,64 @@
+<html><body>
+{{> netbar}}
+<div class="head"><div class="brandrow">{{#logo}}<img src="{{logo}}" alt="" width="32" height="32" style="width: 32px; height: 32px; flex-shrink: 0">{{/logo}}<h1>Crew Line</h1></div><p>{{agency}}'s internal line to its kerbonauts</p><span class="spacer"></span><span class="priv">Private. The press never sees these chats.</span></div>
+{{#off}}<div class="pad"><p class="warn">Crew chat is turned off. Turn "Talk to your crew" back on in <a href="settings.kb">Settings</a>.</p></div>{{/off}}
+{{#on}}
+<div class="cols">
+<div class="roster">
+  {{#groups}}<div class="lbl">{{title}}</div>
+  {{#items}}<a class="who{{#sel}} sel{{/sel}}{{#lost}} lost{{/lost}}" href="{{url}}"><span class="av {{cls}}">{{initials}}</span><span class="wt"><b>{{name}}</b><span class="{{#fly}}fly{{/fly}}{{^fly}}sub{{/fly}}">{{sub}}</span></span></a>{{/items}}{{/groups}}
+  {{#noCrew}}<p class="meta">No kerbals on the roster yet. They appear here once the game has been running for a few seconds.</p>{{/noCrew}}
+</div>
+{{#has}}
+<div class="talk">
+  <div class="hd">
+    <span class="av lg {{cls}}">{{initials}}</span>
+    <div class="nm"><b>{{name}}</b><span class="meta">{{meta}}{{#wiki}} · <a href="{{wiki}}">Kerbopedia page</a>{{/wiki}}</span>
+      {{#isKerbal}}<span class="per"><b>{{persona}}.</b> {{personaText}}</span><span class="meta">Habit: {{quirk}}.</span>{{/isKerbal}}
+      {{#isGroup}}<span class="per">{{members}}</span>{{/isGroup}}</div>
+    {{#isKerbal}}<div class="stats">
+      <div class="stat"><span>Courage</span><div class="bar"><div style="width: {{couragePct}}"></div></div></div>
+      <div class="stat"><span>Smartness</span><div class="bar"><div style="width: {{smartsPct}}"></div></div></div>
+      <div class="tags">{{#tags}}<span class="tag">{{.}}</span>{{/tags}}</div>
+    </div>{{/isKerbal}}
+  </div>
+  {{#signal}}<div class="sig{{#signalOff}} sigoff{{/signalOff}}">{{signal}}</div>{{/signal}}
+  {{#press}}<div class="press"><b>{{title}}</b> {{text}}{{#url}} <a href="{{url}}">{{link}}</a>{{/url}}</div>{{/press}}
+  {{#empty}}<p class="meta">{{emptyText}}</p>{{/empty}}
+  <div class="chat">
+  {{#messages}}
+    {{#day}}<div class="day">{{day}}</div>{{/day}}
+    {{#player}}<div class="msg you">{{#lines}}<p>{{.}}</p>{{/lines}}</div>{{/player}}
+    {{#crew}}<div class="msg them"><div class="by">{{who}}</div>{{#lines}}<p>{{.}}</p>{{/lines}}</div>{{/crew}}
+    {{#note}}<div class="sysnote">{{#lines}}<p>{{.}}</p>{{/lines}}</div>{{/note}}
+  {{/messages}}
+  {{#busy}}<div class="status">{{busyText}}</div>{{/busy}}
+  </div>
+  {{#canSend}}
+  <div class="quick">{{#quick}}<a class="qa" href="{{url}}">{{text}}</a>{{/quick}}</div>
+  <div class="sendrow"><input name="say" value="" placeholder="{{placeholder}}"><button class="btn" data-action="crew-send/{{key}}">Send</button></div>
+  {{/canSend}}
+  {{^canSend}}<div class="blocked">{{blocked}}</div>{{/canSend}}
+  <div class="foot"><a class="small" href="action:crew-clear/{{key}}">Clear chat</a><span class="meta">{{costNote}}</span></div>
+  {{#aiOff}}<p class="meta">The AI is off, so the crew can only say a line or two. <a href="settings.kb">Turn it on in Settings</a></p>{{/aiOff}}
+</div>
+<div class="knows">
+  {{#hasFlight}}<div class="lbl">Aboard {{vessel}} right now</div>
+  <div class="kbox">{{#flight}}<div class="r"><span>{{label}}</span><b>{{value}}</b></div>{{/flight}}</div>{{/hasFlight}}
+  {{#isKerbal}}
+  <div class="lbl">What {{first}} remembers</div>
+  <div class="kbox">
+    {{#hasLog}}<div class="kt">Been through</div>{{#log}}<div class="kl">{{.}}</div>{{/log}}{{/hasLog}}
+    {{#hasNotes}}<div class="kt">From your talks</div>{{#summary}}<div class="kl">{{summary}} <a class="small" href="action:crew-forget/{{key}}|summary">Forget</a></div>{{/summary}}
+      {{#notes}}<div class="kl">{{text}} <a class="small" href="{{forget}}">Forget</a></div>{{/notes}}{{/hasNotes}}
+    {{#hasPress}}<div class="kt">Press they gave</div>{{#pressMemory}}<div class="kl">{{.}}</div>{{/pressMemory}}{{/hasPress}}
+    {{#nothing}}<div class="kl dim">Nothing yet. {{first}} has not flown or talked with you.</div>{{/nothing}}
+  </div>
+  <div class="meta">Older chats are folded into these notes, so memory stays short and cheap. An interviewer meets the same {{first}}: these memories go with them into press interviews, and what they say there comes back here.</div>
+  {{/isKerbal}}
+  {{#isGroup}}<div class="meta">Everyone aboard hears this channel. What is said here is remembered by each of them, and one to three of them answer each message.</div>{{/isGroup}}
+</div>
+{{/has}}
+</div>
+{{/on}}
+</body></html>

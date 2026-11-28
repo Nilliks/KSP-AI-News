@@ -94,7 +94,7 @@ namespace KerbalNews.Web
             try
             {
                 var offSite = SiteCatalog.ByDomain(host);
-                if (offSite != null && !Engine.Settings.SiteOn(offSite.Id) && (offSite.Group != "Agency" || offSite.Id == "engineering" || offSite.Id == "kmail")) return SiteOff(url, offSite);
+                if (offSite != null && !Engine.Settings.SiteOn(offSite.Id) && (offSite.Group != "Agency" || offSite.Id == "engineering" || offSite.Id == "kmail") && offSite.Id != "crewline") return SiteOff(url, offSite);
                 var outlet = Outlets.All.FirstOrDefault(o => o.Domain == host);
                 if (outlet != null)
                 {
@@ -132,6 +132,7 @@ namespace KerbalNews.Web
                 if (host == GalleryHost) return GalleryPage(url, path);
                 if (host == LiveHost) return LivePage(url, path);
                 if (host == WikiHost) return WikiSite(url, path, query);
+                if (host == CrewHost) return CrewLine(url, path);
                 if (host == EngineeringHost) return Page(url, "engineering", "index.html", EngineeringModel(), "KSC Engineering", false);
                 if (host == Home)
                 {
@@ -184,7 +185,7 @@ namespace KerbalNews.Web
         {
             new[] { "kmail.kb", "Kmail", "kmail" }, new[] { "kerbnet.kb", "Kerbnet", "kerbnet" }, new[] { "snackboard.kb", "Snackboard", "snackboard" }, new[] { "tracker.kb", "Universe", "tracker" },
             new[] { "kerbopedia.kb", "Kerbopedia", "wiki" }, new[] { "telemetry.kb", "Telemetry", "telemetry" }, new[] { "pressroom.kb", "Press room", "pressroom" }, new[] { "gallery.kb", "Gallery", "gallery" },
-            new[] { "live.kb", "Live", "live" }, new[] { "agency.kb", "Agency", "agency" }, new[] { "engineering.kb", "Engineering", "engineering" }, new[] { "settings.kb", "Settings", "settings" },
+            new[] { "live.kb", "Live", "live" }, new[] { "agency.kb", "Agency", "agency" }, new[] { "engineering.kb", "Engineering", "engineering" }, new[] { CrewHost, "Crew", "crewline" }, new[] { "settings.kb", "Settings", "settings" },
         };
 
         /// <summary>The small square logo for the KNN bar, or "" when there is none (an outlet added by a config, say).</summary>
@@ -493,6 +494,7 @@ namespace KerbalNews.Web
             m["assistantOn"] = g.AssistantOn;
             m["assistantConfirm"] = g.AssistantConfirm;
             m["crewChat"] = g.CrewChatOn;
+            m["crewSignal"] = g.CrewNeedsSignal;
             m["ktv"] = g.KtvOn;
             m["engineering"] = g.EngineeringOn;
             m["siteGroups"] = SiteCatalog.All.GroupBy(s => s.Group).Select(gr => (object)new Dictionary<string, object>
