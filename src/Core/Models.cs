@@ -771,6 +771,8 @@ namespace KerbalNews
         public List<CrewAppearance> Appearances = new List<CrewAppearance>();
         /// <summary>Group chats with the whole crew of one craft, by craft name. The speaker's name is kept in each message's Actions field.</summary>
         public Dictionary<string, List<AssistantMessage>> CrewGroups = new Dictionary<string, List<AssistantMessage>>();
+        /// <summary>Group chats with kerbals the director picked: "room:" + id, and who is in it. Their messages are in CrewGroups under the same key.</summary>
+        public Dictionary<string, List<string>> CrewRooms = new Dictionary<string, List<string>>();
         /// <summary>The engineering team's group chat and what they remember about the director's plans.</summary>
         public List<AssistantMessage> EngChat = new List<AssistantMessage>();
         /// <summary>The mission the director last asked the team to plan, and every crash or failure with its investigation.</summary>
@@ -956,6 +958,12 @@ namespace KerbalNews
             foreach (var mm in Mail) mm.Save(mail.AddNode("MSG"));
             var crew = n.AddNode("CREW");
             foreach (var c in Crew.Values) c.Save(crew.AddNode("KERBAL"));
+            foreach (var r in CrewRooms)
+            {
+                var rn = crew.AddNode("ROOM");
+                rn.AddText("key", r.Key);
+                foreach (var m in r.Value) rn.AddText("member", m);
+            }
             foreach (var g in CrewGroups.Where(x => x.Value.Count > 0))
             {
                 var gn = crew.AddNode("GROUP");
@@ -1095,6 +1103,11 @@ namespace KerbalNews
             }
             var crewNode = n.GetNode("CREW");
             if (crewNode != null) foreach (var cn in crewNode.GetNodes("KERBAL")) { var c = CrewFame.Load(cn); if (c.Name != "") s.Crew[c.Name] = c; }
+            if (crewNode != null) foreach (var rn in crewNode.GetNodes("ROOM"))
+            {
+                string rk = rn.GetText("key");
+                if (rk != "") s.CrewRooms[rk] = rn.GetAll("member").Select(TextCodec.Decode).ToList();
+            }
             if (crewNode != null) foreach (var gn in crewNode.GetNodes("GROUP"))
             {
                 string vn = gn.GetText("vessel");

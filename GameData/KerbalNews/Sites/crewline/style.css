@@ -66,3 +66,8 @@ a { color: #1a4f8b; }
 .kt { font-size: 12px; font-weight: bold; margin-top: 4px; margin-bottom: 3px; }
 .kl { font-size: 12px; margin-bottom: 4px; }
 .dim { color: #5d5870; }
+.av.g { background: #4a3391; }
+.mrow { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.chipm { background: #ffffff; border: 1px solid #dcd6ea; padding: 4px 8px; font-size: 13px; }
+.chipm.away { background: #ecebe6; }
+.addrow { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }

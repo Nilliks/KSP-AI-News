@@ -227,6 +227,12 @@ namespace KerbalNews
             var grp = GroupChat(c.VesselName);
             if (c.RosterStatus == "assigned" && grp != null && grp.Count > 0)
                 sb.AppendLine("Recent talk on the crew's shared channel aboard " + c.VesselName + ": " + string.Join(" / ", grp.Skip(Math.Max(0, grp.Count - 6)).Select(m => (m.Role == "player" ? "Director" : FirstName(m.Actions)) + ": " + ResponseParser.Clip(m.Text, 160)).ToArray()));
+            // The newest group chat the director put them in.
+            var room = State.CrewRooms.Where(r => r.Value.Contains(c.Name)).Select(r => new { r.Key, Chat = GroupChat(r.Key) }).Where(r => r.Chat != null && r.Chat.Any(m => m.Role != "note"))
+                .OrderByDescending(r => r.Chat[r.Chat.Count - 1].UT).FirstOrDefault();
+            if (room != null)
+                sb.AppendLine("Recent talk in a group chat the director has with you and " + string.Join(", ", GroupMembers(room.Key).Where(o => o != c).Select(o => FirstName(o.Name)).ToArray()) + ": "
+                    + string.Join(" / ", room.Chat.Where(m => m.Role != "note").Skip(Math.Max(0, room.Chat.Count(m => m.Role != "note") - 6)).Select(m => (m.Role == "player" ? "Director" : FirstName(m.Actions)) + ": " + ResponseParser.Clip(m.Text, 160)).ToArray()));
             if (c.MemorySummary != "") sb.AppendLine("Your memory of earlier talks with the director: " + c.MemorySummary);
             if (c.Notes.Count > 0) sb.AppendLine("Things you noted from recent talks: " + string.Join("; ", c.Notes.ToArray()));
             sb.AppendLine();
@@ -273,14 +279,28 @@ namespace KerbalNews
             return "";
         }
 
-        // ---- group chat: the whole crew of one craft on a shared channel ----
+        // ---- group chat: a shared channel, either the whole crew of one craft (key = the craft's name) or kerbals the director picked ("room:" + id) ----
 
-        /// <summary>Living crew aboard a craft, by craft name.</summary>
-        public List<CrewFame> GroupMembers(string vessel)
+        public const int RoomMax = 6;
+        public static bool IsRoom(string key) { return (key ?? "").StartsWith("room:"); }
+
+        /// <summary>Living crew on a channel: everyone aboard the craft, or the picked kerbals wherever they are.</summary>
+        public List<CrewFame> GroupMembers(string key)
         {
-            if (string.IsNullOrEmpty(vessel)) return new List<CrewFame>();
-            return State.Crew.Values.Where(c => !c.Dead && c.OnRoster && c.RosterStatus == "assigned" && c.VesselName == vessel).OrderByDescending(c => c.Fame).ThenBy(c => c.Name).ToList();
+            if (string.IsNullOrEmpty(key)) return new List<CrewFame>();
+            if (IsRoom(key))
+            {
+                List<string> names;
+                if (!State.CrewRooms.TryGetValue(key, out names)) return new List<CrewFame>();
+                var list = new List<CrewFame>();
+                foreach (var n in names) { CrewFame c; if (State.Crew.TryGetValue(n, out c) && !c.Dead) list.Add(c); }
+                return list;
+            }
+            return State.Crew.Values.Where(c => !c.Dead && c.OnRoster && c.RosterStatus == "assigned" && c.VesselName == key).OrderByDescending(c => c.Fame).ThenBy(c => c.Name).ToList();
         }
+
+        /// <summary>The members who can hear the channel right now (not frozen, and with a signal if they are in flight).</summary>
+        public List<CrewFame> GroupReachable(string key) { return GroupMembers(key).Where(c => CrewBlocked(c) == "").ToList(); }
 
         /// <summary>Craft with two or more crew aboard: each can be talked to as a group.</summary>
         public List<string> GroupVessels()
@@ -288,61 +308,117 @@ namespace KerbalNews
             return State.Crew.Values.Where(c => !c.Dead && c.OnRoster && c.RosterStatus == "assigned" && c.VesselName != "").GroupBy(c => c.VesselName).Where(g => g.Count() >= 2).Select(g => g.Key).OrderBy(x => x).ToList();
         }
 
-        public List<AssistantMessage> GroupChat(string vessel)
+        public string GroupTitle(string key)
         {
-            List<AssistantMessage> l;
-            return !string.IsNullOrEmpty(vessel) && State.CrewGroups.TryGetValue(vessel, out l) ? l : null;
+            if (!IsRoom(key)) return "Crew of " + key;
+            var names = GroupMembers(key).Select(c => FirstName(c.Name)).ToList();
+            return names.Count == 0 ? "Empty group" : names.Count <= 3 ? string.Join(", ", names.ToArray()) : string.Join(", ", names.Take(3).ToArray()) + " +" + (names.Count - 3);
         }
 
-        AssistantMessage GroupLine(string vessel, string role, string who, string text, double ut)
+        public List<AssistantMessage> GroupChat(string key)
         {
             List<AssistantMessage> l;
-            if (!State.CrewGroups.TryGetValue(vessel, out l)) State.CrewGroups[vessel] = l = new List<AssistantMessage>();
+            return !string.IsNullOrEmpty(key) && State.CrewGroups.TryGetValue(key, out l) ? l : null;
+        }
+
+        /// <summary>Starts a group chat with the kerbals the director picked (or returns the one that already has exactly these members).</summary>
+        public string CrewRoomCreate(IEnumerable<string> names)
+        {
+            var members = (names ?? new string[0]).Where(n => State.Crew.ContainsKey(n) && !State.Crew[n].Dead).Distinct().Take(RoomMax).ToList();
+            if (members.Count < 2) return "";
+            foreach (var r in State.CrewRooms) if (r.Value.Count == members.Count && !r.Value.Except(members).Any()) return r.Key;
+            string key = "room:" + State.NewId("r");
+            State.CrewRooms[key] = members;
+            RaiseCommunity();
+            return key;
+        }
+
+        public bool CrewRoomAdd(string key, string name, double ut)
+        {
+            List<string> names; CrewFame c;
+            if (!State.CrewRooms.TryGetValue(key ?? "", out names) || !State.Crew.TryGetValue(name ?? "", out c) || c.Dead || names.Contains(name) || names.Count >= RoomMax) return false;
+            names.Add(name);
+            GroupLine(key, "note", "", FirstName(name) + " joined the chat.", ut);
+            return true;
+        }
+
+        /// <summary>Takes a kerbal out of a picked group. A group needs two, so the last removal closes it (returns false when the group is gone).</summary>
+        public bool CrewRoomRemove(string key, string name, double ut)
+        {
+            List<string> names;
+            if (!State.CrewRooms.TryGetValue(key ?? "", out names)) return false;
+            if (names.Remove(name) && names.Count >= 2) { GroupLine(key, "note", "", FirstName(name) + " left the chat.", ut); return true; }
+            if (names.Count < 2) { CrewRoomDelete(key); return false; }
+            return true;
+        }
+
+        public void CrewRoomDelete(string key) { State.CrewRooms.Remove(key ?? ""); State.CrewGroups.Remove(key ?? ""); RaiseCommunity(); }
+
+        AssistantMessage GroupLine(string key, string role, string who, string text, double ut)
+        {
+            List<AssistantMessage> l;
+            if (!State.CrewGroups.TryGetValue(key, out l)) State.CrewGroups[key] = l = new List<AssistantMessage>();
             var m = new AssistantMessage { Id = State.NewId("c"), Role = role, Text = text ?? "", UT = ut, Actions = who ?? "" };
             l.Add(m);
             if (l.Count > CrewChatKeep) l.RemoveRange(0, l.Count - CrewChatKeep);
-            // Old craft do not pile up in the save.
-            while (State.CrewGroups.Count > 12) State.CrewGroups.Remove(State.CrewGroups.OrderBy(g => g.Value.Count > 0 ? g.Value[g.Value.Count - 1].UT : 0).First().Key);
+            // Old craft do not pile up in the save. Picked groups stay until the director closes them.
+            while (State.CrewGroups.Count(g => !IsRoom(g.Key)) > 12)
+                State.CrewGroups.Remove(State.CrewGroups.Where(g => !IsRoom(g.Key)).OrderBy(g => g.Value.Count > 0 ? g.Value[g.Value.Count - 1].UT : 0).First().Key);
             RaiseCommunity();
             return m;
         }
 
-        public string GroupBlocked(string vessel)
+        public string GroupBlocked(string key)
         {
-            var members = GroupMembers(vessel);
-            if (members.Count < 2) return "There is no crew of two or more aboard " + vessel + " right now.";
+            var members = GroupMembers(key);
+            if (IsRoom(key))
+            {
+                if (members.Count < 2) return "This group needs at least two kerbals. Add someone to talk here.";
+                if (GroupReachable(key).Count == 0) return "Nobody in this group can be reached right now.";
+                return "";
+            }
+            if (members.Count < 2) return "There is no crew of two or more aboard " + key + " right now.";
             var f = members[0];
-            if (Settings.CrewNeedsSignal && f.Flight != null && f.Flight.SignalKnown && !f.Flight.HasSignal) return "No radio link to " + vessel + ". The crew cannot be reached until the craft has a connection home.";
+            if (Settings.CrewNeedsSignal && f.Flight != null && f.Flight.SignalKnown && !f.Flight.HasSignal) return "No radio link to " + key + ". The crew cannot be reached until the craft has a connection home.";
+            if (GroupReachable(key).Count == 0) return "Nobody aboard " + key + " can talk right now.";
             return "";
         }
 
-        /// <summary>The director says something to everyone aboard a craft. One AI call; one to three of them answer.</summary>
-        public bool CrewGroupSend(string vessel, string text, double ut)
+        /// <summary>The director says something to everyone on a channel. One AI call; one to three of them answer.</summary>
+        public bool CrewGroupSend(string key, string text, double ut)
         {
             text = (text ?? "").Trim();
-            if (text == "" || !Settings.CrewChatOn || GroupBlocked(vessel) != "") return false;
-            var members = GroupMembers(vessel).Where(c => c.RosterStatus != "frozen").Take(6).ToList();
-            GroupLine(vessel, "player", "", ResponseParser.Clip(text, 1200), ut);
+            if (text == "" || !Settings.CrewChatOn || GroupBlocked(key) != "") return false;
+            var members = GroupReachable(key).Take(RoomMax).ToList();
+            GroupLine(key, "player", "", ResponseParser.Clip(text, 1200), ut);
             if (InSide())
             {
-                GroupLine(vessel, "note", "", "(You're flying a dropped stage with FMRS, and this talk would be forgotten when you jump back. Talk again on the main flight.)", ut);
+                GroupLine(key, "note", "", "(You're flying a dropped stage with FMRS, and this talk would be forgotten when you jump back. Talk again on the main flight.)", ut);
                 return true;
             }
             if (!Settings.CanCallAi)
             {
-                GroupLine(vessel, "crew", members[0].Name, OfflineCrewReply(members[0]), ut);
+                GroupLine(key, "crew", members[0].Name, OfflineCrewReply(members[0]), ut);
                 return true;
             }
             int run = ++crewRun;
-            CrewChatBusy = "g:" + vessel;
-            GroupStep(run, vessel, members, ut, 0);
+            CrewChatBusy = "g:" + key;
+            GroupStep(run, key, members, ut, 0);
             return true;
         }
 
-        string GroupSystem(string vessel, List<CrewFame> members)
+        static string WhereNow(CrewFame c)
+        {
+            return c.RosterStatus == "assigned" && c.VesselName != "" ? "aboard " + c.VesselName + (c.Where != "" ? ", " + c.Where : "") : "at the space center";
+        }
+
+        string GroupSystem(string key, List<CrewFame> members)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("You voice the crew aboard " + vessel + ", a craft of " + AgencyName + ", a space agency in the Kerbin universe (kerbals, the Mun, Minmus, Duna; currency is funds, written \u221a). They are on a private shared radio channel with the agency's director, their boss.");
+            if (IsRoom(key))
+                sb.AppendLine("You voice a group of kerbals of " + AgencyName + ", a space agency in the Kerbin universe (kerbals, the Mun, Minmus, Duna; currency is funds, written \u221a). The agency's director, their boss, put them together on a private group chat. They may be in different places: some at the space center, some on a craft over the radio.");
+            else
+                sb.AppendLine("You voice the crew aboard " + key + ", a craft of " + AgencyName + ", a space agency in the Kerbin universe (kerbals, the Mun, Minmus, Duna; currency is funds, written \u221a). They are on a private shared radio channel with the agency's director, their boss.");
             sb.AppendLine("The crew, each a different person (their character comes from their stats, keep them distinct):");
             foreach (var c in members) sb.AppendLine("- " + c.Name + ", " + (c.Trait != "" ? c.Trait.ToLowerInvariant() : "crew") + " level " + c.Level + ": " + Personality(c) + ".");
             sb.AppendLine("One to three of them answer, whoever would naturally speak, each in first person in one to three casual sentences. They may react to each other. Use the real readings and memories below, never invent flights, deaths or events. They cannot do things in the game; they can only talk.");
@@ -353,21 +429,31 @@ namespace KerbalNews
             return sb.ToString();
         }
 
-        string GroupUser(string vessel, List<CrewFame> members, double ut)
+        string GroupUser(string key, List<CrewFame> members, double ut)
         {
             var sb = new StringBuilder();
             sb.AppendLine("Today: " + Clock.FormatDate(ut) + ".");
-            var f = members[0];
-            sb.AppendLine("The craft: " + vessel + (f.Where != "" ? ", " + f.Where : "") + "." + (FlightText(f) != "" ? " True readings: " + FlightText(f) + "." : ""));
+            if (!IsRoom(key))
+            {
+                var f = members[0];
+                sb.AppendLine("The craft: " + key + (f.Where != "" ? ", " + f.Where : "") + "." + (FlightText(f) != "" ? " True readings: " + FlightText(f) + "." : ""));
+            }
+            else
+            {
+                foreach (var g in members.Where(c => c.RosterStatus == "assigned" && c.VesselName != "").GroupBy(c => c.VesselName))
+                    sb.AppendLine("The craft " + g.Key + (g.First().Where != "" ? ", " + g.First().Where : "") + "." + (FlightText(g.First()) != "" ? " True readings: " + FlightText(g.First()) + "." : ""));
+                var away = GroupMembers(key).Except(members).Select(c => FirstName(c.Name)).ToList();
+                if (away.Count > 0) sb.AppendLine("Also in the group but out of reach right now, so they say nothing: " + string.Join(", ", away.ToArray()) + ".");
+            }
             foreach (var c in members)
             {
-                sb.AppendLine(c.Name + ": " + (c.Flights == 0 ? "a rookie" : c.Flights + " flight" + (c.Flights == 1 ? "" : "s")) + ", " + c.Tier + "."
+                sb.AppendLine(c.Name + " (" + WhereNow(c) + "): " + (c.Flights == 0 ? "a rookie" : c.Flights + " flight" + (c.Flights == 1 ? "" : "s")) + ", " + c.Tier + "."
                     + (c.Log.Count > 0 ? " Been through: " + string.Join("; ", c.Log.Skip(Math.Max(0, c.Log.Count - 4)).ToArray()) + "." : "")
                     + (c.MemorySummary != "" || c.Notes.Count > 0 ? " Remembers from talks with the director: " + ResponseParser.Clip((c.MemorySummary + " " + string.Join("; ", c.Notes.Skip(Math.Max(0, c.Notes.Count - 3)).ToArray())).Trim(), 400) : ""));
             }
             sb.AppendLine();
             sb.AppendLine("The channel so far (newest last):");
-            var chat = GroupChat(vessel) ?? new List<AssistantMessage>();
+            var chat = GroupChat(key) ?? new List<AssistantMessage>();
             foreach (var m in chat.Skip(Math.Max(0, chat.Count - 12)))
                 sb.AppendLine((m.Role == "player" ? "Director" : m.Role == "note" ? "(Agency note)" : FirstName(m.Actions)) + ": " + m.Text);
             sb.AppendLine();
@@ -412,7 +498,8 @@ namespace KerbalNews
             });
         }
 
-        public void GroupClear(string vessel) { State.CrewGroups.Remove(vessel ?? ""); }
+        /// <summary>Wipes a channel's messages. A picked group keeps its members.</summary>
+        public void GroupClear(string key) { State.CrewGroups.Remove(key ?? ""); }
 
         // ---- the press: what a kerbal carries into an interview, and what they carry out of it ----
 

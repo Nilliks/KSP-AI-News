@@ -15,13 +15,15 @@
     <span class="av lg {{cls}}">{{initials}}</span>
     <div class="nm"><b>{{name}}</b><span class="meta">{{meta}}{{#wiki}} · <a href="{{wiki}}">Kerbopedia page</a>{{/wiki}}</span>
       {{#isKerbal}}<span class="per"><b>{{persona}}.</b> {{personaText}}</span><span class="meta">Habit: {{quirk}}.</span>{{/isKerbal}}
-      {{#isGroup}}<span class="per">{{members}}</span>{{/isGroup}}</div>
+      {{#isGroup}}{{#members}}<span class="per">{{members}}</span>{{/members}}{{/isGroup}}</div>
     {{#isKerbal}}<div class="stats">
       <div class="stat"><span>Courage</span><div class="bar"><div style="width: {{couragePct}}"></div></div></div>
       <div class="stat"><span>Smartness</span><div class="bar"><div style="width: {{smartsPct}}"></div></div></div>
       <div class="tags">{{#tags}}<span class="tag">{{.}}</span>{{/tags}}</div>
     </div>{{/isKerbal}}
   </div>
+  {{#isRoom}}<div class="mrow">{{#memberChips}}<span class="chipm{{#away}} away{{/away}}"><a href="{{url}}">{{name}}</a> <span class="meta">{{persona}} · {{where}}</span> <a class="small" href="{{remove}}">Remove</a></span>{{/memberChips}}</div>{{/isRoom}}
+  {{#canAdd}}<div class="addrow">{{^addOpen}}<a class="qa" href="action:crew-addmenu">+ Add a kerbal to this chat</a>{{/addOpen}}{{#addOpen}}<span class="meta">Add to this chat:</span>{{#addList}}<a class="qa" href="{{url}}">{{name}}</a>{{/addList}}<a class="small" href="action:crew-addmenu">Close</a>{{/addOpen}}</div>{{#addOpen}}{{#addNote}}<p class="meta">{{addNote}}</p>{{/addNote}}{{/addOpen}}{{/canAdd}}
   {{#signal}}<div class="sig{{#signalOff}} sigoff{{/signalOff}}">{{signal}}</div>{{/signal}}
   {{#press}}<div class="press"><b>{{title}}</b> {{text}}{{#url}} <a href="{{url}}">{{link}}</a>{{/url}}</div>{{/press}}
   {{#empty}}<p class="meta">{{emptyText}}</p>{{/empty}}
@@ -39,7 +41,7 @@
   <div class="sendrow"><input name="say" value="" placeholder="{{placeholder}}"><button class="btn" data-action="crew-send/{{key}}">Send</button></div>
   {{/canSend}}
   {{^canSend}}<div class="blocked">{{blocked}}</div>{{/canSend}}
-  <div class="foot"><a class="small" href="action:crew-clear/{{key}}">Clear chat</a><span class="meta">{{costNote}}</span></div>
+  <div class="foot"><a class="small" href="action:crew-clear/{{key}}">Clear chat</a>{{#isRoom}}<a class="small" href="action:crew-room-delete/{{key}}">Delete group</a>{{/isRoom}}<span class="meta">{{costNote}}</span></div>
   {{#aiOff}}<p class="meta">The AI is off, so the crew can only say a line or two. <a href="settings.kb">Turn it on in Settings</a></p>{{/aiOff}}
 </div>
 <div class="knows">
@@ -56,7 +58,7 @@
   </div>
   <div class="meta">Older chats are folded into these notes, so memory stays short and cheap. An interviewer meets the same {{first}}: these memories go with them into press interviews, and what they say there comes back here.</div>
   {{/isKerbal}}
-  {{#isGroup}}<div class="meta">Everyone aboard hears this channel. What is said here is remembered by each of them, and one to three of them answer each message.</div>{{/isGroup}}
+  {{#isGroup}}<div class="meta">{{groupNote}}</div>{{/isGroup}}
 </div>
 {{/has}}
 </div>

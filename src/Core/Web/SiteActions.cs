@@ -160,7 +160,7 @@ namespace KerbalNews.Web
                 case "toggle-world-rivals": g.WorldRivals = !g.WorldRivals; SaveSettings(); break;
                 case "toggle-crewchat": g.CrewChatOn = !g.CrewChatOn; SaveSettings(); break;
                 case "toggle-crewsignal": g.CrewNeedsSignal = !g.CrewNeedsSignal; SaveSettings(); break;
-                case "crew-send": case "crew-ask": case "crew-forget": case "crew-clear": CrewAction(verb, arg, form, r); break;
+                case "crew-send": case "crew-ask": case "crew-forget": case "crew-clear": case "crew-add": case "crew-addmenu": case "crew-remove": case "crew-room-delete": CrewAction(verb, arg, form, r); break;
                 case "toggle-ktv": g.KtvOn = !g.KtvOn; g.Usage = g.UsageMatch; SaveSettings(); break;
                 case "toggle-mods-context": g.ModsInContext = !g.ModsInContext; SaveSettings(); break;
                 case "mod-toggle":

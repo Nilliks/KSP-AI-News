@@ -127,6 +127,74 @@ public static class CrewLineTests
         Assert(!eng.CrewSend("Jebediah Kerman", "Hi", Day * 3), "off sends nothing");
     }
 
+    public static void TestPickAnyKerbalsForAGroupChat()
+    {
+        var s = new NewsState();
+        string lastBody = "";
+        int calls = 0;
+        var t = new CoreTests.FakeTransport { Responder = r =>
+        {
+            if (r.Body.Contains("You voice a group of kerbals"))
+            {
+                calls++; lastBody = r.Body;
+                return Reply("{\"replies\":[{\"name\":\"Valentina Kerman\",\"text\":\"I'll take it.\"},{\"name\":\"Bill Kerman\",\"text\":\"If the tanks are checked first.\"},{\"name\":\"Lodfrey Kerman\",\"text\":\"Hello?\"}],\"remember\":[{\"name\":\"Bill Kerman\",\"note\":\"Val wants the next flight.\"}]}");
+            }
+            if (r.Body.Contains("chatting privately")) { lastBody = r.Body; return Reply("{\"reply\":\"Sure.\",\"remember\":\"\"}"); }
+            return CoreTests.AnthropicReply(r);
+        } };
+        var eng = new NewsEngine(s, CoreTests.OnlineSettings(), t, new SimpleClock(Day));
+        eng.Tick(0, 0, true);
+        eng.SyncCrew(new CrewProfile { Name = "Valentina Kerman", Trait = "Pilot", Level = 3, Courage = 0.9, Stupidity = 0.2 });
+        eng.SyncCrew(new CrewProfile { Name = "Bill Kerman", Trait = "Engineer", Level = 2, Courage = 0.4, Stupidity = 0.7 });
+        eng.SyncCrew(Aboard("Jebediah Kerman", "Pilot", 0.5, 0.5, "Gull II", new CrewFlight { DeltaV = 610, SignalKnown = true, HasSignal = true }));
+        eng.SyncCrew(Aboard("Lodfrey Kerman", "Engineer", 0.6, 0.6, "Minmus Base", new CrewFlight { SignalKnown = true, HasSignal = false }));
+        var sites = SitesFor(eng, Day * 3);
+
+        // From Val's chat: open the list, add Bill, and land in a new group chat.
+        string h = sites.Render(Sites.CrewUrl("Valentina Kerman")).Html;
+        Assert(h.Contains("Add a kerbal to this chat") && !h.Contains("crew-add/"), "the add list starts closed");
+        sites.Handle("crew-addmenu", null);
+        h = sites.Render(Sites.CrewUrl("Valentina Kerman")).Html;
+        Assert(h.Contains("crew-add/" + Uri.EscapeDataString("Valentina Kerman|Bill Kerman")) && !h.Contains(Uri.EscapeDataString("Valentina Kerman|Valentina Kerman")), "the list offers everyone else");
+        var res = sites.Handle("crew-add/" + Uri.EscapeDataString("Valentina Kerman|Bill Kerman"), null);
+        string key = s.CrewRooms.Keys.Single();
+        Assert(res.Navigate == Sites.CrewGroupUrl(key) && s.CrewRooms[key].SequenceEqual(new[] { "Valentina Kerman", "Bill Kerman" }), "a group was made and opened: " + res.Navigate);
+        // In the group: add two more, one in flight and one out of reach.
+        sites.Handle("crew-add/" + Uri.EscapeDataString("g:" + key + "|Jebediah Kerman"), null);
+        sites.Handle("crew-add/" + Uri.EscapeDataString("g:" + key + "|Lodfrey Kerman"), null);
+        Assert(s.CrewRooms[key].Count == 4 && s.CrewRooms.Count == 1, "members were added to the same group");
+        h = sites.Render(Sites.CrewGroupUrl(key)).Html;
+        Assert(!h.Contains("{{") && h.Contains("Group chats") && h.Contains("Valentina, Bill, Jebediah +1") && h.Contains("out of reach") && h.Contains("Delete group") && h.Contains("joined the chat"), "the group page lists its members");
+
+        // One message, one call; the kerbal with no signal is left out, even if the AI answers for them.
+        sites.Handle("crew-send/" + Uri.EscapeDataString("g:" + key), new Dictionary<string, string> { { "say", "Who wants the next flight?" } });
+        var chat = eng.GroupChat(key);
+        Assert(calls == 1 && chat.Count(m => m.Role == "crew") == 2 && !chat.Any(m => m.Actions == "Lodfrey Kerman"), "one call, two reachable kerbals answered");
+        Assert(lastBody.Contains("out of reach right now") && lastBody.Contains("Lodfrey") && lastBody.Contains("at the space center") && lastBody.Contains("aboard Gull II") && lastBody.Contains("delta-v left 610 m/s"), "the prompt says who is where");
+        Assert(s.Crew["Bill Kerman"].Notes.Any(x => x.Contains("next flight")), "Bill remembers the group talk");
+        eng.CrewSend("Bill Kerman", "Thoughts?", Day * 3);
+        Assert(lastBody.Contains("a group chat the director has with you") && lastBody.Contains("I'll take it."), "alone, Bill knows what was said in the group");
+
+        // The same picks reuse the group; saved with the game.
+        Assert(eng.CrewRoomCreate(new[] { "Bill Kerman", "Valentina Kerman", "Lodfrey Kerman", "Jebediah Kerman" }) == key, "same members, same group");
+        var n = new DataNode("K"); s.Save(n);
+        var back = NewsState.Load(n);
+        Assert(back.CrewRooms[key].Count == 4 && back.CrewGroups[key].Count == chat.Count, "the group and its chat are saved");
+
+        // A craft's crew plus someone at home starts a new group; removing down to one closes a group.
+        eng.SyncCrew(Aboard("Bob Kerman", "Scientist", 0.1, 0.1, "Gull II", new CrewFlight { SignalKnown = true, HasSignal = true }));
+        res = sites.Handle("crew-add/" + Uri.EscapeDataString("g:Gull II|Valentina Kerman"), null);
+        Assert(s.CrewRooms.Count == 2 && s.CrewRooms.Values.Any(v => v.Count == 3 && v.Contains("Bob Kerman") && v.Contains("Valentina Kerman")), "craft crew plus one");
+        sites.Handle("crew-remove/" + Uri.EscapeDataString("g:" + key + "|Lodfrey Kerman"), null);
+        sites.Handle("crew-remove/" + Uri.EscapeDataString("g:" + key + "|Jebediah Kerman"), null);
+        Assert(s.CrewRooms[key].Count == 2, "two left");
+        res = sites.Handle("crew-remove/" + Uri.EscapeDataString("g:" + key + "|Bill Kerman"), null);
+        Assert(!s.CrewRooms.ContainsKey(key) && !s.CrewGroups.ContainsKey(key) && res.Navigate == Sites.CrewHost, "a group of one is closed");
+        string other = s.CrewRooms.Keys.Single();
+        sites.Handle("crew-room-delete/" + Uri.EscapeDataString("g:" + other), null);
+        Assert(s.CrewRooms.Count == 0 && !sites.Render(Sites.CrewHost).Html.Contains("Group chats"), "delete removes the group");
+    }
+
     public static void TestInterviewsShareTheKerbalsMemoryBothWays()
     {
         var s = new NewsState();
