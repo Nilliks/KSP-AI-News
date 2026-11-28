@@ -104,6 +104,7 @@ namespace KerbalNews.KSP
             try { Engine.CheckServices(SaveSettings); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Model lists not refreshed: " + e.Message); }
             Sites.RescanMods = () => ScanMods(false);
             Sites.ImportScreenshots = GalleryStore.ImportStock;
+            Sites.CrewPortrait = CrewPortraits.Src;
             Sites.VesselExists = id =>
             {
                 uint pid;
@@ -286,7 +287,13 @@ namespace KerbalNews.KSP
                 bool warping = TimeWarp.CurrentRate > 1.01f;
                 Crumb.Run("engine tick", () => Engine.Tick(Planetarium.GetUniversalTime(), Time.realtimeSinceStartup, Settings.GenerateDuringWarp || !warping));
                 Crumb.Run("mining link", () => MiningLink.Update(Engine, Planetarium.GetUniversalTime(), clock.DaySeconds));
-                if (Time.realtimeSinceStartup > nextCrewSync) { nextCrewSync = Time.realtimeSinceStartup + 15; Crumb.Run("crew sync", SyncRoster); }
+                if (Time.realtimeSinceStartup > nextCrewSync)
+                {
+                    nextCrewSync = Time.realtimeSinceStartup + 15;
+                    Crumb.Run("crew sync", SyncRoster);
+                    // The faces the game is drawing for the crew aboard, kept for Crew Line. Not right after a load: the portraits are still blank then.
+                    if (Settings.CrewChatOn && HighLogic.LoadedSceneIsFlight && Time.timeSinceLevelLoad > 8) Crumb.Run("crew portraits", () => CrewPortraits.Capture());
+                }
                 // A few seconds of flight data for the engineering team, so a crash can be investigated afterwards.
                 if (HighLogic.LoadedSceneIsFlight && Settings.EngineeringOn && FlightGlobals.ActiveVessel != null && Time.realtimeSinceStartup > nextEngRecord)
                 { nextEngRecord = Time.realtimeSinceStartup + 4; Crumb.Run("flight recorder", () => Engine.EngRecord(EngineeringCapture.Snapshot(false), Planetarium.GetUniversalTime())); }

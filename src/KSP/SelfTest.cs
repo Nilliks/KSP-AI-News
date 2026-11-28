@@ -439,9 +439,18 @@ namespace KerbalNews.KSP
                     Vector2 pos0 = br.WindowPos, size0 = br.WindowSize;
                     br.SetWindowForTest(new Vector2(40, 40), new Vector2(1000, 720));
                     yield return new WaitForSeconds(0.5f);
+                    // The crew's faces: a still of the game's own portraits, saved for the chat list.
+                    int shots = 0;
+                    try { shots = CrewPortraits.Capture(true); } catch (Exception e) { Log("  crew line: portraits failed: " + (e.InnerException ?? e).Message); }
+                    Log("  crew line: " + shots + " portraits saved" + (CrewPortraits.LastSource != "" ? " from the " + CrewPortraits.LastSource : " (the game offered none)") + "; " + show.Name + " -> " + (CrewPortraits.Src(show.Name) != "" ? CrewPortraits.Src(show.Name) : "no picture"));
+                    Check(CrewPortraits.Src(show.Name) != "", "crew line (flight): a portrait was saved for " + show.Name);
                     yield return Visit(br, Sites.CrewUrl(show.Name));
                     var page = br.CurrentPage;
                     if (show.Flight != null) Check(page != null && page.Html.Contains("right now") && page.Html.Contains("Delta-v left"), "crew line (flight): " + show.Name + "'s page shows the craft's live readings");
+                    Check(page != null && page.Html.Contains("+ New chat") && (CrewPortraits.Src(show.Name) == "" || page.Html.Contains("PluginData/Portraits/")), "crew line (flight): the chat list shows, with " + show.Name + "'s portrait when one was saved");
+                    yield return Visit(br, Sites.CrewHost + "/new");
+                    Check(br.CurrentPage != null && br.CurrentPage.Html.Contains("crew-start/new") || br.CurrentPage != null && br.CurrentPage.Html.Contains("Pick who this chat is with"), "crew line (flight): the new chat form opens");
+                    yield return Shot("flight-crewline-new");
                     br.SetWindowForTest(pos0, size0);
                 }
             }

@@ -82,7 +82,7 @@ namespace KerbalNews.Web
             var chat = Engine.ChatOf(target);
             var last = chat.LastOrDefault(x => x.Role != "note") ?? chat.LastOrDefault();
             string sub;
-            if (last != null) sub = (last.Role == "player" ? "You: " : isGroup && last.Role == "crew" ? First(last.Actions) + ": " : "") + ResponseParser.Clip(last.Text.Replace('\n', ' '), 44);
+            if (last != null) sub = (last.Role == "player" ? "You: " : isGroup && last.Role == "crew" ? First(last.Actions) + ": " : "") + ResponseParser.Clip(last.Text.Replace('\n', ' '), 34);
             else if (isGroup && !NewsEngine.IsRoom(key)) sub = Engine.GroupMembers(key).Count + " aboard · follows who is on the craft";
             else if (isGroup) sub = Engine.GroupMembers(key).Count + " kerbals · nothing said yet";
             else sub = c != null ? (c.Trait != "" ? c.Trait : "Crew") + " · " + CrewWhere(c) : "";
