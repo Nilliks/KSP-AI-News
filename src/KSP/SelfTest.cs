@@ -86,20 +86,6 @@ namespace KerbalNews.KSP
                 yield return Visit(br, u);
             }
 
-            // Crew Line with the real roster (no AI needed): who has live readings and a known signal, and what the page shows for one of them.
-            {
-                var roster = state.Crew.Values.Where(c => c.OnRoster).ToList();
-                Log("  crew line: real roster " + roster.Count + " kerbals, " + roster.Count(c => c.Flight != null) + " with live flight readings, " + roster.Count(c => c.Flight != null && c.Flight.SignalKnown) + " with a known signal state");
-                foreach (var c in roster.Where(c => c.Flight != null).Take(4))
-                    Log("  crew line: " + c.Name + " (" + NewsEngine.Persona(c).Name + ") aboard " + c.VesselName + ": " + sys.Engine.FlightText(c) + (sys.Engine.CrewBlocked(c) != "" ? " [blocked: " + sys.Engine.CrewBlocked(c) + "]" : ""));
-                var show = roster.FirstOrDefault(c => c.Flight != null) ?? roster.FirstOrDefault();
-                if (show != null)
-                {
-                    yield return Go(Sites.CrewUrl(show.Name));
-                    yield return Shot("crewline");
-                }
-            }
-
             // Scroll the article to the comments.
             br.Open(Sites.ArticleUrl(top));
             yield return new WaitForSeconds(0.5f);
@@ -415,6 +401,22 @@ namespace KerbalNews.KSP
             var transits = TransitScanner.Scan(Planetarium.GetUniversalTime());
             Log("  mission watch (flight): " + (transits == null ? "the game could not be read" : TransitScanner.LastLog));
             Check(transits != null && !TransitScanner.LastLog.Contains("failed"), "mission watch (flight): craft in transit were read without errors");
+            // Crew Line in a live flight (no AI needed): the roster is read now, with the craft's live readings and signal, and one kerbal's page is opened.
+            {
+                bool synced = true;
+                try { sys.SyncRoster(); } catch (Exception e) { synced = false; Log("  crew line: roster read failed: " + (e.InnerException ?? e).Message); }
+                var roster = eng.State.Crew.Values.Where(c => c.OnRoster).ToList();
+                Log("  crew line: roster " + roster.Count + " kerbals, " + roster.Count(c => c.Flight != null) + " with live flight readings, " + roster.Count(c => c.Flight != null && c.Flight.SignalKnown) + " with a known signal state");
+                foreach (var c in roster.Where(c => c.Flight != null).Take(4))
+                    Log("  crew line: " + c.Name + " (" + NewsEngine.Persona(c).Name + ") aboard " + c.VesselName + ": " + eng.FlightText(c) + (eng.CrewBlocked(c) != "" ? " [blocked: " + eng.CrewBlocked(c) + "]" : ""));
+                var show = roster.FirstOrDefault(c => c.Flight != null) ?? roster.FirstOrDefault();
+                Check(synced && roster.Count > 0 && show != null && show.Flight != null, "crew line (flight): the roster was read and a kerbal aboard the craft has live readings");
+                if (show != null)
+                {
+                    yield return Go(Sites.CrewUrl(show.Name));
+                    yield return Shot("crewline");
+                }
+            }
             PressCamera.IgnoreDaylight = false;
             if (modeEng) { yield return CrashCheck(sys, v); yield return SaveCheck(sys); }
         }

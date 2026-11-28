@@ -377,7 +377,7 @@ namespace KerbalNews.KSP
         }
 
         /// <summary>Copies each kerbal's stats and whereabouts into the engine, for crew chat and profiles.</summary>
-        void SyncRoster()
+        internal void SyncRoster()
         {
             var roster = HighLogic.CurrentGame.CrewRoster;
             if (roster == null || roster.Crew == null) return;
