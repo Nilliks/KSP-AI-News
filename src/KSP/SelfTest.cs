@@ -86,6 +86,20 @@ namespace KerbalNews.KSP
                 yield return Visit(br, u);
             }
 
+            // Crew Line with the real roster (no AI needed): who has live readings and a known signal, and what the page shows for one of them.
+            {
+                var roster = state.Crew.Values.Where(c => c.OnRoster).ToList();
+                Log("  crew line: real roster " + roster.Count + " kerbals, " + roster.Count(c => c.Flight != null) + " with live flight readings, " + roster.Count(c => c.Flight != null && c.Flight.SignalKnown) + " with a known signal state");
+                foreach (var c in roster.Where(c => c.Flight != null).Take(4))
+                    Log("  crew line: " + c.Name + " (" + NewsEngine.Persona(c).Name + ") aboard " + c.VesselName + ": " + sys.Engine.FlightText(c) + (sys.Engine.CrewBlocked(c) != "" ? " [blocked: " + sys.Engine.CrewBlocked(c) + "]" : ""));
+                var show = roster.FirstOrDefault(c => c.Flight != null) ?? roster.FirstOrDefault();
+                if (show != null)
+                {
+                    yield return Go(Sites.CrewUrl(show.Name));
+                    yield return Shot("crewline");
+                }
+            }
+
             // Scroll the article to the comments.
             br.Open(Sites.ArticleUrl(top));
             yield return new WaitForSeconds(0.5f);

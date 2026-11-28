@@ -7,8 +7,8 @@
 <div class="roster">
   {{#groups}}<div class="lbl">{{title}}</div>
   {{#items}}<a class="who{{#sel}} sel{{/sel}}{{#lost}} lost{{/lost}}" href="{{url}}"><span class="av {{cls}}">{{initials}}</span><span class="wt"><b>{{name}}</b><span class="{{#fly}}fly{{/fly}}{{^fly}}sub{{/fly}}">{{sub}}</span></span></a>{{/items}}{{/groups}}
-  {{#noCrew}}<p class="meta">No kerbals on the roster yet. They appear here once the game has been running for a few seconds.</p>{{/noCrew}}
 </div>
+{{#noCrew}}<div class="talk"><p class="warn">No kerbals on the roster yet. Open a saved game and they appear here within a few seconds.</p></div>{{/noCrew}}
 {{#has}}
 <div class="talk">
   <div class="hd">
