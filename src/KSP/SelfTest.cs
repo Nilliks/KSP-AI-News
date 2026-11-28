@@ -434,8 +434,15 @@ namespace KerbalNews.KSP
                 else Check(synced && show != null && show.Flight != null, "crew line (flight): the roster was read and a kerbal aboard the craft has live readings (" + aboardNow + " aboard)");
                 if (show != null)
                 {
-                    yield return Go(Sites.CrewUrl(show.Name));
-                    yield return Shot("crewline");
+                    // Put the window fully on screen for this page, so the shot shows all three columns, then put it back.
+                    br = Browser.Instance ?? br;
+                    Vector2 pos0 = br.WindowPos, size0 = br.WindowSize;
+                    br.SetWindowForTest(new Vector2(40, 40), new Vector2(1000, 720));
+                    yield return new WaitForSeconds(0.5f);
+                    yield return Visit(br, Sites.CrewUrl(show.Name));
+                    var page = br.CurrentPage;
+                    if (show.Flight != null) Check(page != null && page.Html.Contains("right now") && page.Html.Contains("Delta-v left"), "crew line (flight): " + show.Name + "'s page shows the craft's live readings");
+                    br.SetWindowForTest(pos0, size0);
                 }
             }
             PressCamera.IgnoreDaylight = false;
