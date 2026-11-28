@@ -773,6 +773,8 @@ namespace KerbalNews
         public Dictionary<string, List<AssistantMessage>> CrewGroups = new Dictionary<string, List<AssistantMessage>>();
         /// <summary>Group chats with kerbals the director picked: "room:" + id, and who is in it. Their messages are in CrewGroups under the same key.</summary>
         public Dictionary<string, List<string>> CrewRooms = new Dictionary<string, List<string>>();
+        /// <summary>What the director did with a chat: its name, pinned, hidden, read. Keyed by a kerbal's name, or "g:" + a channel key.</summary>
+        public Dictionary<string, CrewChatMeta> CrewMeta = new Dictionary<string, CrewChatMeta>();
         /// <summary>The engineering team's group chat and what they remember about the director's plans.</summary>
         public List<AssistantMessage> EngChat = new List<AssistantMessage>();
         /// <summary>The mission the director last asked the team to plan, and every crash or failure with its investigation.</summary>
@@ -964,6 +966,12 @@ namespace KerbalNews
                 rn.AddText("key", r.Key);
                 foreach (var m in r.Value) rn.AddText("member", m);
             }
+            foreach (var cm in CrewMeta.Where(x => !x.Value.Empty))
+            {
+                var mn = crew.AddNode("META");
+                mn.AddText("key", cm.Key); mn.AddText("title", cm.Value.Title); mn.Add("pinned", cm.Value.Pinned); mn.Add("hidden", cm.Value.Hidden); mn.AddText("seen", cm.Value.SeenId);
+                foreach (var j in cm.Value.Joined) { var jn = mn.AddNode("JOINED"); jn.AddText("name", j.Key); jn.Add("ut", j.Value); }
+            }
             foreach (var g in CrewGroups.Where(x => x.Value.Count > 0))
             {
                 var gn = crew.AddNode("GROUP");
@@ -1107,6 +1115,14 @@ namespace KerbalNews
             {
                 string rk = rn.GetText("key");
                 if (rk != "") s.CrewRooms[rk] = rn.GetAll("member").Select(TextCodec.Decode).ToList();
+            }
+            if (crewNode != null) foreach (var mn in crewNode.GetNodes("META"))
+            {
+                string mk = mn.GetText("key");
+                if (mk == "") continue;
+                var cm = new CrewChatMeta { Title = mn.GetText("title"), Pinned = mn.GetBool("pinned"), Hidden = mn.GetBool("hidden"), SeenId = mn.GetText("seen") };
+                foreach (var jn in mn.GetNodes("JOINED")) { string jname = jn.GetText("name"); if (jname != "") cm.Joined[jname] = jn.GetDouble("ut", 0); }
+                s.CrewMeta[mk] = cm;
             }
             if (crewNode != null) foreach (var gn in crewNode.GetNodes("GROUP"))
             {

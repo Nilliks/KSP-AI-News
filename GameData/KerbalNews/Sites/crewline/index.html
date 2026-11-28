@@ -5,14 +5,30 @@
 {{#on}}
 <div class="cols">
 <div class="roster">
-  {{#groups}}<div class="lbl">{{title}}</div>
-  {{#items}}<a class="who{{#sel}} sel{{/sel}}{{#lost}} lost{{/lost}}" href="{{url}}"><span class="av {{cls}}">{{initials}}</span><span class="wt"><b>{{name}}</b><span class="{{#fly}}fly{{/fly}}{{^fly}}sub{{/fly}}">{{sub}}</span></span></a>{{/items}}{{/groups}}
+  <div class="lhead"><b>Chats</b><span class="spacer"></span><a class="newbtn" href="{{newUrl}}">+ New chat</a></div>
+  {{#sections}}<div class="lbl">{{title}}</div>
+  {{#items}}<a class="who{{#sel}} sel{{/sel}}{{#unread}} unread{{/unread}}{{#lost}} lost{{/lost}}" href="{{url}}"><span class="fs">{{#faces}}{{> face}}{{/faces}}</span><span class="wt"><b>{{name}}</b><span class="sub">{{sub}}</span></span>{{#dot}}<span class="dot {{dot}}"></span>{{/dot}}{{#when}}<span class="when">{{when}}</span>{{/when}}</a>{{/items}}{{/sections}}
+  {{#noChats}}<p class="meta">No chats yet. Start one with "New chat".</p>{{/noChats}}
 </div>
 {{#noCrew}}<div class="talk"><p class="warn">No kerbals on the roster yet. Open a saved game and they appear here within a few seconds.</p></div>{{/noCrew}}
+{{#isNew}}
+<div class="talk">
+  <div class="hd"><div class="nm"><b>New chat</b><span class="meta">Pick one kerbal for a private chat, or several for a group.</span></div></div>
+  <div class="to"><b>To:</b>{{#draft}}<span class="chip">{{#faces}}{{> face}}{{/faces}}<span>{{name}}</span><a class="small" href="{{remove}}">Remove</a></span>{{/draft}}</div>
+  <div class="to"><input name="who" value="" placeholder="Type a name, then Find. Or pick below."><button class="btn ghost" data-action="crew-find/new">Find</button></div>
+  {{#findNote}}<p class="warn">{{findNote}}</p>{{/findNote}}
+  {{#showTitle}}<div class="to"><b>Group name:</b><input name="title" value="" placeholder="Optional"></div>{{/showTitle}}
+  {{#addFull}}<p class="meta">{{addFull}}</p>{{/addFull}}
+  {{#pick}}<div class="lbl">{{title}}</div>{{#items}}{{> pickrow}}{{/items}}{{/pick}}
+  <p class="meta">{{startHint}}</p>
+  {{#canStart}}<div class="sendrow"><input name="say" value="" placeholder="Type the first message"><button class="btn" data-action="crew-start/new">Start chat</button></div>{{/canStart}}
+  <div class="foot"><span class="meta">{{costNote}}</span></div>
+</div>
+{{/isNew}}
 {{#has}}
 <div class="talk">
   <div class="hd">
-    <span class="av lg {{cls}}">{{initials}}</span>
+    <span class="fs">{{#faces}}{{> face}}{{/faces}}</span>
     <div class="nm"><b>{{name}}</b><span class="meta">{{meta}}{{#wiki}} · <a href="{{wiki}}">Kerbopedia page</a>{{/wiki}}</span>
       {{#isKerbal}}<span class="per"><b>{{persona}}.</b> {{personaText}}</span><span class="meta">Habit: {{quirk}}.</span>{{/isKerbal}}
       {{#isGroup}}{{#members}}<span class="per">{{members}}</span>{{/members}}{{/isGroup}}</div>
@@ -22,8 +38,20 @@
       <div class="tags">{{#tags}}<span class="tag">{{.}}</span>{{/tags}}</div>
     </div>{{/isKerbal}}
   </div>
-  {{#isRoom}}<div class="mrow">{{#memberChips}}<span class="chipm{{#away}} away{{/away}}"><a href="{{url}}">{{name}}</a> <span class="meta">{{persona}} · {{where}}</span> <a class="small" href="{{remove}}">Remove</a></span>{{/memberChips}}</div>{{/isRoom}}
-  {{#canAdd}}<div class="addrow">{{^addOpen}}<a class="qa" href="action:crew-addmenu">+ Add a kerbal to this chat</a>{{/addOpen}}{{#addOpen}}<span class="meta">Add to this chat:</span>{{#addList}}<a class="qa" href="{{url}}">{{name}}</a>{{/addList}}<a class="small" href="action:crew-addmenu">Close</a>{{/addOpen}}</div>{{#addOpen}}{{#addNote}}<p class="meta">{{addNote}}</p>{{/addNote}}{{/addOpen}}{{/canAdd}}
+  <div class="acts">{{#canAdd}}<a class="qa" href="action:crew-addmenu">+ Add people</a>{{/canAdd}}{{#canRename}}<a class="qa" href="action:crew-renamemenu">Rename</a>{{/canRename}}<a class="qa" href="{{pinUrl}}">{{pinText}}</a></div>
+  {{#addOpen}}<div class="panel">
+    <div class="to"><b>Add:</b>{{#draft}}<span class="chip">{{#faces}}{{> face}}{{/faces}}<span>{{name}}</span><a class="small" href="{{remove}}">Remove</a></span>{{/draft}}</div>
+    <div class="to"><input name="who" value="" placeholder="Type a name, then Find. Or pick below."><button class="btn ghost" data-action="crew-find/add">Find</button></div>
+    {{#findNote}}<p class="warn">{{findNote}}</p>{{/findNote}}
+    {{#addFull}}<p class="meta">{{addFull}}</p>{{/addFull}}
+    {{#addList}}{{> pickrow}}{{/addList}}
+    {{#askHistory}}<div class="lbl">What should they see?</div>
+    <a class="opt" href="action:crew-addhist/all"><span class="radio{{#histAll}} ron{{/histAll}}"></span><span>The whole chat so far</span></a>
+    <a class="opt" href="action:crew-addhist/none"><span class="radio{{#histNone}} ron{{/histNone}}"></span><span>Nothing from before they joined</span></a>{{/askHistory}}
+    <p class="meta">{{addNote}}</p>
+    <div class="acts">{{#hasDraft}}<button class="btn" data-action="{{addGo}}">Add to chat</button>{{/hasDraft}}<a class="qa" href="action:crew-addmenu">Cancel</a></div>
+  </div>{{/addOpen}}
+  {{#renameOpen}}<div class="panel"><div class="to"><b>Group name:</b><input name="title" value="{{title}}" placeholder="Leave empty to show the members' names"><button class="btn" data-action="{{renameGo}}">Save</button><a class="qa" href="action:crew-renamemenu">Cancel</a></div></div>{{/renameOpen}}
   {{#signal}}<div class="sig{{#signalOff}} sigoff{{/signalOff}}">{{signal}}</div>{{/signal}}
   {{#press}}<div class="press"><b>{{title}}</b> {{text}}{{#url}} <a href="{{url}}">{{link}}</a>{{/url}}</div>{{/press}}
   {{#empty}}<p class="meta">{{emptyText}}</p>{{/empty}}
@@ -31,7 +59,7 @@
   {{#messages}}
     {{#day}}<div class="day">{{day}}</div>{{/day}}
     {{#player}}<div class="msg you">{{#lines}}<p>{{.}}</p>{{/lines}}</div>{{/player}}
-    {{#crew}}<div class="msg them"><div class="by">{{who}}</div>{{#lines}}<p>{{.}}</p>{{/lines}}</div>{{/crew}}
+    {{#crew}}<div class="mrow">{{#faces}}{{> face}}{{/faces}}<div class="msg them"><div class="by"><b>{{who}}</b>{{#whoSub}} · {{whoSub}}{{/whoSub}}</div>{{#lines}}<p>{{.}}</p>{{/lines}}</div></div>{{/crew}}
     {{#note}}<div class="sysnote">{{#lines}}<p>{{.}}</p>{{/lines}}</div>{{/note}}
   {{/messages}}
   {{#busy}}<div class="status">{{busyText}}</div>{{/busy}}
@@ -41,10 +69,12 @@
   <div class="sendrow"><input name="say" value="" placeholder="{{placeholder}}"><button class="btn" data-action="crew-send/{{key}}">Send</button></div>
   {{/canSend}}
   {{^canSend}}<div class="blocked">{{blocked}}</div>{{/canSend}}
-  <div class="foot"><a class="small" href="action:crew-clear/{{key}}">Clear chat</a>{{#isRoom}}<a class="small" href="action:crew-room-delete/{{key}}">Delete group</a>{{/isRoom}}<span class="meta">{{costNote}}</span></div>
+  <div class="foot"><span class="meta">{{costNote}}</span></div>
   {{#aiOff}}<p class="meta">The AI is off, so the crew can only say a line or two. <a href="settings.kb">Turn it on in Settings</a></p>{{/aiOff}}
 </div>
 <div class="knows">
+  {{#hasPeople}}<div class="lbl">People ({{peopleCount}})</div>
+  <div class="kbox">{{#people}}<div class="person">{{#faces}}{{> face}}{{/faces}}<span class="wt"><a href="{{url}}">{{name}}</a><span class="sub">{{where}}</span></span>{{#remove}}<a class="small" href="{{remove}}">Remove</a>{{/remove}}</div>{{/people}}</div>{{/hasPeople}}
   {{#hasFlight}}<div class="lbl">Aboard {{vessel}} right now</div>
   <div class="kbox">{{#flight}}<div class="r"><span>{{label}}</span><b>{{value}}</b></div>{{/flight}}</div>{{/hasFlight}}
   {{#isKerbal}}
@@ -59,6 +89,8 @@
   <div class="meta">Older chats are folded into these notes, so memory stays short and cheap. An interviewer meets the same {{first}}: these memories go with them into press interviews, and what they say there comes back here.</div>
   {{/isKerbal}}
   {{#isGroup}}<div class="meta">{{groupNote}}</div>{{/isGroup}}
+  <div class="manage">{{#canHide}}<a class="small" href="{{hideUrl}}">Hide chat</a>{{/canHide}}{{^deleteAsk}}<a class="small" href="action:crew-deleteask">Delete chat</a>{{/deleteAsk}}</div>
+  {{#deleteAsk}}<div class="blocked">{{deleteNote}} <a class="small" href="{{deleteUrl}}">Yes, delete</a> <a class="small" href="action:crew-deleteask">Keep</a></div>{{/deleteAsk}}
 </div>
 {{/has}}
 </div>

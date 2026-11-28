@@ -310,7 +310,9 @@ namespace KerbalNews
 
         public string GroupTitle(string key)
         {
-            if (!IsRoom(key)) return "Crew of " + key;
+            if (!IsRoom(key)) return key + " crew";
+            var meta = MetaPeek("g:" + key);
+            if (meta != null && meta.Title != "") return meta.Title;
             var names = GroupMembers(key).Select(c => FirstName(c.Name)).ToList();
             return names.Count == 0 ? "Empty group" : names.Count <= 3 ? string.Join(", ", names.ToArray()) : string.Join(", ", names.Take(3).ToArray()) + " +" + (names.Count - 3);
         }
@@ -321,24 +323,30 @@ namespace KerbalNews
             return !string.IsNullOrEmpty(key) && State.CrewGroups.TryGetValue(key, out l) ? l : null;
         }
 
-        /// <summary>Starts a group chat with the kerbals the director picked (or returns the one that already has exactly these members).</summary>
-        public string CrewRoomCreate(IEnumerable<string> names)
+        /// <summary>Starts a group chat with the kerbals the director picked. Without a name of its own it reuses the chat that already has exactly these members.</summary>
+        public string CrewRoomCreate(IEnumerable<string> names, string title = "")
         {
             var members = (names ?? new string[0]).Where(n => State.Crew.ContainsKey(n) && !State.Crew[n].Dead).Distinct().Take(RoomMax).ToList();
             if (members.Count < 2) return "";
-            foreach (var r in State.CrewRooms) if (r.Value.Count == members.Count && !r.Value.Except(members).Any()) return r.Key;
+            title = ResponseParser.Clip((title ?? "").Trim(), 40);
+            if (title == "")
+                foreach (var r in State.CrewRooms) if (r.Value.Count == members.Count && !r.Value.Except(members).Any()) { var seen = MetaPeek("g:" + r.Key); if (seen != null) seen.Hidden = false; return r.Key; }
             string key = "room:" + State.NewId("r");
             State.CrewRooms[key] = members;
+            if (title != "") Meta("g:" + key).Title = title;
             RaiseCommunity();
             return key;
         }
 
-        public bool CrewRoomAdd(string key, string name, double ut)
+        /// <summary>Adds a kerbal to a picked group. With history they can read the chat from the start; without, they only know what is said from now on.</summary>
+        public bool CrewRoomAdd(string key, string name, double ut, bool history = true)
         {
             List<string> names; CrewFame c;
             if (!State.CrewRooms.TryGetValue(key ?? "", out names) || !State.Crew.TryGetValue(name ?? "", out c) || c.Dead || names.Contains(name) || names.Count >= RoomMax) return false;
             names.Add(name);
-            GroupLine(key, "note", "", FirstName(name) + " joined the chat.", ut);
+            if (!history) Meta("g:" + key).Joined[name] = ut;
+            else { var jm = MetaPeek("g:" + key); if (jm != null) jm.Joined.Remove(name); }
+            GroupLine(key, "note", "", "You added " + FirstName(name) + ". " + (history ? "They can read the chat from the start." : "They see nothing from before they joined."), ut);
             return true;
         }
 
@@ -347,12 +355,79 @@ namespace KerbalNews
         {
             List<string> names;
             if (!State.CrewRooms.TryGetValue(key ?? "", out names)) return false;
-            if (names.Remove(name) && names.Count >= 2) { GroupLine(key, "note", "", FirstName(name) + " left the chat.", ut); return true; }
+            if (names.Remove(name) && names.Count >= 2)
+            {
+                var meta = MetaPeek("g:" + key);
+                if (meta != null) meta.Joined.Remove(name);
+                GroupLine(key, "note", "", "You removed " + FirstName(name) + " from the chat.", ut);
+                return true;
+            }
             if (names.Count < 2) { CrewRoomDelete(key); return false; }
             return true;
         }
 
-        public void CrewRoomDelete(string key) { State.CrewRooms.Remove(key ?? ""); State.CrewGroups.Remove(key ?? ""); RaiseCommunity(); }
+        public void CrewRoomDelete(string key) { State.CrewRooms.Remove(key ?? ""); State.CrewGroups.Remove(key ?? ""); State.CrewMeta.Remove("g:" + (key ?? "")); RaiseCommunity(); }
+
+        // ---- the chat list: name, pin, hide, read. A chat is addressed by a kerbal's name, or "g:" + a channel key. ----
+
+        public CrewChatMeta MetaPeek(string target) { CrewChatMeta m; return State.CrewMeta.TryGetValue(target ?? "", out m) ? m : null; }
+
+        public CrewChatMeta Meta(string target)
+        {
+            CrewChatMeta m;
+            if (!State.CrewMeta.TryGetValue(target ?? "", out m)) State.CrewMeta[target ?? ""] = m = new CrewChatMeta();
+            return m;
+        }
+
+        /// <summary>The messages of any chat, by its address.</summary>
+        public List<AssistantMessage> ChatOf(string target)
+        {
+            if ((target ?? "").StartsWith("g:")) return GroupChat(target.Substring(2)) ?? new List<AssistantMessage>();
+            CrewFame c;
+            return State.Crew.TryGetValue(target ?? "", out c) ? c.Chat : new List<AssistantMessage>();
+        }
+
+        /// <summary>A reply the director has not looked at yet (it arrived while they were on another page).</summary>
+        public bool CrewUnread(string target)
+        {
+            var chat = ChatOf(target);
+            if (chat.Count == 0 || chat[chat.Count - 1].Role != "crew") return false;
+            var m = MetaPeek(target);
+            return m == null || m.SeenId != chat[chat.Count - 1].Id;
+        }
+
+        public void CrewMarkSeen(string target)
+        {
+            var chat = ChatOf(target);
+            if (chat.Count == 0) return;
+            var m = MetaPeek(target);
+            if (m != null && m.SeenId == chat[chat.Count - 1].Id) return;
+            Meta(target).SeenId = chat[chat.Count - 1].Id;
+        }
+
+        public void CrewRename(string target, string title)
+        {
+            if (!(target ?? "").StartsWith("g:room:") || !State.CrewRooms.ContainsKey(target.Substring(2))) return;
+            Meta(target).Title = ResponseParser.Clip((title ?? "").Trim(), 40);
+            RaiseCommunity();
+        }
+
+        public void CrewPin(string target) { var m = Meta(target); m.Pinned = !m.Pinned; if (m.Pinned) m.Hidden = false; RaiseCommunity(); }
+
+        /// <summary>Takes a chat off the list until someone speaks in it again.</summary>
+        public void CrewHide(string target) { var m = Meta(target); m.Hidden = true; m.Pinned = false; RaiseCommunity(); }
+
+        /// <summary>Erases a chat for good. A private chat also takes that kerbal's notes from your talks with it.</summary>
+        public void CrewDeleteChat(string target)
+        {
+            if ((target ?? "").StartsWith("g:"))
+            {
+                string key = target.Substring(2);
+                if (IsRoom(key)) CrewRoomDelete(key); else { GroupClear(key); State.CrewMeta.Remove(target); }
+            }
+            else { CrewForget(target, "all"); State.CrewMeta.Remove(target ?? ""); }
+            RaiseCommunity();
+        }
 
         AssistantMessage GroupLine(string key, string role, string who, string text, double ut)
         {
@@ -361,6 +436,8 @@ namespace KerbalNews
             var m = new AssistantMessage { Id = State.NewId("c"), Role = role, Text = text ?? "", UT = ut, Actions = who ?? "" };
             l.Add(m);
             if (l.Count > CrewChatKeep) l.RemoveRange(0, l.Count - CrewChatKeep);
+            var hid = MetaPeek("g:" + key);
+            if (hid != null) hid.Hidden = false;
             // Old craft do not pile up in the save. Picked groups stay until the director closes them.
             while (State.CrewGroups.Count(g => !IsRoom(g.Key)) > 12)
                 State.CrewGroups.Remove(State.CrewGroups.Where(g => !IsRoom(g.Key)).OrderBy(g => g.Value.Count > 0 ? g.Value[g.Value.Count - 1].UT : 0).First().Key);
@@ -444,6 +521,10 @@ namespace KerbalNews
                     sb.AppendLine("The craft " + g.Key + (g.First().Where != "" ? ", " + g.First().Where : "") + "." + (FlightText(g.First()) != "" ? " True readings: " + FlightText(g.First()) + "." : ""));
                 var away = GroupMembers(key).Except(members).Select(c => FirstName(c.Name)).ToList();
                 if (away.Count > 0) sb.AppendLine("Also in the group but out of reach right now, so they say nothing: " + string.Join(", ", away.ToArray()) + ".");
+                var meta = MetaPeek("g:" + key);
+                if (meta != null)
+                    foreach (var c in members.Where(x => meta.Joined.ContainsKey(x.Name)))
+                        sb.AppendLine(FirstName(c.Name) + " joined on " + Clock.FormatDate(meta.Joined[c.Name]) + " and has not seen anything said before the note \"You added " + FirstName(c.Name) + "\". They know nothing of the earlier talk unless someone tells them.");
             }
             foreach (var c in members)
             {
@@ -540,6 +621,8 @@ namespace KerbalNews
             var m = new AssistantMessage { Id = State.NewId("c"), Role = role, Text = text ?? "", UT = ut };
             c.Chat.Add(m);
             if (c.Chat.Count > CrewChatKeep) c.Chat.RemoveRange(0, c.Chat.Count - CrewChatKeep);
+            var hid = MetaPeek(c.Name);
+            if (hid != null) hid.Hidden = false;
             RaiseCommunity();
             return m;
         }

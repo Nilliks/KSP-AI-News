@@ -74,7 +74,7 @@ public static class CrewLineTests
 
         string h = sites.Render(Sites.CrewUrl("Jebediah Kerman")).Html;
         Assert(!h.Contains("{{"), "no unfilled template holes");
-        Assert(h.Contains("Crew of Gull II") && h.Contains("Valentina Kerman") && h.Contains("At the space center") && h.Contains("In flight"), "roster lists everyone and the group");
+        Assert(h.Contains("Gull II crew") && h.Contains("Crews in flight") && h.Contains("+ New chat") && h.Contains(Sites.CrewHost + "/new"), "the chat list has the craft channel and a new chat button");
         Assert(h.Contains("610 m/s") && h.Contains("40.2 km") && h.Contains("94%") && h.Contains("2 d 4 h") && h.Contains("Jebediah, Bob"), "live flight readings show");
         Assert(h.Contains("signal 82%") && h.Contains("Smartness") && h.Contains(NewsEngine.Persona(s.Crew["Jebediah Kerman"]).Name), "signal, smartness bar and character show");
         Assert(h.Contains("crew-send/Jebediah%20Kerman"), "send button targets the kerbal");
@@ -106,7 +106,7 @@ public static class CrewLineTests
         Assert(lastBody.Contains("Anxious Genius") && lastBody.Contains("delta-v left 610 m/s"), "the group prompt has each character and the craft");
         Assert(s.Crew["Bob Kerman"].Notes.Any(x => x.Contains("burn home")), "Bob remembers the group talk");
         h = sites.Render(Sites.CrewGroupUrl("Gull II")).Html;
-        Assert(!h.Contains("{{") && h.Contains("Born ready.") && h.Contains("I asked for more margin.") && h.Contains("Crew of Gull II"), "group chat page shows both");
+        Assert(!h.Contains("{{") && h.Contains("Born ready.") && h.Contains("I asked for more margin.") && h.Contains("Gull II crew") && h.Contains("People (2)"), "group chat page shows both");
         eng.CrewSend("Bob Kerman", "You ok?", Day * 3);
         Assert(lastBody.Contains("shared channel aboard Gull II") && lastBody.Contains("Born ready."), "alone, Bob still knows what was said on the shared channel");
 
@@ -152,11 +152,14 @@ public static class CrewLineTests
 
         // From Val's chat: open the list, add Bill, and land in a new group chat.
         string h = sites.Render(Sites.CrewUrl("Valentina Kerman")).Html;
-        Assert(h.Contains("Add a kerbal to this chat") && !h.Contains("crew-add/"), "the add list starts closed");
+        Assert(h.Contains("+ Add people") && !h.Contains("crew-pick/"), "the add panel starts closed");
         sites.Handle("crew-addmenu", null);
         h = sites.Render(Sites.CrewUrl("Valentina Kerman")).Html;
-        Assert(h.Contains("crew-add/" + Uri.EscapeDataString("Valentina Kerman|Bill Kerman")) && !h.Contains(Uri.EscapeDataString("Valentina Kerman|Valentina Kerman")), "the list offers everyone else");
-        var res = sites.Handle("crew-add/" + Uri.EscapeDataString("Valentina Kerman|Bill Kerman"), null);
+        Assert(h.Contains("crew-pick/Bill%20Kerman") && !h.Contains("crew-pick/Valentina%20Kerman") && h.Contains("stays private"), "the panel offers everyone else");
+        sites.Handle("crew-pick/Bill%20Kerman", null);
+        h = sites.Render(Sites.CrewUrl("Valentina Kerman")).Html;
+        Assert(h.Contains("crew-unpick/Bill%20Kerman") && h.Contains("Add to chat") && !h.Contains("crew-pick/Bill%20Kerman"), "the pick shows as a chip");
+        var res = sites.Handle("crew-addgo/Valentina%20Kerman", null);
         string key = s.CrewRooms.Keys.Single();
         Assert(res.Navigate == Sites.CrewGroupUrl(key) && s.CrewRooms[key].SequenceEqual(new[] { "Valentina Kerman", "Bill Kerman" }), "a group was made and opened: " + res.Navigate);
         // In the group: add two more, one in flight and one out of reach.
@@ -164,7 +167,7 @@ public static class CrewLineTests
         sites.Handle("crew-add/" + Uri.EscapeDataString("g:" + key + "|Lodfrey Kerman"), null);
         Assert(s.CrewRooms[key].Count == 4 && s.CrewRooms.Count == 1, "members were added to the same group");
         h = sites.Render(Sites.CrewGroupUrl(key)).Html;
-        Assert(!h.Contains("{{") && h.Contains("Group chats") && h.Contains("Valentina, Bill, Jebediah +1") && h.Contains("out of reach") && h.Contains("Delete group") && h.Contains("joined the chat"), "the group page lists its members");
+        Assert(!h.Contains("{{") && h.Contains("Recent") && h.Contains("Valentina, Bill, Jebediah +1") && h.Contains("no signal") && h.Contains("Delete chat") && h.Contains("You added Lodfrey") && h.Contains("People (4)"), "the group page lists its members");
 
         // One message, one call; the kerbal with no signal is left out, even if the AI answers for them.
         sites.Handle("crew-send/" + Uri.EscapeDataString("g:" + key), new Dictionary<string, string> { { "say", "Who wants the next flight?" } });
@@ -192,7 +195,112 @@ public static class CrewLineTests
         Assert(!s.CrewRooms.ContainsKey(key) && !s.CrewGroups.ContainsKey(key) && res.Navigate == Sites.CrewHost, "a group of one is closed");
         string other = s.CrewRooms.Keys.Single();
         sites.Handle("crew-room-delete/" + Uri.EscapeDataString("g:" + other), null);
-        Assert(s.CrewRooms.Count == 0 && !sites.Render(Sites.CrewHost).Html.Contains("Group chats"), "delete removes the group");
+        Assert(s.CrewRooms.Count == 0 && !sites.Render(Sites.CrewHost).Html.Contains("crew-remove/"), "delete removes the group");
+    }
+
+    public static void TestChatsWorkLikeATeamChatWithPortraits()
+    {
+        var s = new NewsState();
+        int calls = 0;
+        string lastBody = "";
+        var t = new CoreTests.FakeTransport { Responder = r =>
+        {
+            if (r.Body.Contains("You voice a group of kerbals")) { calls++; lastBody = r.Body; return Reply("{\"replies\":[{\"name\":\"Bill Kerman\",\"text\":\"Ready when you are.\"}],\"remember\":[]}"); }
+            if (r.Body.Contains("chatting privately")) { calls++; lastBody = r.Body; return Reply("{\"reply\":\"Morning, boss.\",\"remember\":\"\"}"); }
+            return CoreTests.AnthropicReply(r);
+        } };
+        var eng = new NewsEngine(s, CoreTests.OnlineSettings(), t, new SimpleClock(Day));
+        eng.Tick(0, 0, true);
+        eng.SyncCrew(new CrewProfile { Name = "Valentina Kerman", Trait = "Pilot", Level = 3, Courage = 0.9, Stupidity = 0.2 });
+        eng.SyncCrew(new CrewProfile { Name = "Bill Kerman", Trait = "Engineer", Level = 2, Courage = 0.4, Stupidity = 0.7 });
+        eng.SyncCrew(new CrewProfile { Name = "Bob Kerman", Trait = "Scientist", Level = 1, Courage = 0.2, Stupidity = 0.2 });
+        eng.SyncCrew(Aboard("Jebediah Kerman", "Pilot", 0.5, 0.5, "Gull II", new CrewFlight { DeltaV = 610, SignalKnown = true, HasSignal = true, DelaySeconds = 240 }));
+        eng.SyncCrew(Aboard("Lodfrey Kerman", "Engineer", 0.6, 0.6, "Gull II", new CrewFlight { DeltaV = 610, SignalKnown = true, HasSignal = true, DelaySeconds = 240 }));
+        var sites = SitesFor(eng, Day * 3);
+        // Only Valentina has had her picture taken.
+        sites.CrewPortrait = name => name == "Valentina Kerman" ? "PluginData/Portraits/test/Valentina Kerman.png" : "";
+
+        // Nothing said yet: the page opens on the "new chat" form, grouped by where the kerbals are.
+        string h = sites.Render(Sites.CrewHost).Html;
+        Assert(!h.Contains("{{") && h.Contains("New chat") && h.Contains("Aboard Gull II") && h.Contains("At the space center") && h.Contains("Everyone aboard Gull II"), "the first visit is the new chat form");
+        Assert(h.Contains("<img src=\"PluginData/Portraits/test/Valentina Kerman.png\"") && h.Contains(">BK<"), "a saved portrait shows, the others get their badge");
+        Assert(h.Contains("dot late") && h.Contains("dot on"), "the dot shows who is in reach and who is on a delay");
+
+        // Typing a name: one match is picked, a loose one asks for more.
+        sites.Handle("crew-find/new", new Dictionary<string, string> { { "who", "val" } });
+        Assert(sites.CrewDraft.SequenceEqual(new[] { "Valentina Kerman" }), "a typed first name is found");
+        sites.Handle("crew-find/new", new Dictionary<string, string> { { "who", "b" } });
+        Assert(sites.CrewDraft.Count == 1 && sites.CrewFindNote.Contains("Several match"), "two matches are not guessed between");
+        sites.Handle("crew-find/new", new Dictionary<string, string> { { "who", "Zed" } });
+        Assert(sites.CrewFindNote.Contains("Nobody on the roster"), "an unknown name says so");
+
+        // One kerbal: the private chat, created by the first message.
+        var res = sites.Handle("crew-start/new", new Dictionary<string, string> { { "say", "Good morning" } });
+        Assert(res.Navigate == Sites.CrewUrl("Valentina Kerman") && calls == 1 && s.Crew["Valentina Kerman"].Chat.Count == 2 && sites.CrewDraft.Count == 0, "one pick opens the private chat and sends");
+        h = sites.Render(res.Navigate).Html;
+        Assert(h.Contains("Recent") && h.Contains("Morning, boss.") && !h.Contains("crew-rename"), "the chat is on the list; a private chat has no rename");
+
+        // Several kerbals and a name: a group chat. "Everyone aboard" adds a whole crew at once.
+        sites.Render(Sites.CrewHost + "/new");
+        sites.Handle("crew-pick/Bill%20Kerman", null);
+        sites.Handle("crew-pickall/Gull%20II", null);
+        h = sites.Render(Sites.CrewHost + "/new").Html;
+        Assert(sites.CrewDraft.Count == 3 && h.Contains("Group name:") && h.Contains("Starts a group chat with 3 kerbals"), "three picked, the group name box appears");
+        res = sites.Handle("crew-start/new", new Dictionary<string, string> { { "say", "Status?" }, { "title", "Mun landing prep" } });
+        string key = s.CrewRooms.Keys.Single();
+        Assert(res.Navigate == Sites.CrewGroupUrl(key) && calls == 2 && eng.GroupTitle(key) == "Mun landing prep", "the group was made, named and spoken to");
+        h = sites.Render(res.Navigate).Html;
+        Assert(!h.Contains("{{") && h.Contains("Mun landing prep") && h.Contains("People (3)") && h.Contains("Ready when you are.") && h.Contains("Bill, Jebediah, Lodfrey and you"), "the group page shows who is in it");
+
+        // The same kerbals without a name reopen that chat; a new name makes a second one.
+        Assert(eng.CrewRoomCreate(new[] { "Lodfrey Kerman", "Bill Kerman", "Jebediah Kerman" }) == key, "same people, no name: the existing chat");
+        string second = eng.CrewRoomCreate(new[] { "Lodfrey Kerman", "Bill Kerman", "Jebediah Kerman" }, "Snack budget");
+        Assert(second != key && s.CrewRooms.Count == 2, "same people with a name: a second chat");
+        eng.CrewDeleteChat("g:" + second);
+        Assert(s.CrewRooms.Count == 1 && !s.CrewMeta.ContainsKey("g:" + second), "deleting a group takes its name with it");
+
+        // Add someone who must not see the earlier talk.
+        sites.Render(Sites.CrewGroupUrl(key));
+        sites.Handle("crew-addmenu", null);
+        sites.Handle("crew-pick/Bob%20Kerman", null);
+        sites.Handle("crew-addhist/none", null);
+        h = sites.Render(Sites.CrewGroupUrl(key)).Html;
+        Assert(h.Contains("What should they see?") && h.Contains("crew-addgo/" + Uri.EscapeDataString("g:" + key)), "adding to a group asks about the earlier chat");
+        res = sites.Handle("crew-addgo/" + Uri.EscapeDataString("g:" + key), null);
+        Assert(res.Navigate == null && s.CrewRooms[key].Contains("Bob Kerman") && s.CrewMeta["g:" + key].Joined.ContainsKey("Bob Kerman") && !sites.CrewAddOpen, "Bob joined the same chat without its history");
+        sites.Handle("crew-send/" + Uri.EscapeDataString("g:" + key), new Dictionary<string, string> { { "say", "Welcome Bob" } });
+        Assert(lastBody.Contains("Bob joined on") && lastBody.Contains("has not seen anything said before"), "the AI is told what Bob has not seen");
+
+        // Rename, pin, unread, hide.
+        sites.Handle("crew-renamemenu", null);
+        Assert(sites.Render(Sites.CrewGroupUrl(key)).Html.Contains("crew-rename/"), "rename opens a name box");
+        sites.Handle("crew-rename/" + Uri.EscapeDataString("g:" + key), new Dictionary<string, string> { { "title", "Landing crew" } });
+        sites.Handle("crew-pin/" + Uri.EscapeDataString("g:" + key), null);
+        h = sites.Render(Sites.CrewUrl("Valentina Kerman")).Html;
+        Assert(h.Contains("Pinned") && h.Contains("Landing crew") && !h.Contains("Mun landing prep"), "the renamed group is pinned at the top");
+        eng.CrewSend("Bill Kerman", "Hello Bill", Day * 3);
+        h = sites.Render(Sites.CrewUrl("Valentina Kerman")).Html;
+        Assert(eng.CrewUnread("Bill Kerman") && h.Contains(" unread") && h.Contains(">new<"), "a reply that arrives while you are elsewhere shows as new");
+        sites.Render(Sites.CrewUrl("Bill Kerman"));
+        Assert(!eng.CrewUnread("Bill Kerman"), "opening the chat marks it read");
+        res = sites.Handle("crew-hide/Bill%20Kerman", null);
+        Assert(res.Navigate == Sites.CrewHost && !sites.Render(Sites.CrewUrl("Valentina Kerman")).Html.Contains(Sites.CrewUrl("Bill Kerman")), "a hidden chat leaves the list");
+        eng.CrewSend("Bill Kerman", "Still there?", Day * 3);
+        Assert(sites.Render(Sites.CrewUrl("Valentina Kerman")).Html.Contains(Sites.CrewUrl("Bill Kerman")), "and comes back when someone speaks in it");
+
+        // The list, names, pins and read marks are saved with the game.
+        var n = new DataNode("K"); s.Save(n);
+        var back = NewsState.Load(n);
+        Assert(back.CrewMeta["g:" + key].Title == "Landing crew" && back.CrewMeta["g:" + key].Pinned && back.CrewMeta["g:" + key].Joined.ContainsKey("Bob Kerman") && back.CrewMeta["Bill Kerman"].SeenId != "", "chat names, pins and read marks are saved");
+
+        // Delete asks first, then erases the private chat and its notes.
+        s.Crew["Bill Kerman"].Notes.Add("Year 1, Day 3: wants new struts");
+        sites.Render(Sites.CrewUrl("Bill Kerman"));
+        sites.Handle("crew-deleteask", null);
+        h = sites.Render(Sites.CrewUrl("Bill Kerman")).Html;
+        Assert(h.Contains("Yes, delete") && s.Crew["Bill Kerman"].Chat.Count > 0, "delete asks before it erases");
+        sites.Handle("crew-delete/Bill%20Kerman", null);
+        Assert(s.Crew["Bill Kerman"].Chat.Count == 0 && s.Crew["Bill Kerman"].Notes.Count == 0, "the chat and its notes are gone");
     }
 
     public static void TestInterviewsShareTheKerbalsMemoryBothWays()

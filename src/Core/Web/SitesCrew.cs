@@ -26,6 +26,80 @@ namespace KerbalNews.Web
             return new[] { "How are you doing?", "Tell me about your last flight", "What would you like to fly next?", "What do you make of the press lately?" };
         }
 
+        /// <summary>Where a kerbal's saved portrait is (a path the browser can load), or "" when the game has not shown their face yet.</summary>
+        public Func<string, string> CrewPortrait = name => "";
+
+        // Where the director is looking. Not saved.
+        /// <summary>Whether the "add people" panel is open.</summary>
+        public bool CrewAddOpen;
+        public bool CrewRenameOpen, CrewDeleteAsk;
+        /// <summary>Newcomers get the earlier chat unless the director says otherwise.</summary>
+        public bool CrewAddHistory = true;
+        /// <summary>Kerbals picked for a new chat, or to add to the open one.</summary>
+        public readonly List<string> CrewDraft = new List<string>();
+        public string CrewFindNote = "";
+        string crewPanelFor = "";
+
+        /// <summary>A kerbal's picture: their saved portrait, else a badge with their initials in their job's colour.</summary>
+        Dictionary<string, object> Face(CrewFame c, int size)
+        {
+            string pic = "";
+            try { pic = c != null ? CrewPortrait(c.Name) ?? "" : ""; } catch (Exception) { pic = ""; }
+            return new Dictionary<string, object> { { "pic", pic }, { "initials", c != null ? Initials(c.Name) : "?" }, { "cls", c == null || c.Dead ? "x" : TraitClass(c.Trait) }, { "sz", size.ToString(CultureInfo.InvariantCulture) } };
+        }
+
+        List<object> Faces(IEnumerable<CrewFame> who, int size) { return who.Select(c => (object)Face(c, size)).ToList(); }
+
+        /// <summary>Whether a kerbal can hear you: "on" in reach, "late" in reach with a radio delay, "off" out of reach, "" for the dead.</summary>
+        string Presence(CrewFame c)
+        {
+            if (c == null || c.Dead) return "";
+            if (Engine.CrewBlocked(c) != "") return "off";
+            return c.RosterStatus == "assigned" && c.Flight != null && c.Flight.DelaySeconds >= 2 ? "late" : "on";
+        }
+
+        string Ago(double now, double ut)
+        {
+            int days = (int)Math.Floor((now - ut) / Clock.DaySeconds);
+            return days <= 0 ? "today" : days + "d";
+        }
+
+        string CrewWhere(CrewFame c)
+        {
+            if (c.Dead) return "lost";
+            if (c.RosterStatus == "frozen") return "frozen";
+            string place = c.RosterStatus == "assigned" ? (c.VesselName != "" ? c.VesselName : "in flight") : "space center";
+            return place + (Engine.CrewBlocked(c) != "" ? " · no signal" : c.RosterStatus == "assigned" ? " · in reach" : "");
+        }
+
+        /// <summary>One line of the chat list. The target is a kerbal's name, or "g:" + a channel key.</summary>
+        Dictionary<string, object> ChatRow(string target, string selected, double now)
+        {
+            bool isGroup = target.StartsWith("g:");
+            string key = isGroup ? target.Substring(2) : "";
+            CrewFame c = null;
+            if (!isGroup) State.Crew.TryGetValue(target, out c);
+            var chat = Engine.ChatOf(target);
+            var last = chat.LastOrDefault(x => x.Role != "note") ?? chat.LastOrDefault();
+            string sub;
+            if (last != null) sub = (last.Role == "player" ? "You: " : isGroup && last.Role == "crew" ? First(last.Actions) + ": " : "") + ResponseParser.Clip(last.Text.Replace('\n', ' '), 44);
+            else if (isGroup && !NewsEngine.IsRoom(key)) sub = Engine.GroupMembers(key).Count + " aboard · follows who is on the craft";
+            else if (isGroup) sub = Engine.GroupMembers(key).Count + " kerbals · nothing said yet";
+            else sub = c != null ? (c.Trait != "" ? c.Trait : "Crew") + " · " + CrewWhere(c) : "";
+            if (c != null && c.Dead) sub = (c.DiedOn != "" ? c.DiedOn + " · " : "") + "read only";
+            bool unread = target != selected && Engine.CrewUnread(target);
+            var members = isGroup ? Engine.GroupMembers(key) : new List<CrewFame>();
+            return new Dictionary<string, object>
+            {
+                { "name", isGroup ? Engine.GroupTitle(key) : target }, { "url", isGroup ? CrewGroupUrl(key) : CrewUrl(target) }, { "sub", sub },
+                { "faces", isGroup ? Faces(members.Take(2), 22) : Faces(new[] { c }, 34) },
+                { "dot", isGroup ? "" : Presence(c) }, { "sel", target == selected }, { "unread", unread }, { "lost", c != null && c.Dead },
+                { "when", unread ? "new" : last != null ? Ago(now, last.UT) : "" },
+            };
+        }
+
+        double LastUT(string target) { var chat = Engine.ChatOf(target); return chat.Count > 0 ? chat[chat.Count - 1].UT : -1; }
+
         PageResult CrewLine(string url, string path)
         {
             var m = M();
@@ -34,90 +108,157 @@ namespace KerbalNews.Web
             m["on"] = g.CrewChatOn; m["off"] = !g.CrewChatOn;
             m["logo"] = LogoIcon("crewline");
             var all = State.Crew.Values.Where(c => c.OnRoster || c.Dead || c.Chat.Count > 0).ToList();
-            var flying = all.Where(c => !c.Dead && c.RosterStatus == "assigned").OrderBy(c => c.VesselName).ThenByDescending(c => c.Fame).ToList();
-            var home = all.Where(c => !c.Dead && c.RosterStatus != "assigned").OrderByDescending(c => c.Chat.Count > 0 ? c.Chat[c.Chat.Count - 1].UT : -1).ThenByDescending(c => c.Fame).ThenBy(c => c.Name).ToList();
-            var lost = all.Where(c => c.Dead).OrderBy(c => c.DiedUT).ToList();
+            var living = all.Where(c => !c.Dead).ToList();
             var vessels = Engine.GroupVessels();
+            Func<string, bool> hidden = t => { var meta = Engine.MetaPeek(t); return meta != null && meta.Hidden; };
+            Func<string, bool> pinned = t => { var meta = Engine.MetaPeek(t); return meta != null && meta.Pinned; };
 
-            // Who is open: from the address, else whoever was talked to last, else the first on the list.
+            // Every conversation there is: private chats that have something in them, picked groups, and craft channels.
+            var direct = all.Where(c => c.Chat.Count > 0 || pinned(c.Name)).Select(c => c.Name).ToList();
+            var rooms = State.CrewRooms.Keys.Select(k => "g:" + k).ToList();
+            var crews = vessels.Select(v => "g:" + v).ToList();
+
+            // What is open: from the address, else the chat talked in last, else the "new chat" form.
             CrewFame sel = null;
             string group = "";
+            bool isNew = path == "new";
             if (path.StartsWith("k/")) State.Crew.TryGetValue(Uri.UnescapeDataString(path.Substring(2)), out sel);
             else if (path.StartsWith("g/")) group = Uri.UnescapeDataString(path.Substring(2));
-            if (sel == null && group == "")
-                sel = all.Where(c => !c.Dead && c.Chat.Count > 0).OrderByDescending(c => c.Chat[c.Chat.Count - 1].UT).FirstOrDefault() ?? flying.FirstOrDefault() ?? home.FirstOrDefault();
-
-            Func<CrewFame, object> row = c =>
+            if (group != "" && NewsEngine.IsRoom(group) && !State.CrewRooms.ContainsKey(group)) group = "";
+            if (!isNew && sel == null && group == "")
             {
-                string sub;
-                if (c.Dead) sub = (c.DiedOn != "" ? c.DiedOn + " · " : "") + "read only";
-                else if (c.RosterStatus == "assigned") sub = (c.VesselName != "" ? c.VesselName : "In flight") + (Engine.CrewBlocked(c) != "" ? " · no signal" : c.Where != "" ? " · " + c.Where : "");
-                else if (c.RosterStatus == "frozen") sub = "Frozen";
-                else
-                {
-                    var last = c.Chat.LastOrDefault(x => x.Role == "player");
-                    int days = last != null ? (int)((now - last.UT) / Clock.DaySeconds) : -1;
-                    sub = (c.Trait != "" ? c.Trait : "Crew") + (last == null ? (c.Flights == 0 ? " · rookie" : " · never talked") : days <= 0 ? " · talked today" : " · talked " + days + (days == 1 ? " day ago" : " days ago"));
-                }
-                return new Dictionary<string, object>
-                {
-                    { "name", c.Name }, { "url", CrewUrl(c.Name) }, { "initials", Initials(c.Name) }, { "cls", c.Dead ? "x" : TraitClass(c.Trait) }, { "sub", sub },
-                    { "sel", c == sel }, { "lost", c.Dead }, { "fly", !c.Dead && c.RosterStatus == "assigned" && Engine.CrewBlocked(c) == "" },
-                };
-            };
-            var groups = new List<object>();
-            if (State.CrewRooms.Count > 0)
-                groups.Add(new Dictionary<string, object> { { "title", "Group chats" }, { "items", State.CrewRooms.Keys.Select(k => (object)new Dictionary<string, object>
-                {
-                    { "name", Engine.GroupTitle(k) }, { "url", CrewGroupUrl(k) }, { "initials", Engine.GroupMembers(k).Count.ToString(CultureInfo.InvariantCulture) }, { "cls", "g" },
-                    { "sub", "Group chat · " + Engine.GroupMembers(k).Count + " kerbals" }, { "sel", group == k }, { "lost", false }, { "fly", false },
-                }).ToList() } });
-            if (flying.Count > 0 || vessels.Count > 0)
-            {
-                var items = vessels.Select(v => (object)new Dictionary<string, object>
-                {
-                    { "name", "Crew of " + v }, { "url", CrewGroupUrl(v) }, { "initials", Initials(v) }, { "cls", "x" }, { "sub", "Group chat · " + Engine.GroupMembers(v).Count + " aboard" },
-                    { "sel", group == v }, { "lost", false }, { "fly", Engine.GroupBlocked(v) == "" },
-                }).Concat(flying.Select(row)).ToList();
-                groups.Add(new Dictionary<string, object> { { "title", "In flight" }, { "items", items } });
+                string recent = direct.Concat(rooms).Concat(crews.Where(t => Engine.ChatOf(t).Count > 0)).Where(t => !hidden(t) && Engine.ChatOf(t).Count > 0).OrderByDescending(LastUT).FirstOrDefault();
+                if (recent == null) isNew = living.Count > 0;
+                else if (recent.StartsWith("g:")) group = recent.Substring(2);
+                else sel = State.Crew[recent];
             }
-            if (home.Count > 0) groups.Add(new Dictionary<string, object> { { "title", "At the space center" }, { "items", home.Select(row).ToList() } });
-            if (lost.Count > 0) groups.Add(new Dictionary<string, object> { { "title", "Lost" }, { "items", lost.Select(row).ToList() } });
-            m["groups"] = groups;
-            m["noCrew"] = groups.Count == 0;
+            string target = isNew ? "new" : group != "" ? "g:" + group : sel != null ? sel.Name : "";
+            if (target != crewPanelFor)
+            {
+                CrewAddOpen = false; CrewRenameOpen = false; CrewDeleteAsk = false; CrewAddHistory = true; CrewFindNote = ""; CrewDraft.Clear();
+                crewPanelFor = target;
+            }
+            CrewDraft.RemoveAll(n => !State.Crew.ContainsKey(n) || State.Crew[n].Dead);
+            if (target != "" && !isNew) Engine.CrewMarkSeen(target);
+
+            // The list on the left: pinned, then recent, then the craft channels.
+            var sections = new List<object>();
+            var pins = direct.Concat(rooms).Concat(crews).Where(pinned).OrderByDescending(LastUT).ToList();
+            var recents = direct.Concat(rooms).Where(t => !pinned(t) && (!hidden(t) || t == target)).ToList();
+            if (sel != null && !recents.Contains(sel.Name) && !pins.Contains(sel.Name)) recents.Add(sel.Name);
+            recents = recents.OrderByDescending(t => t == target && LastUT(t) < 0 ? double.MaxValue : LastUT(t)).ToList();
+            var crewRows = crews.Where(t => !pinned(t)).ToList();
+            if (pins.Count > 0) sections.Add(new Dictionary<string, object> { { "title", "Pinned" }, { "items", pins.Select(t => (object)ChatRow(t, target, now)).ToList() } });
+            if (recents.Count > 0) sections.Add(new Dictionary<string, object> { { "title", "Recent" }, { "items", recents.Select(t => (object)ChatRow(t, target, now)).ToList() } });
+            if (crewRows.Count > 0) sections.Add(new Dictionary<string, object> { { "title", "Crews in flight" }, { "items", crewRows.Select(t => (object)ChatRow(t, target, now)).ToList() } });
+            m["sections"] = sections;
+            m["noChats"] = sections.Count == 0;
+            m["noCrew"] = living.Count == 0 && sections.Count == 0;
+            m["newUrl"] = CrewHost + "/new"; m["isNew"] = isNew;
 
             UsageStats use;
             State.Usage.By.TryGetValue("Crew chat", out use);
             m["costNote"] = "One AI request per message." + (use != null && use.Calls > 0 ? " Crew chat in this save so far: " + use.Calls + (use.Calls == 1 ? " request" : " requests") + (use.Cost > 0 ? ", $" + use.Cost.ToString(use.Cost < 0.1 ? "0.000" : "0.00", CultureInfo.InvariantCulture) : "") + "." : "");
 
-            if (group != "" && NewsEngine.IsRoom(group) && !State.CrewRooms.ContainsKey(group)) group = "";
-            if (group != "") CrewGroupModel(m, group, now);
+            if (isNew) CrewNewModel(m, living);
+            else if (group != "") CrewGroupModel(m, group, now);
             else if (sel != null) CrewKerbalModel(m, sel, now);
-            m["has"] = m.ContainsKey("key");
-            // Adding kerbals: from one kerbal's chat it starts a group, in a group it adds to it.
-            var inChat = group != "" ? Engine.GroupMembers(group) : sel != null ? new List<CrewFame> { sel } : new List<CrewFame>();
-            var addable = all.Where(c => !c.Dead && !inChat.Contains(c)).OrderBy(c => c.Name).ToList();
-            string target = group != "" ? "g:" + group : sel != null ? sel.Name : "";
-            m["canAdd"] = target != "" && (sel == null || !sel.Dead) && addable.Count > 0 && inChat.Count < NewsEngine.RoomMax;
-            m["addOpen"] = CrewAddOpen;
-            m["addList"] = addable.Select(c => (object)new Dictionary<string, object> { { "name", c.Name }, { "url", "action:crew-add/" + Uri.EscapeDataString(target + "|" + c.Name) } }).ToList();
-            m["addNote"] = group != "" && !NewsEngine.IsRoom(group) ? "Adding someone starts a new group chat with this crew plus them." : sel != null ? "Adding someone starts a group chat with " + First(sel.Name) + " and them." : "";
-            return Page(url, "crewline", "index.html", m, sel != null ? sel.Name + " - Crew Line" : "Crew Line", false);
+            m["has"] = !isNew && m.ContainsKey("key");
+
+            if (!isNew && target != "")
+            {
+                bool room = group != "" && NewsEngine.IsRoom(group);
+                var inChat = group != "" ? Engine.GroupMembers(group) : new List<CrewFame> { sel };
+                int room4 = NewsEngine.RoomMax - inChat.Count - CrewDraft.Count;
+                var addable = living.Where(c => !inChat.Contains(c) && !CrewDraft.Contains(c.Name)).OrderBy(c => c.Name).ToList();
+                m["canAdd"] = (sel == null || !sel.Dead) && inChat.Count < NewsEngine.RoomMax && (addable.Count > 0 || CrewDraft.Count > 0);
+                m["addOpen"] = CrewAddOpen;
+                m["draft"] = DraftChips();
+                m["hasDraft"] = CrewDraft.Count > 0;
+                m["addList"] = room4 > 0 ? addable.Select(c => PickRow(c)).ToList() : new List<object>();
+                m["addFull"] = room4 <= 0 ? "A chat holds up to " + NewsEngine.RoomMax + " kerbals." : "";
+                m["findNote"] = CrewFindNote;
+                m["askHistory"] = room; m["histAll"] = CrewAddHistory; m["histNone"] = !CrewAddHistory;
+                m["addNote"] = room ? "Anyone out of signal stays silent until they are back in reach."
+                    : group != "" ? "This chat follows who is aboard, so adding someone starts a new group chat with this crew plus them."
+                    : "Adding someone starts a new group chat. Your private chat with " + First(sel.Name) + " stays private.";
+                m["addGo"] = "crew-addgo/" + Uri.EscapeDataString(target);
+                m["canRename"] = room; m["renameOpen"] = CrewRenameOpen && room;
+                var meta = Engine.MetaPeek(target);
+                m["title"] = room && meta != null ? meta.Title : "";
+                m["renameGo"] = "crew-rename/" + Uri.EscapeDataString(target);
+                m["pinUrl"] = "action:crew-pin/" + Uri.EscapeDataString(target); m["pinText"] = pinned(target) ? "Unpin" : "Pin";
+                m["hideUrl"] = "action:crew-hide/" + Uri.EscapeDataString(target);
+                m["canHide"] = !pinned(target) && (group == "" || room);
+                m["deleteAsk"] = CrewDeleteAsk;
+                m["deleteUrl"] = "action:crew-delete/" + Uri.EscapeDataString(target);
+                m["deleteNote"] = room ? "Delete this group chat for good?" : group != "" ? "Erase everything said on this channel?" : "Delete this chat and what " + First(sel.Name) + " remembers from your talks?";
+            }
+            return Page(url, "crewline", "index.html", m, isNew ? "New chat - Crew Line" : sel != null ? sel.Name + " - Crew Line" : group != "" ? Engine.GroupTitle(group) + " - Crew Line" : "Crew Line", false);
         }
 
-        /// <summary>Whether the "add a kerbal" list is open. Not saved: it is where the director is looking.</summary>
-        public bool CrewAddOpen;
+        List<object> DraftChips()
+        {
+            return CrewDraft.Where(n => State.Crew.ContainsKey(n)).Select(n => (object)new Dictionary<string, object>
+            {
+                { "name", First(n) }, { "faces", Faces(new[] { State.Crew[n] }, 22) }, { "remove", "action:crew-unpick/" + Uri.EscapeDataString(n) },
+            }).ToList();
+        }
 
-        List<object> CrewMessages(IEnumerable<AssistantMessage> chat, Func<AssistantMessage, string> who)
+        object PickRow(CrewFame c)
+        {
+            return new Dictionary<string, object>
+            {
+                { "name", c.Name }, { "faces", Faces(new[] { c }, 34) }, { "dot", Presence(c) },
+                { "sub", (c.Trait != "" ? c.Trait : "Crew") + " · " + NewsEngine.Persona(c).Name + (Engine.CrewBlocked(c) != "" ? " · out of reach, would not answer yet" : "") },
+                { "url", "action:crew-pick/" + Uri.EscapeDataString(c.Name) }, { "add", "+ Add" },
+            };
+        }
+
+        /// <summary>The "new chat" form: who it is to, an optional name for a group, and the first message.</summary>
+        void CrewNewModel(Dictionary<string, object> m, List<CrewFame> living)
+        {
+            m["draft"] = DraftChips();
+            m["hasDraft"] = CrewDraft.Count > 0;
+            m["showTitle"] = CrewDraft.Count >= 2;
+            m["findNote"] = CrewFindNote;
+            bool full = CrewDraft.Count >= NewsEngine.RoomMax;
+            m["addFull"] = full ? "A chat holds up to " + NewsEngine.RoomMax + " kerbals." : "";
+            var pick = new List<object>();
+            var free = living.Where(c => !CrewDraft.Contains(c.Name)).ToList();
+            if (!full)
+            {
+                foreach (var v in free.Where(c => c.RosterStatus == "assigned" && c.VesselName != "").GroupBy(c => c.VesselName).OrderBy(x => x.Key))
+                {
+                    var items = v.OrderByDescending(c => c.Fame).ThenBy(c => c.Name).Select(c => PickRow(c)).ToList();
+                    int aboard = living.Count(c => c.RosterStatus == "assigned" && c.VesselName == v.Key);
+                    if (v.Count() >= 2 && CrewDraft.Count + v.Count() <= NewsEngine.RoomMax)
+                        items.Add(new Dictionary<string, object>
+                        {
+                            { "name", "Everyone aboard " + v.Key }, { "faces", Faces(v.Take(2), 22) }, { "dot", "" }, { "sub", v.Count() == aboard ? "Adds all " + aboard + " at once" : "Adds the other " + v.Count() },
+                            { "url", "action:crew-pickall/" + Uri.EscapeDataString(v.Key) }, { "add", "+ Add all" },
+                        });
+                    pick.Add(new Dictionary<string, object> { { "title", "Aboard " + v.Key }, { "items", items } });
+                }
+                var home = free.Where(c => !(c.RosterStatus == "assigned" && c.VesselName != "")).OrderByDescending(c => c.Fame).ThenBy(c => c.Name).ToList();
+                if (home.Count > 0) pick.Add(new Dictionary<string, object> { { "title", "At the space center" }, { "items", home.Select(c => PickRow(c)).ToList() } });
+            }
+            m["pick"] = pick;
+            m["startHint"] = CrewDraft.Count == 0 ? "Pick who this chat is with." : CrewDraft.Count == 1 ? "Opens your private chat with " + First(CrewDraft[0]) + "." : "Starts a group chat with " + CrewDraft.Count + " kerbals. One message is one AI request.";
+            m["canStart"] = CrewDraft.Count > 0;
+        }
+
+        List<object> CrewMessages(IEnumerable<AssistantMessage> chat, Func<AssistantMessage, CrewFame> speaker, bool group)
         {
             var list = new List<object>();
             string lastDay = "";
             foreach (var x in chat)
             {
                 string day = Date(x.UT);
+                var sp = x.Role == "crew" ? speaker(x) : null;
                 list.Add(new Dictionary<string, object>
                 {
-                    { "player", x.Role == "player" }, { "crew", x.Role == "crew" }, { "note", x.Role == "note" }, { "who", who(x) }, { "day", day != lastDay ? day : "" },
+                    { "player", x.Role == "player" }, { "crew", x.Role == "crew" }, { "note", x.Role == "note" }, { "who", sp != null ? First(sp.Name) : First(x.Actions) }, { "whoSub", group && sp != null ? NewsEngine.Persona(sp).Name : "" }, { "faces", Faces(new[] { sp }, 26) }, { "day", day != lastDay ? day : "" },
                     { "lines", x.Text.Split('\n').Where(l => l.Trim() != "").Select(l => (object)l).ToList() },
                 });
                 lastDay = day;
@@ -130,8 +271,8 @@ namespace KerbalNews.Web
             var p = NewsEngine.Persona(c);
             string first = First(c.Name);
             m["key"] = Uri.EscapeDataString(c.Name);
-            m["isKerbal"] = true; m["isGroup"] = false; m["isRoom"] = false; m["memberChips"] = new List<object>(); m["groupNote"] = "";
-            m["name"] = c.Name; m["first"] = first; m["initials"] = Initials(c.Name); m["cls"] = c.Dead ? "x" : TraitClass(c.Trait);
+            m["isKerbal"] = true; m["isGroup"] = false; m["isRoom"] = false; m["groupNote"] = "";
+            m["name"] = c.Name; m["first"] = first; m["faces"] = Faces(new[] { c }, 44); m["people"] = new List<object>(); m["hasPeople"] = false;
             m["meta"] = (c.Trait != "" ? c.Trait : "Crew") + ", level " + c.Level + " · " + (c.Flights == 0 ? "no flights yet" : c.Flights + (c.Flights == 1 ? " flight" : " flights")) + " · " + c.Tier;
             var page = WikiPages.FirstOrDefault(x => x.Kind == "crew" && x.Title == c.Name);
             m["wiki"] = page != null && Engine.Settings.SiteOn("wiki") ? WikiUrl(page) : "";
@@ -172,7 +313,7 @@ namespace KerbalNews.Web
                 });
             m["press"] = press;
 
-            m["messages"] = CrewMessages(c.Chat, x => first);
+            m["messages"] = CrewMessages(c.Chat, x => c, false);
             m["empty"] = c.Chat.Count == 0;
             m["emptyText"] = c.Dead ? "You never talked to " + first + " on this line." : "Say hello to " + first + ". They answer as themselves, and remember what you tell them.";
             m["busy"] = Engine.CrewChatBusy == c.Name; m["busyText"] = first + " is typing...";
@@ -199,23 +340,24 @@ namespace KerbalNews.Web
             string title = Engine.GroupTitle(key);
             m["key"] = Uri.EscapeDataString("g:" + key);
             m["isKerbal"] = false; m["isGroup"] = true; m["isRoom"] = room;
-            m["name"] = title; m["first"] = "the group"; m["initials"] = room ? members.Count.ToString(CultureInfo.InvariantCulture) : Initials(key); m["cls"] = room ? "g" : "x";
+            m["name"] = title; m["first"] = "the group"; m["faces"] = Faces(members.Take(3), 30);
+            m["people"] = members.Select(c => (object)new Dictionary<string, object>
+            {
+                { "name", First(c.Name) }, { "url", CrewUrl(c.Name) }, { "faces", Faces(new[] { c }, 26) }, { "dot", Presence(c) }, { "where", CrewWhere(c) },
+                { "remove", room ? "action:crew-remove/" + Uri.EscapeDataString("g:" + key + "|" + c.Name) : "" },
+            }).ToList();
+            m["hasPeople"] = members.Count > 0; m["peopleCount"] = members.Count.ToString(CultureInfo.InvariantCulture);
             var f0 = members.FirstOrDefault();
             m["meta"] = "Group chat · " + members.Count + (room ? " kerbals" : " aboard" + (f0 != null && f0.Where != "" ? " · " + f0.Where : ""));
             m["wiki"] = "";
-            m["members"] = room ? "" : string.Join(" · ", members.Select(c => First(c.Name) + " (" + NewsEngine.Persona(c).Name + ")").ToArray());
-            m["memberChips"] = room ? members.Select(c => (object)new Dictionary<string, object>
-            {
-                { "name", First(c.Name) }, { "persona", NewsEngine.Persona(c).Name }, { "where", Engine.CrewBlocked(c) != "" ? "out of reach" : c.RosterStatus == "assigned" && c.VesselName != "" ? c.VesselName : "space center" },
-                { "away", Engine.CrewBlocked(c) != "" }, { "url", CrewUrl(c.Name) }, { "remove", "action:crew-remove/" + Uri.EscapeDataString("g:" + key + "|" + c.Name) },
-            }).ToList() : new List<object>();
+            m["members"] = string.Join(", ", members.Select(c => First(c.Name)).ToArray()) + (members.Count > 0 ? " and you" : "");
             string blocked = Engine.GroupBlocked(key);
             var f = !room && f0 != null ? f0.Flight : null;
             m["signal"] = blocked != "" ? (room ? "" : blocked) : f != null && f.SignalKnown ? "Radio link to " + key + " is up" + (f.SignalPct >= 0 ? " · signal " + f.SignalPct.ToString("0", CultureInfo.InvariantCulture) + "%" : "") + (f.DelaySeconds >= 0 ? " · " + CrewFlight.Delay(f.DelaySeconds) + " delay" : "") : "";
             m["signalOff"] = blocked != "";
             m["canSend"] = blocked == ""; m["blocked"] = blocked;
             m["press"] = new List<object>();
-            m["messages"] = CrewMessages(chat, x => First(x.Actions));
+            m["messages"] = CrewMessages(chat, x => { CrewFame sp; return State.Crew.TryGetValue(x.Actions ?? "", out sp) ? sp : null; }, true);
             m["empty"] = chat.Count == 0;
             m["emptyText"] = room ? "Talk to " + title + " together. One message is one AI request, and one to three of them answer." : "Talk to everyone aboard " + key + " at once. One message is one AI request, and one to three of them answer.";
             m["busy"] = Engine.CrewChatBusy == "g:" + key; m["busyText"] = room ? "They are answering..." : "The crew is answering...";
@@ -246,10 +388,79 @@ namespace KerbalNews.Web
                     break;
                 }
                 case "crew-forget": if (!isGroup) Engine.CrewForget(target, rest); break;
-                case "crew-addmenu": CrewAddOpen = !CrewAddOpen; break;
+                case "crew-addmenu": CrewAddOpen = !CrewAddOpen; CrewRenameOpen = false; CrewDeleteAsk = false; CrewFindNote = ""; if (!CrewAddOpen) CrewDraft.Clear(); break;
+                case "crew-renamemenu": CrewRenameOpen = !CrewRenameOpen; CrewAddOpen = false; CrewDeleteAsk = false; break;
+                case "crew-deleteask": CrewDeleteAsk = !CrewDeleteAsk; CrewAddOpen = false; CrewRenameOpen = false; break;
+                case "crew-addhist": CrewAddHistory = arg != "none"; break;
+                case "crew-pick":
+                {
+                    CrewFame c;
+                    CrewFindNote = "";
+                    if (State.Crew.TryGetValue(arg, out c) && !c.Dead && !CrewDraft.Contains(arg) && CrewDraft.Count < NewsEngine.RoomMax) CrewDraft.Add(arg);
+                    break;
+                }
+                case "crew-unpick": CrewDraft.Remove(arg); CrewFindNote = ""; break;
+                case "crew-pickall":
+                    foreach (var c in Engine.GroupMembers(arg)) if (!CrewDraft.Contains(c.Name) && CrewDraft.Count < NewsEngine.RoomMax) CrewDraft.Add(c.Name);
+                    CrewFindNote = "";
+                    break;
+                case "crew-find":
+                {
+                    // A typed name: the whole name, a first name, or the start of either.
+                    string q = Get(form, "who").Trim();
+                    CrewFindNote = "";
+                    if (q == "") break;
+                    var pool = State.Crew.Values.Where(c => !c.Dead && (c.OnRoster || c.Chat.Count > 0) && !CrewDraft.Contains(c.Name)).ToList();
+                    var hit = pool.Where(c => c.Name.Equals(q, StringComparison.OrdinalIgnoreCase) || First(c.Name).Equals(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                    if (hit.Count == 0) hit = pool.Where(c => c.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                    if (hit.Count == 0) hit = pool.Where(c => c.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+                    if (hit.Count == 1 && CrewDraft.Count < NewsEngine.RoomMax) CrewDraft.Add(hit[0].Name);
+                    else if (hit.Count == 1) CrewFindNote = "A chat holds up to " + NewsEngine.RoomMax + " kerbals.";
+                    else if (hit.Count == 0) CrewFindNote = "Nobody on the roster matches \"" + ResponseParser.Clip(q, 30) + "\".";
+                    else CrewFindNote = "Several match: " + string.Join(", ", hit.Take(5).Select(c => c.Name).ToArray()) + ". Type more of the name, or pick below.";
+                    break;
+                }
+                case "crew-start":
+                {
+                    // The chat exists from here on: one kerbal opens the private chat, two or more start (or reopen) a group.
+                    string say = Get(form, "say").Trim();
+                    var names = CrewDraft.Where(n => State.Crew.ContainsKey(n) && !State.Crew[n].Dead).ToList();
+                    if (names.Count == 0) { CrewFindNote = "Pick at least one kerbal first."; break; }
+                    if (names.Count == 1)
+                    {
+                        var meta = Engine.MetaPeek(names[0]);
+                        if (meta != null) meta.Hidden = false;
+                        if (say != "") Engine.CrewSend(names[0], say, Now());
+                        r.Navigate = CrewUrl(names[0]);
+                    }
+                    else
+                    {
+                        string key = Engine.CrewRoomCreate(names, Get(form, "title"));
+                        if (key == "") break;
+                        if (say != "") Engine.CrewGroupSend(key, say, Now());
+                        r.Navigate = CrewGroupUrl(key);
+                    }
+                    CrewDraft.Clear(); CrewFindNote = "";
+                    break;
+                }
+                case "crew-addgo":
+                {
+                    var names = CrewDraft.ToList();
+                    if (names.Count == 0) { CrewFindNote = "Pick who to add first."; break; }
+                    string key = vessel;
+                    if (isGroup && NewsEngine.IsRoom(vessel)) foreach (var n in names) Engine.CrewRoomAdd(vessel, n, Now(), CrewAddHistory);
+                    else key = Engine.CrewRoomCreate((isGroup ? Engine.GroupMembers(vessel).Select(c => c.Name) : new[] { target }).Concat(names));
+                    CrewAddOpen = false; CrewDraft.Clear(); CrewFindNote = ""; CrewAddHistory = true;
+                    if (key != "" && key != vessel) r.Navigate = CrewGroupUrl(key);
+                    break;
+                }
+                case "crew-rename": Engine.CrewRename(target, Get(form, "title")); CrewRenameOpen = false; break;
+                case "crew-pin": Engine.CrewPin(target); break;
+                case "crew-hide": Engine.CrewHide(target); r.Navigate = CrewHost; break;
+                case "crew-delete": Engine.CrewDeleteChat(target); CrewDeleteAsk = false; r.Navigate = CrewHost; break;
                 case "crew-add":
                 {
-                    // In a picked group: one more member. From a kerbal's chat or a craft's channel: a new group with them plus the added kerbal.
+                    // One kerbal straight in. In a picked group: one more member. From a kerbal's chat or a craft's channel: a new group with them plus the added kerbal.
                     string key = vessel;
                     if (isGroup && NewsEngine.IsRoom(vessel)) Engine.CrewRoomAdd(vessel, rest, Now());
                     else key = Engine.CrewRoomCreate((isGroup ? Engine.GroupMembers(vessel).Select(c => c.Name) : new[] { target }).Concat(new[] { rest }));

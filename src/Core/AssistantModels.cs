@@ -7,6 +7,18 @@ using System.Text.RegularExpressions;
 
 namespace KerbalNews
 {
+    /// <summary>The director's own handling of one crew chat.</summary>
+    public class CrewChatMeta
+    {
+        public string Title = "";
+        public bool Pinned, Hidden;
+        /// <summary>The newest message the director has looked at.</summary>
+        public string SeenId = "";
+        /// <summary>Members added without the earlier chat: name, and the time they joined.</summary>
+        public Dictionary<string, double> Joined = new Dictionary<string, double>();
+        public bool Empty { get { return Title == "" && !Pinned && !Hidden && SeenId == "" && Joined.Count == 0; } }
+    }
+
     /// <summary>One line of the assistant chat.</summary>
     public class AssistantMessage
     {
