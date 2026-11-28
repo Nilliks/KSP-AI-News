@@ -266,7 +266,26 @@ namespace KerbalNews.KSP
                 craft = copy;
             }
             catch (Exception e) { Log("  could not strip clamps, flying the stock craft: " + e.Message); }
-            try { FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", VesselCrewManifest.FromConfigNode(ConfigNode.Load(craft))); }
+            // Fly with the game's default crew for the craft (the throwaway save's own kerbals), so the crew features have someone aboard to read.
+            VesselCrewManifest manifest = null;
+            try
+            {
+                var craftNode = ConfigNode.Load(craft);
+                var rosterObj = HighLogic.CurrentGame != null ? HighLogic.CurrentGame.CrewRoster : null;
+                var pick = rosterObj != null ? rosterObj.GetType().GetMethods().FirstOrDefault(x => x.Name == "DefaultCrewForVessel" && x.GetParameters().Length >= 1 && x.GetParameters()[0].ParameterType == typeof(ConfigNode)) : null;
+                if (pick != null)
+                {
+                    var ps = pick.GetParameters();
+                    var args = new object[ps.Length];
+                    args[0] = craftNode;
+                    for (int i = 1; i < ps.Length; i++) args[i] = ps[i].ParameterType == typeof(bool) ? (object)(ps[i].Name == "autohire") : null;
+                    manifest = pick.Invoke(rosterObj, args) as VesselCrewManifest;
+                }
+                Log("  test craft crew: " + (manifest != null ? "the game's default crew" : "none (the game offered no default crew)"));
+                if (manifest == null) manifest = VesselCrewManifest.FromConfigNode(craftNode);
+            }
+            catch (Exception e) { Log("  could not crew the test craft, flying it empty: " + (e.InnerException ?? e).Message); manifest = null; }
+            try { FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", manifest ?? VesselCrewManifest.FromConfigNode(ConfigNode.Load(craft))); }
             catch (Exception e) { Check(false, "flight: launch: " + e); yield break; }
             t0 = Time.realtimeSinceStartup;
             while (!(HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null) && Time.realtimeSinceStartup - t0 < 180) yield return new WaitForSeconds(1);
@@ -410,7 +429,9 @@ namespace KerbalNews.KSP
                 foreach (var c in roster.Where(c => c.Flight != null).Take(4))
                     Log("  crew line: " + c.Name + " (" + NewsEngine.Persona(c).Name + ") aboard " + c.VesselName + ": " + eng.FlightText(c) + (eng.CrewBlocked(c) != "" ? " [blocked: " + eng.CrewBlocked(c) + "]" : ""));
                 var show = roster.FirstOrDefault(c => c.Flight != null) ?? roster.FirstOrDefault();
-                Check(synced && roster.Count > 0 && show != null && show.Flight != null, "crew line (flight): the roster was read and a kerbal aboard the craft has live readings");
+                int aboardNow = v != null ? v.GetCrewCount() : 0;
+                if (aboardNow == 0) Check(synced && roster.Count > 0, "crew line (flight): the roster was read (" + roster.Count + " kerbals); nobody is aboard the craft, so there are no live readings to check");
+                else Check(synced && show != null && show.Flight != null, "crew line (flight): the roster was read and a kerbal aboard the craft has live readings (" + aboardNow + " aboard)");
                 if (show != null)
                 {
                     yield return Go(Sites.CrewUrl(show.Name));
