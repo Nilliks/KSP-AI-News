@@ -106,7 +106,7 @@ namespace KerbalNews
                     case "release_photo":
                     {
                         string id = Arg(a, "photo");
-                        var g = State.Gallery.FirstOrDefault(x => x.Id == id);
+                        var g = LiveShot(id);
                         if (g == null) return "I couldn't find that photo.";
                         return ReleaseShot(g.Id, Arg(a, "caption", g.Caption), ut) ? "Released the photo to the public gallery." : "That photo was already public.";
                     }

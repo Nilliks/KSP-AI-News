@@ -70,7 +70,7 @@ namespace KerbalNews
                     }
                     case "gallery":
                     {
-                        foreach (var g in State.Gallery.OrderByDescending(g => g.UT).Take(15))
+                        foreach (var g in State.Gallery.Where(g => !g.Deleted).OrderByDescending(g => g.UT).Take(15))
                             sb.AppendLine(g.Id + " | " + (g.Public ? "public" : "private") + " | " + (g.Caption != "" ? g.Caption : g.VesselName));
                         return sb.Length == 0 ? "No photos." : sb.ToString();
                     }

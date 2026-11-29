@@ -39,12 +39,12 @@ namespace KerbalNews.Web
                 { "id", t.VesselId }, { "name", t.Craft != null && t.Craft.VesselName != "" ? t.Craft.VesselName : t.VesselId }, { "on", t.VesselId == PressVessel },
                 { "url", "action:press-vessel/" + (t.VesselId == PressVessel ? "" : t.VesselId) }, { "silent", State.IsSilent(t.VesselId) },
             }).ToList();
-            m["shots"] = State.Gallery.OrderByDescending(g => g.UT).Take(12).Select(g => (object)new Dictionary<string, object>
+            m["shots"] = State.Gallery.Where(g => !g.Deleted).OrderByDescending(g => g.UT).Take(12).Select(g => (object)new Dictionary<string, object>
             {
                 { "id", g.Id }, { "src", "kbshot:" + g.File }, { "on", PressShots.Contains(g.Id) }, { "url", "action:press-shot/" + g.Id }, { "public", g.Public },
                 { "caption", g.Caption != "" ? g.Caption : g.VesselName },
             }).ToList();
-            m["hasShots"] = State.Gallery.Count > 0;
+            m["hasShots"] = State.Gallery.Any(g => !g.Deleted);
             m["result"] = PressResult;
             double now = Now();
             m["releases"] = State.Releases.OrderByDescending(r => r.UT).Select(r =>
@@ -69,7 +69,7 @@ namespace KerbalNews.Web
             {
                 var g = State.Gallery.FirstOrDefault(x => x.File == a.Image.Substring(8));
                 if (g != null && g.IsPress) return (g.Caption != "" ? g.Caption + ". " : "") + "Photo: " + (g.Credit != "" ? g.Credit : "pool");
-                return (g != null && g.Caption != "" ? g.Caption + ". " : "") + "Photo: " + Engine.AgencyName;
+                return (g != null && g.Caption != "" ? g.Caption + ". " : "") + "Photo: " + Engine.AgencyName + " handout";
             }
             var o = Outlets.Get(a.Outlet);
             return "Photo: " + (o != null ? o.Name : a.Outlet) + " / pool";
@@ -80,10 +80,10 @@ namespace KerbalNews.Web
             if (path.StartsWith("p/"))
             {
                 var g = State.Gallery.FirstOrDefault(x => x.Id == path.Substring(2));
-                if (g == null) return NotFound(url);
+                if (g == null || g.Purged) return NotFound(url);
                 var m = M();
                 m["shot"] = ShotModel(g);
-                if (g.Public)
+                if (g.Public && !g.Deleted)
                 {
                     m["comments"] = CommentsModel("g:" + g.Id, g.Comments);
                     m["reply"] = ReplyBox("g:" + g.Id, g.Comments);
@@ -93,21 +93,28 @@ namespace KerbalNews.Web
             }
             var model = M();
             model["press"] = State.Gallery.Where(g => g.IsPress).OrderByDescending(g => g.UT).Take(24).Select(g => (object)ShotModel(g)).ToList();
-            model["public"] = State.Gallery.Where(g => g.Public && !g.IsPress).OrderByDescending(g => g.ReleasedUT).Select(g => (object)ShotModel(g)).ToList();
-            model["private"] = State.Gallery.Where(g => !g.Public).OrderByDescending(g => g.UT).Select(g => (object)ShotModel(g)).ToList();
-            model["empty"] = State.Gallery.Count == 0;
+            model["public"] = State.Gallery.Where(g => g.Public && !g.IsPress && !g.Deleted).OrderByDescending(g => g.ReleasedUT).Select(g => (object)ShotModel(g)).ToList();
+            model["private"] = State.Gallery.Where(g => !g.Public && !g.Deleted).OrderByDescending(g => g.UT).Select(g => (object)ShotModel(g)).ToList();
+            var trash = State.Gallery.Where(g => g.Deleted && !g.Purged).OrderByDescending(g => g.DeletedUT).ToList();
+            model["trash"] = trash.Select(g => (object)ShotModel(g)).ToList();
+            model["trashCount"] = trash.Count;
+            model["empty"] = !State.Gallery.Any(g => !g.Purged);
             model["result"] = GalleryResult;
             return Page(url, "gallery", "index.html", model, "Gallery", true);
         }
 
         Dictionary<string, object> ShotModel(GalleryShot g)
         {
+            int ran = g.Public ? Engine.ShotArticles(g, Now()) : 0;
             return new Dictionary<string, object>
             {
-                { "id", g.Id }, { "src", "kbshot:" + g.File }, { "url", GalleryHost + "/p/" + g.Id }, { "caption", g.Caption }, { "public", g.Public },
+                { "id", g.Id }, { "src", "kbshot:" + g.File }, { "url", GalleryHost + "/p/" + g.Id }, { "caption", g.Caption }, { "public", g.Public && !g.Deleted },
                 { "vessel", g.VesselName }, { "body", g.Body }, { "situation", g.Situation.ToLowerInvariant().Replace("_", " ") }, { "date", Date(g.UT) },
                 { "released", g.Public ? Date(g.ReleasedUT) : "" }, { "comments", g.Comments.Count }, { "releaseUrl", "action:shot-release/" + g.Id },
                 { "credit", g.Credit }, { "isPress", g.IsPress },
+                { "ran", ran > 0 ? "Ran in " + ran + " article" + (ran == 1 ? "" : "s") : "" }, { "notRun", g.Public && !g.IsPress && ran == 0 },
+                { "canDelete", !g.IsPress && !g.Deleted }, { "deleted", g.Deleted }, { "deletedOn", g.Deleted ? Date(g.DeletedUT) : "" }, { "wasPublic", g.Deleted && g.Public },
+                { "canRelease", !g.Public && !g.Deleted },
             };
         }
 
@@ -131,6 +138,29 @@ namespace KerbalNews.Web
                 case "shot-release":
                     Engine.ReleaseShot(arg, Get(form, "caption", null), Now());
                     return r;
+                case "shot-delete":
+                case "shot-restore":
+                {
+                    // "shot-delete/<id>/open" comes from the opened photo: go back to the gallery. From a tile, stay put.
+                    int slash = arg.IndexOf('/');
+                    string id = slash < 0 ? arg : arg.Substring(0, slash);
+                    bool open = slash >= 0;
+                    var g = State.Gallery.FirstOrDefault(x => x.Id == id);
+                    if (verb == "shot-delete")
+                    {
+                        bool printed = g != null && Engine.ShotInUse(g);
+                        if (Engine.DeleteShot(id, Now())) GalleryResult = "Moved to Trash." + (printed ? " Articles and posts that already used it keep the picture." : "");
+                        if (open) r.Navigate = GalleryHost;
+                    }
+                    else if (Engine.RestoreShot(id)) GalleryResult = "Restored.";
+                    return r;
+                }
+                case "shots-empty-trash":
+                {
+                    int gone = Engine.EmptyShotTrash();
+                    GalleryResult = gone > 0 ? "Deleted " + gone + " picture" + (gone == 1 ? "" : "s") + " for good." : "";
+                    return r;
+                }
                 case "import-shots":
                     int n = ImportScreenshots();
                     GalleryResult = n > 0 ? "Imported " + n + " screenshot" + (n == 1 ? "" : "s") + " from the stock Screenshots folder." : "No new stock screenshots found.";

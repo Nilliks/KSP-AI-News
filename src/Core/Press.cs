@@ -25,10 +25,10 @@ namespace KerbalNews
             };
             foreach (var id in shots ?? new string[0])
             {
-                var shot = State.Gallery.FirstOrDefault(g => g.Id == id);
+                var shot = LiveShot(id);
                 if (shot == null) continue;
                 r.Shots.Add(id);
-                if (!shot.Public) { shot.Public = true; shot.ReleasedUT = ut; }
+                if (!shot.Public) { shot.Public = true; shot.ReleasedUT = ut; PhotoMagnitude(shot, ut); }   // counted as seen: the release story covers it
             }
             State.Releases.Add(r);
 
@@ -145,44 +145,62 @@ namespace KerbalNews
             if (CommunityChanged != null) CommunityChanged();
         }
 
-        /// <summary>Makes a screenshot public. The community comments on it, and the press may use it.</summary>
+        /// <summary>
+        /// Makes a screenshot public. The community comments on it, the press may run it with later stories, and
+        /// depending on how newsworthy it is someone posts it, a roundup carries it, or outlets write about it.
+        /// </summary>
         public bool ReleaseShot(string id, string caption, double ut)
         {
-            var g = State.Gallery.FirstOrDefault(x => x.Id == id);
+            var g = LiveShot(id);
             if (g == null) return false;
             if (caption != null) g.Caption = ResponseParser.Clip(caption.Trim(), 300);
             if (g.Public) return true;
             g.Public = true;
             g.ReleasedUT = ut;
             Queue(new CommunityJob { Target = "g:" + g.Id, Mode = "react", Count = 4, UT = ut });
+            if (!g.IsPress) PhotoNews(g, ut);
             return true;
         }
 
-        public GalleryShot ShotOf(string target) { return target.StartsWith("g:") ? State.Gallery.FirstOrDefault(g => g.Id == target.Substring(2)) : null; }
+        public GalleryShot ShotOf(string target) { return target.StartsWith("g:") ? LiveShot(target.Substring(2)) : null; }
 
-        /// <summary>How well a picture suits a story: the explosion for a failure, liftoff for a launch.</summary>
+        /// <summary>How well a picture suits a story: the explosion for a failure, liftoff for a launch. The agency's own handouts rank just under the best press shot.</summary>
         static int PhotoFit(Story story, GalleryShot g)
         {
+            bool own = g.Source == "";
             bool failed = story.HasEvent(EventTypes.Failure) || story.HasEvent(EventTypes.CrewKilled);
             if (failed) return g.Kind == "explosion" ? 5 : g.Kind == "liftoff" ? 3 : 1;
-            if (story.HasEvent(EventTypes.Splashdown) || story.HasEvent(EventTypes.Recovery)) return g.Kind == "recovery" ? 5 : g.Source == "" ? 4 : 1;
-            if (story.HasEvent(EventTypes.Launch)) return g.Kind == "liftoff" ? 5 : g.Kind == "ascent" ? 4 : g.Kind == "pad" ? 3 : 2;
-            return g.Source == "" ? 4 : g.Kind == "explosion" ? 0 : 2;
+            if (story.HasEvent(EventTypes.Splashdown) || story.HasEvent(EventTypes.Recovery)) return g.Kind == "recovery" ? 5 : own ? 4 : 1;
+            if (story.HasEvent(EventTypes.Launch)) return g.Kind == "liftoff" ? 5 : g.Kind == "ascent" || own ? 4 : g.Kind == "pad" ? 3 : 2;
+            return own ? 4 : g.Kind == "explosion" ? 0 : 2;
         }
 
-        /// <summary>The picture for a story: a released gallery shot of the vessel, newest first, taken before the news.</summary>
+        /// <summary>
+        /// The pictures a story can run, best first: the photos it is about, a release's own photos, or else public
+        /// shots of the vessel taken before the news. Near-equal ones are all offered, so outlets don't all print the same frame.
+        /// </summary>
+        public List<GalleryShot> ShotsFor(Story story)
+        {
+            var list = new List<GalleryShot>();
+            var rel = ReleaseOf(story);
+            foreach (var id in story.Shots.Concat(rel != null ? rel.Shots : new List<string>()))
+            {
+                var g = LiveShot(id);
+                if (g != null && !list.Contains(g)) list.Add(g);
+            }
+            if (list.Count > 0 || story.VesselId == "") return list;
+            var pool = State.Gallery.Where(x => x.Public && !x.Deleted && x.VesselId == story.VesselId && x.ReleasedUT <= story.PublishUT + Day)
+                .OrderByDescending(x => PhotoFit(story, x)).ThenByDescending(x => x.Source == "").ThenByDescending(x => x.UT).ToList();
+            if (pool.Count == 0) return list;
+            int best = PhotoFit(story, pool[0]);
+            return pool.Where(x => PhotoFit(story, x) >= best - 1).Take(3).ToList();
+        }
+
+        /// <summary>The main picture for a story, or null.</summary>
         string ShotFor(Story story)
         {
-            var rel = ReleaseOf(story);
-            if (rel != null && rel.Shots.Count > 0)
-            {
-                var g = State.Gallery.FirstOrDefault(x => x.Id == rel.Shots[0]);
-                if (g != null) return "gallery:" + g.File;
-            }
-            if (story.VesselId == "") return null;
-            var shot = State.Gallery.Where(x => x.Public && x.VesselId == story.VesselId && x.ReleasedUT <= story.PublishUT + Day)
-                .OrderByDescending(x => PhotoFit(story, x)).ThenByDescending(x => x.UT).FirstOrDefault();
-            return shot != null ? "gallery:" + shot.File : null;
+            var g = ShotsFor(story).FirstOrDefault();
+            return g != null ? "gallery:" + g.File : null;
         }
     }
 }

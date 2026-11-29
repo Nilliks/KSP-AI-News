@@ -39,6 +39,7 @@ namespace KerbalNews
             eng.AddShot("demo-pad.jpg", day * 3.9, "demo2", "Big Bertha", "Kerbin", "PRELAUNCH");
             eng.PublishRelease("incident", "Statement on the loss of Big Bertha", "Big Bertha was lost 50 seconds into its first test flight. No crew were aboard. The investigation has begun and we will share what we find.", "demo2", null, day * 8);
             eng.Tick(day * 10, 3.5, true);
+            eng.Tick(day * 10, 3.75, true);   // the released photo also draws a fan post, which gets its own replies
 
             now = day * 10;
             // The tabloid's take on the explosion, and the community arguing over it with a link.

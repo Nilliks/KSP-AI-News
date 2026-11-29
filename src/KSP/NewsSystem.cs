@@ -81,11 +81,13 @@ namespace KerbalNews.KSP
             try { ReplayStore.DiskUse(); } catch (Exception) { }   // start the first count now, so Settings has it when opened
             Engine.ReplayFolders = ReplayStore.Folders;
             Engine.StreamEnded += a => ReplayStore.Prune(Settings.ReplayMaxGb, "");
-            Engine.PressShotRemoved += file =>
+            System.Action<string> deletePicture = file =>
             {
                 try { var path = System.IO.Path.Combine(GalleryStore.Dir, System.IO.Path.GetFileName(file)); if (System.IO.File.Exists(path)) System.IO.File.Delete(path); }
-                catch (System.Exception e) { Debug.LogWarning("[KerbalNews] Could not delete old press photo: " + e.Message); }
+                catch (System.Exception e) { Debug.LogWarning("[KerbalNews] Could not delete old photo: " + e.Message); }
             };
+            Engine.PressShotRemoved += deletePicture;
+            Engine.ShotFileRemoved += deletePicture;
             string sitesDir = System.IO.Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbalNews/Sites");
             Sites = new KerbalNews.Web.Sites(Engine, rel =>
             {

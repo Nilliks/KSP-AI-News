@@ -494,8 +494,15 @@ namespace KerbalNews
                 State.Forum.Add(t);
             }
             foreach (var a in cov.Articles) EnsureIds(a.Comments);
-            string shot = ShotFor(story);
-            if (shot != null) foreach (var a in cov.Articles) if (a.Image == "") a.Image = shot;
+            // Each outlet picks from the pictures that fit, so a story with several good photos doesn't print one frame everywhere.
+            var shots = ShotsFor(story);
+            string shot = shots.Count > 0 ? "gallery:" + shots[0].File : null;
+            int nextShot = 0;
+            foreach (var a in cov.Articles)
+            {
+                if (shots.Count > 0 && a.Image == "") a.Image = "gallery:" + shots[nextShot++ % shots.Count].File;
+                if (story.Shots.Count > 0 && !a.Tags.Contains(PhotoTag)) a.Tags.Add(PhotoTag);
+            }
             if (shot == null && cov.Articles.Count > 0 && !rewritten && WantsImage(story, plan)) QueueImage(story, cov.ImagePrompt);
             if (!rewritten && cov.Articles.Count > 0)
             {

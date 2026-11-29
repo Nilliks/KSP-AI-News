@@ -26,16 +26,19 @@ namespace KerbalNews
         public double UT;
         /// <summary>Mission watch pieces: when the craft arrives. The time left is filled in when the piece is written.</summary>
         public double Due;
+        /// <summary>For kind "photo": the gallery picture the item is about. It runs with the piece.</summary>
+        public string Shot = "";
 
         public void Save(DataNode n)
         {
             n.AddText("key", Key); n.Add("kind", Kind); n.AddText("headline", Headline); n.AddText("text", Text); n.Add("body", Body); n.Add("sig", Sig); n.Add("ut", UT);
             if (Due > 0) n.Add("due", Due);
+            if (Shot != "") n.Add("shot", Shot);
         }
 
         public static WorldFact Load(DataNode n)
         {
-            return new WorldFact { Key = n.GetText("key"), Kind = n.Get("kind", ""), Headline = n.GetText("headline"), Text = n.GetText("text"), Body = n.Get("body", ""), Sig = n.GetInt("sig", 1), UT = n.GetDouble("ut"), Due = n.GetDouble("due") };
+            return new WorldFact { Key = n.GetText("key"), Kind = n.Get("kind", ""), Headline = n.GetText("headline"), Text = n.GetText("text"), Body = n.Get("body", ""), Sig = n.GetInt("sig", 1), UT = n.GetDouble("ut"), Due = n.GetDouble("due"), Shot = n.Get("shot", "") };
         }
     }
 
@@ -70,6 +73,7 @@ namespace KerbalNews
             { "market", new[] { "herald", "observer" } },
             { "dream", new[] { "munmonthly", "science", "observer", "herald" } },
             { "watch", new[] { "observer", "science", "herald", "munmonthly" } },
+            { "photo", new[] { "munmonthly", "observer", "herald" } },
         };
 
         public string WorldOutlet(WorldFact f)
@@ -178,6 +182,7 @@ namespace KerbalNews
         {
             int n = WorldBatch;
             var held = WatchHeldBack(ut);
+            State.WorldPending.RemoveAll(f => f.Kind == "photo" && LiveShot(f.Shot) == null);   // the picture was deleted before anyone wrote about it
             var pool = State.WorldPending.Where(f => WorldOutlet(f) != null && !held.Contains(f)).OrderByDescending(f => f.Sig).ThenByDescending(f => f.UT).ToList();
             var pick = new List<WorldFact>();
             foreach (var f in pool) if (pick.Count < n && !pick.Any(p => p.Kind == f.Kind)) pick.Add(f);
@@ -296,6 +301,8 @@ namespace KerbalNews
             sb.AppendLine("- Items marked SPECULATIVE are dreaming pieces: imagine and reason about what such a trip would take (rockets, windows, years, risks, cost) using real spaceflight thinking and the facts given, but never claim the agency plans it.");
             if (batch.Any(f => f.Kind == "watch"))
                 sb.AppendLine("- Items of kind watch are MISSION WATCH countdown pieces about one of " + AgencyName + "'s own craft, in flight right now toward another world. Write them the way the press follows a real spacecraft's long cruise: the days left, the expected date, how far it has come, why the arrival matters. Never say what will happen on arrival, and never describe the arrival as having happened.");
+            if (batch.Any(f => f.Kind == "photo"))
+                sb.AppendLine("- Items of kind photo are IN PICTURES pieces about a photograph " + AgencyName + " released to the public. Write about the picture itself: what it shows (only what the item says it shows), where it was taken, and why people are looking at it. Do not invent mission events, crew or findings around it.");
             sb.AppendLine("- Rival space programs (" + string.Join(", ", Rivals) + ") only ever work in orbit around Kerbin. They never fly beyond Kerbin orbit, never beat the agency to anything, and stay small next to it. Keep them vague: no specs, no dates.");
             sb.AppendLine("- Write in each outlet's own voice. 80-220 words per story. Short paragraphs separated by blank lines. Kerbal names end in Kerman. Everyone in this world is a kerbal: say kerbal spaceflight, never human.");
             sb.AppendLine("OUTLETS:");
@@ -308,7 +315,7 @@ namespace KerbalNews
             for (int i = 0; i < batch.Count; i++)
             {
                 var f = batch[i];
-                u.AppendLine((i + 1) + ". For " + WorldOutlet(f) + " | kind: " + f.Kind + " | importance " + f.Sig + " of 5 | " + (f.Headline != "" ? "working title: " + f.Headline + " | " : "") + "facts: " + f.Text);
+                u.AppendLine((i + 1) + ". For " + WorldOutlet(f) + " | kind: " + f.Kind + " | importance " + f.Sig + " of 5 | " + (f.Headline != "" ? "working title: " + f.Headline + " | " : "") + "facts: " + f.Text + PhotoFactLook(f));
             }
             AskJson("World news", Settings.Writer, sb.ToString(), u.ToString(), Math.Min(4000, 300 + batch.Count * 450), 0, (root, err, text, res) =>
             {
@@ -339,6 +346,8 @@ namespace KerbalNews
             };
             if (outlet == "council") a.Kind = "statement";
             if (f.Kind == "dream") a.Kind = "feature";
+            var shot = f.Kind == "photo" ? LiveShot(f.Shot) : null;
+            if (shot != null) { a.Kind = "feature"; a.Image = "gallery:" + shot.File; a.Tags.Add(PhotoTag); }
             WatchPublished(f, ut);
             a.Tags.Add("world");
             a.Tags.Add(WorldTag(f.Kind));
@@ -365,6 +374,7 @@ namespace KerbalNews
                 case "watch": return "mission watch";
                 case "rival": return "rival programs";
                 case "market": return "markets";
+                case "photo": return "pictures";
                 default: return kind;
             }
         }

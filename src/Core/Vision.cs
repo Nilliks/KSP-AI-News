@@ -66,7 +66,7 @@ namespace KerbalNews
             var wanted = new HashSet<string>(State.Stories.Where(s => s.Status == StoryStatus.Pending).Select(s => ShotFor(s)).Where(x => x != null));
             // A photo a pending story will run is left for that story's own call when the writer can see: no extra call.
             bool writerSees = Sees(Settings.Cheap) && Sees(Settings.Writer);
-            var g = State.Gallery.Where(x => x.Look == "" && x.LookTries < 2 && x.File != "" && !(writerSees && wanted.Contains("gallery:" + x.File)) && (x.Public || x.IsPress || wanted.Contains("gallery:" + x.File)))
+            var g = State.Gallery.Where(x => !x.Deleted && x.Look == "" && x.LookTries < 2 && x.File != "" && !(writerSees && wanted.Contains("gallery:" + x.File)) && (x.Public || x.IsPress || wanted.Contains("gallery:" + x.File)))
                 .OrderByDescending(x => wanted.Contains("gallery:" + x.File)).ThenByDescending(x => x.UT).FirstOrDefault();
             if (g == null) return;
             var jpeg = JpegOf(g);
@@ -112,9 +112,9 @@ namespace KerbalNews
         public string PhotoLooks(Story story)
         {
             var shots = new List<GalleryShot>();
-            var main = ShotByRef(ShotFor(story));
-            if (main != null) shots.Add(main);
-            if (story.VesselId != "") shots.AddRange(State.Gallery.Where(g => g.VesselId == story.VesselId && g.Look != "" && (g.Public || g.IsPress) && !shots.Contains(g)).OrderByDescending(g => g.UT).Take(2));
+            shots.AddRange(ShotsFor(story));
+            var main = shots.FirstOrDefault();
+            if (story.VesselId != "") shots.AddRange(State.Gallery.Where(g => !g.Deleted && g.VesselId == story.VesselId && g.Look != "" && (g.Public || g.IsPress) && !shots.Contains(g)).OrderByDescending(g => g.UT).Take(2));
             var seen = shots.Where(g => g.Look != "").Take(3).ToList();
             if (seen.Count == 0) return "";
             return "WHAT THE PHOTOS SHOW (the photo desk looked at them; writers and commenters may describe and react to how things look): "
