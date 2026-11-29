@@ -99,6 +99,66 @@ public static class WorkOrderTests
         Assert(WorkOrders.Handbook(snap.Sheet).Contains("Settings: Thrust Limiter (0 to 100%, now 100), Gimbal (on/off, now off), Nozzle (Short|Vacuum bell, now Short)"), "the handbook lists the settings: " + WorkOrders.Handbook(snap.Sheet));
     }
 
+    public static void TestAProgramTurnsTheLightsOnBelowThreeHundredFeet()
+    {
+        var st = new NewsState();
+        var t = new CoreTests.FakeTransport();
+        t.Responder = r => Reply("{\"replies\":[{\"who\":\"irma\",\"text\":\"Here is the work order.\"}],\"order\":{\"title\":\"Landing lights\",\"steps\":[" +
+            "{\"do\":\"program\",\"name\":\"Landing lights\",\"when\":[{\"reading\":\"radar altitude\",\"below\":300,\"unit\":\"ft\"}],\"then\":[{\"do\":\"group\",\"group\":\"lights\",\"state\":\"on\"}],\"otherwise\":[{\"do\":\"group\",\"group\":\"lights\",\"state\":\"off\"}]}," +
+            "{\"do\":\"program\",\"name\":\"Drop\",\"when\":[{\"reading\":\"LiquidFuel\",\"below\":\"5%\"},{\"reading\":\"situation\",\"is\":\"flying\"}],\"then\":[{\"do\":\"stage\"},{\"do\":\"action\",\"part\":\"Illuminator Mk1\",\"action\":\"turn light off\"}],\"repeat\":false}," +
+            "{\"do\":\"program\",\"name\":\"Bad\",\"when\":[{\"reading\":\"mood\",\"below\":3}],\"then\":[{\"do\":\"stage\"}]}]}}");
+        var eng = new NewsEngine(st, CoreTests.OnlineSettings(), t, new SimpleClock(100000));
+        var snap = Rocket();
+        snap.Sheet.Parts[1].Res.Add(new CraftRes { Name = "LiquidFuel", Amount = 180, Max = 180 });
+        eng.EngineeringData = () => snap;
+        eng.EngineeringApply = wo => false;
+        WorkLog.Recent.Clear();
+        eng.EngSend("Program the lights to come on only when altitude hits 300ft", 100000);
+        Assert(t.Sent.Any(r => r.Body.Contains("PROGRAMS. A work-order step can also set up a rule")), "the program menu was sent with the question");
+        var o = st.EngOrders.Single();
+        Assert(o.Steps[0].Ok && !o.Steps[0].Flag && o.Steps[0].Text == "Program \"Landing lights\": when height above the ground is below 91 m (300 ft): switch the Lights key (U) on. When that stops being true: switch the Lights key (U) off", "the rule in plain words, feet turned to metres: " + o.Steps[0].Text + o.Steps[0].Problem);
+        Assert(o.Steps[0].Detail.StartsWith("Kept with this design"), "a program made in the builder goes with the design");
+        Assert(o.Steps[1].Ok && o.Steps[1].Flag && o.Steps[1].Text.Contains("LiquidFuel is below 5% and the craft is flying: fire the next stage, \"Turn Light Off\" on 4× Illuminator Mk1 (once only)"), "a staging program is marked: " + o.Steps[1].Text + o.Steps[1].Problem);
+        Assert(!o.Steps[2].Ok && o.Steps[2].Problem.Contains("\"mood\" is not a reading"), "an unknown reading is refused");
+        eng.EngOrderApply(o.Id, 100000);
+        Assert(st.EngPrograms.Count == 2 && st.EngPrograms.All(p => p.IsDesign && p.Craft == "Delta 10") && o.Steps[0].Result == "done", "applied programs are on file with the design");
+
+        // On the pad the launched craft gets its own copies; they fire on the readings.
+        var words = new Dictionary<string, string> { { "situation", "prelaunch" }, { "body", "Kerbin" } };
+        Func<double, double, List<ProgFiring>> look = (radar, fuel) => eng.EngProgramsTick("77", "Delta 10", words["situation"] == "prelaunch", new Dictionary<string, double> { { "radar", radar }, { "res:LiquidFuel", fuel } }, words, 100010);
+        Assert(eng.EngProgramsWanted("77", "Delta 10") && !eng.EngProgramsWanted("78", "Other"), "only a craft with programs is looked at");
+        var f = look(12, 100);
+        Assert(st.EngPrograms.Count == 4 && f.Count == 1 && f[0].Rising && f[0].Actions[0].Arg("group") == "Light" && f[0].Actions[0].Arg("state") == "on", "on the pad (below 300 ft) the lights come on at once");
+        words["situation"] = "flying";
+        Assert(look(60, 90).Count == 0, "nothing new while it still holds");
+        Assert(look(92, 90).Count == 0, "just over the line it does not flicker");
+        f = look(120, 90);
+        Assert(f.Count == 1 && !f[0].Rising && f[0].Actions[0].Arg("state") == "off", "above 300 ft the lights go off");
+        f = look(5000, 4);
+        Assert(f.Count == 1 && f[0].Program.Name == "Drop" && f[0].Actions.Count == 2 && f[0].Actions[1].Arg("actionname") == "LightOffAction" && !f[0].Program.On, "the once-only program fires at 5% fuel and is finished");
+        Assert(look(5000, 3).Count == 0, "and does not fire again");
+        f = look(80, 3);
+        Assert(f.Count == 1 && f[0].Rising && f[0].Program.Fired == 2, "coming back down, the lights come on again");
+        string log = string.Join("\n", WorkLog.Recent.ToArray());
+        Assert(log.Contains("ON FILE for the design \"Delta 10\"") && log.Contains("given to vessel 77") && log.Contains("FIRED at UT") && log.Contains("radar=12 (below 91.44)") && log.Contains("STOPPED HOLDING"), "the work log has the program's life: " + log);
+
+        // The save keeps them; the page lists them; Undo takes the design's programs (and their copies) off file.
+        var n = new DataNode("S"); st.Save(n);
+        var back = NewsState.Load(n);
+        Assert(back.EngPrograms.Count == 4 && back.EngPrograms.First(p => p.VesselId == "77" && p.Name == "Landing lights").Fired == 2 && back.EngProgramBound.Contains("77"), "programs survive a save");
+        string dir = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "GameData/KerbalNews/Sites");
+        var sites = new Sites(eng, rel => { var file = System.IO.Path.Combine(dir, rel); return System.IO.File.Exists(file) ? System.IO.File.ReadAllText(file) : null; });
+        sites.Now = () => 100000;
+        sites.Handle("action:eng-tab/programs", null);
+        string page = sites.Render("engineering.kb").Html;
+        Assert(page.Contains("Landing lights") && page.Contains("Starts on the next launch of this design") && page.Contains("can stage or throttle") && page.Contains("On other craft"), "the Programs tab lists them");
+        sites.Handle("action:eng-prog-pause", null);
+        Assert(!eng.EngProgramsWanted("77", "Delta 10") && look(500, 3).Count == 0, "Pause all stops everything");
+        sites.Handle("action:eng-prog-pause", null);
+        eng.EngOrderUndo(o.Id, 100020);
+        Assert(st.EngPrograms.Count == 0 && o.Status == "undone", "Undo takes the programs off file: " + st.EngPrograms.Count);
+    }
+
     public static void TestTheDirectorAppliesAndUndoesAWorkOrder()
     {
         var st = new NewsState();

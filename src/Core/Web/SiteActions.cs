@@ -192,6 +192,9 @@ namespace KerbalNews.Web
                 case "eng-order-cancel": Engine.EngOrderCancel(arg); break;
                 case "eng-order-undo": Engine.EngOrderUndo(arg, Now()); break;
                 case "eng-order-skip": { int cut = arg.LastIndexOf('/'); int i; if (cut > 0 && int.TryParse(arg.Substring(cut + 1), out i)) Engine.EngOrderSkip(arg.Substring(0, cut), i); break; }
+                case "eng-prog-toggle": { var pg = State.EngPrograms.FirstOrDefault(x => x.Id == arg); if (pg != null) { pg.On = !pg.On; pg.Seen = false; pg.Held = false; if (pg.On) pg.LastNote = ""; WorkLog.Write("program " + pg.Id, "\"" + pg.Name + "\" switched " + (pg.On ? "ON" : "OFF") + " by the director"); } break; }
+                case "eng-prog-del": { var pg = State.EngPrograms.FirstOrDefault(x => x.Id == arg); if (pg != null) { State.EngPrograms.Remove(pg); WorkLog.Write("program " + pg.Id, "\"" + pg.Name + "\" deleted by the director"); } break; }
+                case "eng-prog-pause": State.EngProgramsPaused = !State.EngProgramsPaused; WorkLog.Write("program", "all programs " + (State.EngProgramsPaused ? "PAUSED" : "RESUMED") + " by the director"); break;
                 case "eng-chat-new": Engine.EngNewChat(); EngChatsOpen = false; break;
                 case "eng-chats": EngChatsOpen = !EngChatsOpen; break;
                 case "eng-chat-open": if (Engine.EngOpenChat(arg)) EngChatsOpen = false; break;

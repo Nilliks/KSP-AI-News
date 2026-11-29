@@ -116,7 +116,7 @@ namespace KerbalNews
     public static class WorkOrders
     {
         public const int MaxSteps = 12;
-        public static readonly string[] Kinds = { "stage", "group", "set" };
+        public static readonly string[] Kinds = { "stage", "group", "set", "program", "unprogram" };
 
         /// <summary>The game's action groups: its own name, what the director calls it, and the words the team may use for it.</summary>
         static readonly string[][] Groups =
@@ -185,7 +185,7 @@ namespace KerbalNews
         }
 
         /// <summary>Reads the team's "order" object and checks every step against the craft. Null when there is nothing in it.</summary>
-        public static WorkOrder Parse(object json, CraftSheet sheet, string craft, string vesselId, string scene, double ut)
+        public static WorkOrder Parse(object json, CraftSheet sheet, string craft, string vesselId, string scene, double ut, IEnumerable<CraftProgram> programs = null)
         {
             var o = Json.Obj(json);
             if (o == null || sheet == null) return null;
@@ -199,18 +199,20 @@ namespace KerbalNews
                 var step = new WorkStep();
                 foreach (var kv in so)
                 {
-                    if (kv.Value == null || kv.Value is Dictionary<string, object> || kv.Value is List<object>) continue;
+                    if (kv.Value == null) continue;
+                    // A list or an object (a program's tests and actions) is kept as written, to be read by the check.
+                    if (kv.Value is Dictionary<string, object> || kv.Value is List<object>) { string j = Json.Write(kv.Value); if (j.Length <= 2400) step.Args[kv.Key.ToLowerInvariant()] = j; continue; }
                     string v = kv.Value is bool ? ((bool)kv.Value ? "true" : "false") : Convert.ToString(kv.Value, CultureInfo.InvariantCulture);
                     if (kv.Key == "do") step.Do = Norm(v); else step.Args[kv.Key.ToLowerInvariant()] = ResponseParser.Clip(v.Trim(), 200);
                 }
-                Check(step, sheet);
+                Check(step, sheet, programs);
                 order.Steps.Add(step);
             }
             return order.Steps.Count == 0 ? null : order;
         }
 
         /// <summary>Checks one step against the craft and writes its plain-words lines. Safe to call again on a fresh sheet.</summary>
-        public static void Check(WorkStep step, CraftSheet sheet)
+        public static void Check(WorkStep step, CraftSheet sheet, IEnumerable<CraftProgram> programs = null)
         {
             step.Problem = ""; step.Text = ""; step.Detail = ""; step.Flag = false; step.Parts.Clear();
             switch (step.Do)
@@ -218,6 +220,8 @@ namespace KerbalNews
                 case "stage": CheckStage(step, sheet); break;
                 case "group": CheckGroup(step, sheet); break;
                 case "set": CheckSet(step, sheet); break;
+                case "program": CheckProgram(step, sheet); break;
+                case "unprogram": CheckUnprogram(step, programs); break;
                 default: step.Problem = "\"" + step.Do + "\" is not a change the workshop can make"; break;
             }
             if (step.Text == "") step.Text = (step.Do == "" ? "Change" : char.ToUpperInvariant(step.Do[0]) + step.Do.Substring(1)) + (step.Arg("part") != "" ? " " + step.Arg("part") : "");
@@ -250,7 +254,7 @@ namespace KerbalNews
             step.Problem = problem;
         }
 
-        static CraftAction FindAction(CraftPart p, string said)
+        public static CraftAction FindAction(CraftPart p, string said)
         {
             string want = Norm(said);
             if (want == "") return null;
@@ -302,11 +306,36 @@ namespace KerbalNews
                 ?? p.Settings.FirstOrDefault(a => Norm(a.Label).Contains(want) || want.Contains(Norm(a.Label)) && a.Label.Length > 3);
         }
 
+        /// <summary>A rule the craft follows by itself in flight. Nothing on the craft changes when it is applied: the rule is put on file.</summary>
+        static void CheckProgram(WorkStep step, CraftSheet sheet)
+        {
+            string problem;
+            var p = Programs.Parse(step, sheet, out problem);
+            if (problem == "")
+            {
+                string rule = p.Rule;
+                step.Text = "Program \"" + p.Name + "\": " + char.ToLowerInvariant(rule[0]) + rule.Substring(1);
+                step.Detail = (sheet != null && sheet.Flying ? "Starts now, on this craft only." : "Kept with this design: every launch of it gets the program.")
+                    + " It is checked four times a second while you fly the craft. It waits during on-rails time warp and is looked at again when the warp ends, so a test can be passed over while warping.";
+                if (p.Flagged) { step.Flag = true; step.Detail += " It can fire a stage, cut or raise the throttle, or trigger Abort by itself."; }
+            }
+            else step.Text = "Program \"" + p.Name + "\"";
+            step.Problem = problem;
+        }
+
+        static void CheckUnprogram(WorkStep step, IEnumerable<CraftProgram> programs)
+        {
+            string name = step.Arg("name").Trim();
+            step.Text = "Remove the program \"" + name + "\"";
+            if (name == "") step.Problem = "no program was named";
+            else if (programs != null && !programs.Any(p => Norm(p.Name) == Norm(name))) step.Problem = "there is no program called \"" + name + "\" on this craft" + (programs.Any() ? " (it has: " + string.Join(", ", programs.Select(p => p.Name).Distinct().Take(8).ToArray()) + ")" : "");
+        }
+
         static readonly string[] OnWords = { "on", "true", "yes", "1", "enabled", "enable", "open", "active" };
         static readonly string[] OffWords = { "off", "false", "no", "0", "disabled", "disable", "closed", "inactive" };
 
         /// <summary>A part setting: a slider within its range, a switch, or one of the choices the game offers.</summary>
-        static void CheckSet(WorkStep step, CraftSheet sheet)
+        public static void CheckSet(WorkStep step, CraftSheet sheet, bool forProgram = false)
         {
             string problem;
             var parts = Find(sheet, step, out problem);
@@ -348,7 +377,7 @@ namespace KerbalNews
                     if (problem == "")
                     {
                         var now = parts.Select(i => FindSetting(sheet.Parts[i], set.Label).Value).Distinct().ToList();
-                        if (now.Count == 1 && Norm(now[0]) == Norm(shown)) problem = set.Label + " on " + Named(sheet, parts) + " is already " + shown;
+                        if (!forProgram && now.Count == 1 && Norm(now[0]) == Norm(shown)) problem = set.Label + " on " + Named(sheet, parts) + " is already " + shown;
                         step.Text = "Set " + set.Label + " on " + Named(sheet, parts) + " to " + shown + (set.Kind == "range" ? set.Units : "");
                         step.Detail = "Now " + string.Join(" and ", now.Take(3).ToArray()) + (set.Kind == "range" ? set.Units + " (range " + set.Range + ")" : "") + ".";
                     }
@@ -389,7 +418,7 @@ namespace KerbalNews
         static readonly string[] ChangeWords =
         {
             "program", "action group", "staging", "restage", "re-stage", "rearrange", "reorder", "move the", "put the", "assign", "set up", "set the", "swap", "replace", "change the", "make the", "bind", "wire", "work order",
-            "toggle", "limiter", "thrust limit", "gimbal", "authority", "turn down", "turn up", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure",
+            "toggle", "automatic", "by itself", "whenever", "come on", "turn on", "turn off", "switch on", "switch off", "limiter", "thrust limit", "gimbal", "authority", "turn down", "turn up", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure",
         };
         /// <summary>Whether the director's words ask for a change to the craft (so the menu is worth its tokens).</summary>
         public static bool Wanted(string question)

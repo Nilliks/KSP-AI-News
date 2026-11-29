@@ -43,12 +43,12 @@ namespace KerbalNews.Web
             new[] { "needs", "What it needs" }, new[] { "timeline", "Timeline" }, new[] { "ascent", "Ascent" }, new[] { "aerobrake", "Aerobraking" }, new[] { "relays", "Relays" },
             new[] { "mining", "Mining" }, new[] { "docking", "Docking" }, new[] { "plane", "Plane" }, new[] { "rover", "Rover" }, new[] { "setup", "Setup" }, new[] { "reliability", "Reliability" },
             new[] { "tech", "Tech advice" }, new[] { "launcher", "Launcher" }, new[] { "predicted", "Predicted vs actual" },
-            new[] { "meeting", "Meeting" }, new[] { "notes", "Team notes" }, new[] { "saved", "Saved craft" },
+            new[] { "programs", "Programs" }, new[] { "meeting", "Meeting" }, new[] { "notes", "Team notes" }, new[] { "saved", "Saved craft" },
         };
         /// <summary>Tabs that work with no craft open.</summary>
-        static readonly string[] NoCraftTabs = { "overview", "needs", "timeline", "relays", "predicted", "meeting", "notes", "saved" };
+        static readonly string[] NoCraftTabs = { "overview", "needs", "timeline", "relays", "predicted", "programs", "meeting", "notes", "saved" };
         /// <summary>Tabs with their own layout, so they are always offered when there is a craft.</summary>
-        static readonly string[] OwnTabs = { "overview", "parts", "stages", "problems", "power", "compare", "swaps", "tech", "meeting", "notes", "saved" };
+        static readonly string[] OwnTabs = { "overview", "parts", "stages", "problems", "power", "compare", "swaps", "tech", "programs", "meeting", "notes", "saved" };
         /// <summary>Which drop-down is open ("" = none): a tab group ("tabs:Checks") or a mission choice ("dest", "goal", "trip", "margin", "level").</summary>
         public string EngMenu = "";
         /// <summary>The work order under a chat message, as the page shows it; an empty list when the message has none.</summary>
@@ -84,7 +84,7 @@ namespace KerbalNews.Web
         /// <summary>The tabs in rows by what they are for.</summary>
         static readonly string[][] EngTabGroups =
         {
-            new[] { "Craft", "overview", "parts", "stages", "problems" },
+            new[] { "Craft", "overview", "parts", "stages", "problems", "programs" },
             new[] { "Checks", "power", "heat", "comms", "landing", "balance", "launch", "crew", "cost", "setup", "reliability" },
             new[] { "Mission", "needs", "timeline", "gonogo", "flight", "windows", "ascent", "aerobrake", "relays", "contracts", "science", "mining", "docking", "plane", "rover" },
             new[] { "Improve", "efficiency", "swaps", "tech", "launcher", "compare", "predicted" },
@@ -315,6 +315,24 @@ namespace KerbalNews.Web
                 saved = saved ?? new List<string[]>();
                 m["savedList"] = saved.Take(80).Select((x, i) => (object)new Dictionary<string, object> { { "name", x[0] }, { "where", x.Length > 1 ? x[1] : "" }, { "url", "action:eng-saved/" + i } }).ToList();
                 m["hasSaved"] = saved.Count > 0;
+            }
+            if (EngTab == "programs")
+            {
+                var mine = Engine.EngProgramsOn(s);
+                Func<CraftProgram, object> row = p => new Dictionary<string, object>
+                {
+                    { "name", p.Name }, { "rule", p.Rule }, { "on", p.On }, { "flag", p.Flagged },
+                    { "where", p.IsDesign ? "design: " + p.Craft : p.Craft + " (in flight)" },
+                    { "status", !p.On ? (p.LastNote.Contains("finished") ? "Finished: " + p.LastNote : "Switched off") : State.EngProgramsPaused ? "Paused with all programs" : p.IsDesign ? "Starts on the next launch of this design" : p.Fired > 0 ? "Fired " + p.Fired + "×, last " + Date(p.LastUT) + (p.LastNote != "" ? ": " + p.LastNote : "") : "Armed, has not fired yet" },
+                    { "toggle", "action:eng-prog-toggle/" + p.Id }, { "del", "action:eng-prog-del/" + p.Id },
+                };
+                m["progMine"] = mine.Select(row).ToList();
+                m["hasProgMine"] = mine.Count > 0;
+                var others = State.EngPrograms.Where(p => !mine.Contains(p)).Reverse().Take(40).ToList();
+                m["progOthers"] = others.Select(row).ToList();
+                m["hasProgOthers"] = others.Count > 0;
+                m["progPaused"] = State.EngProgramsPaused;
+                m["progCraft"] = s != null && s.Vessel != "" ? s.Vessel : "";
             }
             if (EngTab == "notes")
             {

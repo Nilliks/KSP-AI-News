@@ -155,6 +155,7 @@ namespace KerbalNews.KSP
             if (s == GameScenes.MAINMENU || s == GameScenes.SETTINGS || s == GameScenes.CREDITS) HasGame = false;
             WorkLog.Write("scene", "leaving " + HighLogic.LoadedScene + " for " + s);
             WorkShop.Flush();
+            ProgramRunner.NewScene();
             if (s == GameScenes.FLIGHT) MechJebProbe.NewFlight();   // MechJeb's log lines belong to one flight
         }
 
@@ -296,6 +297,7 @@ namespace KerbalNews.KSP
                 nextTick = Time.realtimeSinceStartup + 0.25f;
                 bool warping = TimeWarp.CurrentRate > 1.01f;
                 Crumb.Run("engine tick", () => Engine.Tick(Planetarium.GetUniversalTime(), Time.realtimeSinceStartup, Settings.GenerateDuringWarp || !warping));
+                if (Settings.EngineeringOn) Crumb.Run("programs", () => ProgramRunner.Tick(Engine));
                 Crumb.Run("mining link", () => MiningLink.Update(Engine, Planetarium.GetUniversalTime(), clock.DaySeconds));
                 if (Time.realtimeSinceStartup > nextCrewSync) { nextCrewSync = Time.realtimeSinceStartup + 15; Crumb.Run("crew sync", SyncRoster); }
                 // A few seconds of flight data for the engineering team, so a crash can be investigated afterwards.

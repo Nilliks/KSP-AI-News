@@ -130,3 +130,5 @@ a { color: #8ab4ff; }
 .turn.you { border-left: 3px solid #ffcc66; }
 .tick { color: #9ccc65; }
 .untick { color: #dfe6ee; }
+.pflag { font-size: 12px; color: #e0a040; }
+.prog.off .pt, .prog.off .pd { color: #6c7a88; }

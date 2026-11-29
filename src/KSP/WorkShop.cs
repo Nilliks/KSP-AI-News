@@ -128,7 +128,7 @@ namespace KerbalNews.KSP
             return null;
         }
 
-        static string NameOf(Part p)
+        internal static string NameOf(Part p)
         {
             try { return p.partInfo != null && !string.IsNullOrEmpty(p.partInfo.title) ? CraftReader.Clean(p.partInfo.title) : p.name; } catch { return "part"; }
         }
@@ -173,7 +173,7 @@ namespace KerbalNews.KSP
         {
             bool editor;
             var parts = Live(out editor);
-            var todo = o.Steps.Where(s => s.Ok).ToList();
+            var todo = o.Steps.Where(s => s.Ok && s.Result == "").ToList();
             if (parts == null) { foreach (var s in todo) s.Result = "no craft is loaded"; WorkLog.Write("workshop", "apply " + o.Id + ": no craft is loaded"); return false; }
             if (parts.Count != o.PartCount)
             {
@@ -374,7 +374,7 @@ namespace KerbalNews.KSP
 
         // ------------------------------------------------------------ action groups
 
-        static IEnumerable<object> ActionsOf(Part p, string module)
+        internal static IEnumerable<object> ActionsOf(Part p, string module)
         {
             if (module == "")
             {
@@ -428,14 +428,14 @@ namespace KerbalNews.KSP
 
         // ------------------------------------------------------------ part settings
 
-        static IEnumerable<object> Hosts(Part p, string module)
+        internal static IEnumerable<object> Hosts(Part p, string module)
         {
             if (module == "") { yield return p; yield break; }
             if (p.Modules == null) yield break;
             foreach (PartModule m in p.Modules) if (m != null && m.GetType().Name == module) yield return m;
         }
 
-        static object FieldOf(object host, string name)
+        internal static object FieldOf(object host, string name)
         {
             var list = CraftReader.Get(host, "Fields") as IEnumerable;
             if (list == null) return null;
@@ -444,7 +444,7 @@ namespace KerbalNews.KSP
         }
 
         /// <summary>Writes a right-click setting the way the game's own slider would: set the value, then tell the part it changed.</summary>
-        static bool WriteField(object field, object host, object value, bool editor)
+        internal static bool WriteField(object field, object host, object value, bool editor)
         {
             object old = CraftReader.Call(field, "GetValue", host);
             var info = CraftReader.Get(field, "FieldInfo") as System.Reflection.FieldInfo;
@@ -460,7 +460,7 @@ namespace KerbalNews.KSP
             return true;
         }
 
-        static string Shown(object v) { return v == null ? "null" : v is float || v is double ? Convert.ToDouble(v).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) : v.ToString(); }
+        internal static string Shown(object v) { return v == null ? "null" : v is float || v is double ? Convert.ToDouble(v).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) : v.ToString(); }
 
         static string Setting(WorkStep s, List<Part> parts, bool editor, Undo undo)
         {

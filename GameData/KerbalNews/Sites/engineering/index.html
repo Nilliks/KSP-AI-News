@@ -18,6 +18,19 @@
       {{#savedList}}<div class="row"><span class="rt"><a href="{{url}}">{{name}}</a></span><b>{{where}}</b></div>{{/savedList}}
       {{^hasSaved}}<div class="meta">No saved craft were found in this save.</div>{{/hasSaved}}</div>
   {{/tab_saved}}
+  {{#tab_programs}}
+    <div class="box"><div class="btitle">Programs{{#progCraft}} on {{progCraft}}{{/progCraft}}</div>
+      <div class="meta">Rules the team has set up for a craft to follow by itself, like "lights on below 300 ft". Ask the team in the chat to make one; it comes back as a work order for you to apply. A program made in the builder goes with the design, and every launch of it gets a copy. Programs run only on the craft you are flying.</div>
+      <div class="sendrow"><a class="qa" href="action:eng-prog-pause">{{#progPaused}}Resume all programs{{/progPaused}}{{^progPaused}}Pause all programs{{/progPaused}}</a>{{#progPaused}}<span class="bad">All programs are paused: nothing will fire.</span>{{/progPaused}}</div></div>
+    {{#progMine}}<div class="part prog{{^on}} off{{/on}}"><div class="pt">{{name}}{{#flag}} <span class="pflag">can stage or throttle</span>{{/flag}}</div>
+      <div class="pd">{{rule}}</div><div class="meta">{{status}}</div>
+      <div class="nacts"><a class="small" href="{{toggle}}">{{#on}}Switch off{{/on}}{{^on}}Switch on{{/on}}</a><a class="small" href="{{del}}">Delete</a></div></div>{{/progMine}}
+    {{^hasProgMine}}<div class="box meta">No programs on this craft yet.</div>{{/hasProgMine}}
+    {{#hasProgOthers}}<div class="cap" style="margin-top: 10px">On other craft</div>{{/hasProgOthers}}
+    {{#progOthers}}<div class="part prog{{^on}} off{{/on}}"><div class="pt">{{name}} <span class="dim">· {{where}}</span>{{#flag}} <span class="pflag">can stage or throttle</span>{{/flag}}</div>
+      <div class="pd">{{rule}}</div><div class="meta">{{status}}</div>
+      <div class="nacts"><a class="small" href="{{toggle}}">{{#on}}Switch off{{/on}}{{^on}}Switch on{{/on}}</a><a class="small" href="{{del}}">Delete</a></div></div>{{/progOthers}}
+  {{/tab_programs}}
   {{#tab_notes}}
     <div class="box"><div class="btitle">Team notes: {{noteCount}} on file</div>
       <div class="meta">Everything the team keeps: answers, reviews, meetings, plans, flight results and what you have told them you prefer. Pinned notes and your preferences go with every question. Edit or delete anything that is wrong.</div>

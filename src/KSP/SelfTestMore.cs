@@ -431,16 +431,21 @@ namespace KerbalNews.KSP
             string setStep = setting != null ? "{\"do\":\"set\",\"part\":" + Quote(setPart.Title) + ",\"setting\":" + Quote(setting.Label) + ",\"value\":" + setValue + "}" : "";
             int withSets = sheet.Parts.Count(p => p.Settings.Count > 0);
             Check(withSets > 3, tag + "the settings each part has are read (" + withSets + " parts, e.g. " + string.Join("; ", sheet.Parts.Where(p => p.Settings.Count > 0).GroupBy(p => p.Title).Take(3).Select(g => g.Key + ": " + string.Join(", ", g.First().Settings.Select(x => x.Label + " (" + x.Range + ", now " + x.Value + ")").Take(4).ToArray())).ToArray()) + ")");
+            // A program. In the builder: the director's own example, kept with the design. In flight: one whose test already holds, so it fires at once.
+            string progStep = where == "flight"
+                ? "{\"do\":\"program\",\"name\":\"Self-test lights\",\"when\":[{\"reading\":\"altitude\",\"above\":1,\"unit\":\"ft\"}],\"then\":[{\"do\":\"group\",\"group\":\"lights\",\"state\":\"on\"},{\"do\":\"message\",\"text\":\"Self-test program fired\"}],\"repeat\":false}"
+                : "{\"do\":\"program\",\"name\":\"Landing lights\",\"when\":[{\"reading\":\"radar\",\"below\":300,\"unit\":\"ft\"}],\"then\":[{\"do\":\"group\",\"group\":\"lights\",\"state\":\"on\"}],\"otherwise\":[{\"do\":\"group\",\"group\":\"lights\",\"state\":\"off\"}]}";
+            int progsBefore = eng.State.EngPrograms.Count;
             string bad = "{\"do\":\"stage\",\"part\":\"Part That Is Not There\",\"to\":0}";
-            string json = "{\"title\":\"Self-test work order\",\"steps\":[" + string.Join(",", new[] { stageStep, groupStep, setStep, bad }.Where(x => x != "").ToArray()) + "]}";
+            string json = "{\"title\":\"Self-test work order\",\"steps\":[" + string.Join(",", new[] { stageStep, groupStep, setStep, progStep, bad }.Where(x => x != "").ToArray()) + "]}";
             Log("    " + tag + "order: " + json);
             int chatBefore = eng.State.EngChat.Count;
             WorkOrder o = null;
             try { o = eng.EngOrderPropose(json, Planetarium.GetUniversalTime()); } catch (Exception e) { Check(false, tag + "filing the order threw " + e); }
             if (o == null) { Check(false, tag + "the order was not filed"); yield break; }
             foreach (var st in o.Steps) Log("    " + tag + st.Do + ": " + (st.Problem != "" ? "NOT POSSIBLE: " + st.Problem : st.Text + " / " + st.Detail));
-            int want = (stageStep != "" ? 1 : 0) + (groupStep != "" ? 1 : 0) + (setStep != "" ? 1 : 0);
-            Check(want == 3 && o.Doable == want && o.Steps.Last().Problem.Contains("no part called"), tag + "the order is checked against the craft (" + o.Doable + " of " + o.Steps.Count + " steps can be done, the made-up part is refused)");
+            int want = (stageStep != "" ? 1 : 0) + (groupStep != "" ? 1 : 0) + (setStep != "" ? 1 : 0) + 1;
+            Check(want == 4 && o.Doable == want && o.Steps.Last().Problem.Contains("no part called"), tag + "the order is checked against the craft (" + o.Doable + " of " + o.Steps.Count + " steps can be done, the made-up part is refused)");
             yield return Go(Sites.EngineeringHost);
             yield return new WaitForSeconds(0.5f);
             yield return Shot("eng-order-" + where + "-proposed");
@@ -477,6 +482,23 @@ namespace KerbalNews.KSP
                 }
             }
             else Check(false, tag + "the craft could not be read after Apply");
+            // The program: on file in the builder; in flight it should have fired by now and switched the lights group on.
+            var prog = eng.State.EngPrograms.Skip(progsBefore).FirstOrDefault();
+            var progStepDone = o.Steps.First(x => x.Do == "program");
+            if (where != "flight") Check(prog != null && prog.IsDesign && progStepDone.Result == "done", tag + "program on file with the design: " + progStepDone.Text);
+            else
+            {
+                float p0 = Time.realtimeSinceStartup;
+                while (prog != null && prog.Fired == 0 && Time.realtimeSinceStartup - p0 < 6) yield return new WaitForSeconds(0.5f);
+                bool lights = false;
+                try { object ag = CraftReader.Get(FlightGlobals.ActiveVessel, "ActionGroups"); object on = CraftReader.Call(ag, "get_Item", Enum.Parse(CraftReader.FindType("KSPActionGroup"), "Light")); lights = on is bool && (bool)on; } catch (Exception e) { Log("    " + tag + "lights group read threw " + e.Message); }
+                Check(prog != null && prog.Fired == 1 && lights, tag + "the program fired in flight and switched the lights on (" + (prog != null ? "fired " + prog.Fired + "×, " + prog.LastNote : "not on file") + ", lights group " + (lights ? "on" : "off") + ")");
+                sys.Sites.Handle("action:eng-tab/programs", null);
+                yield return Go(Sites.EngineeringHost);
+                yield return new WaitForSeconds(0.5f);
+                yield return Shot("eng-programs-flight");
+                sys.Sites.Handle("action:eng-tab/overview", null);
+            }
             var said = eng.State.EngChat.Skip(chatBefore).LastOrDefault();
             Check(o.Status == "applied" && said != null && said.Text.StartsWith("Done:"), tag + "the team reports what was done (" + (said != null ? said.Text.Replace("\n", " / ") : "nothing said") + ")");
             yield return Go(Sites.EngineeringHost);
@@ -493,7 +515,7 @@ namespace KerbalNews.KSP
                 && (setting == null || o.Steps.First(x => x.Do == "set").Parts.All(i => u.Sheet.Parts[i].Settings.Any(x => x.Name == setting.Name && x.Value == setting.Value)));
             live = WorkShop.Live(out editor);
             Log("    " + tag + "staging after undo: " + (live != null ? WorkShop.StagingLine(live) : "no craft"));
-            Check(o.Status == "undone" && back, tag + "Undo puts the staging, the action group and the setting back as they were");
+            Check(o.Status == "undone" && back && eng.State.EngPrograms.Count == progsBefore, tag + "Undo puts the staging, the action group and the setting back as they were and takes the program off file");
             WorkShop.Flush();
             Check(System.IO.File.Exists(WorkShop.LogFile) && new System.IO.FileInfo(WorkShop.LogFile).Length > 200, tag + "the work log file is written (" + (System.IO.File.Exists(WorkShop.LogFile) ? new System.IO.FileInfo(WorkShop.LogFile).Length / 1024 + " KB" : "missing") + ")");
         }

@@ -349,7 +349,7 @@ namespace KerbalNews
                 string checks = EngChecksText(checkList.Concat(send).ToList(), question);
                 if (checks != "") sb.AppendLine(checks);
                 // The menu of changes and what each part can be told to do, when the director is asking for a change.
-                if (WorkOrders.Wanted(string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()))) sb.AppendLine(WorkOrders.Handbook(snap.Sheet));
+                if (WorkOrders.Wanted(string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()))) { sb.AppendLine(WorkOrders.Handbook(snap.Sheet)); sb.AppendLine(Programs.Handbook(snap.Sheet, EngProgramsOn(snap))); }
                 string books = ModKnowledge.BooksText(snap.Sheet);
                 if (books != "") sb.AppendLine(books);
             }
@@ -629,7 +629,7 @@ namespace KerbalNews
                     WorkLog.Write("ask", "director: \"" + asked + "\" | craft " + (snap == null ? "none" : snap.Vessel + " (" + snap.Scene + ", " + snap.Parts + " parts)") + " | model " + Settings.Engineer.Model
                         + " | order in the reply: " + (orderJson == null ? "none" : Json.Write(orderJson)) + (orderJson == null ? " | replies: " + ResponseParser.Clip(text ?? "", 600) : ""));
                 if (orderJson != null && (snap == null || snap.Sheet == null)) WorkLog.Write("ask", "the order was dropped: no craft sheet to check it against");
-                if (orderJson != null && snap != null && snap.Sheet != null) EngOrderFile(WorkOrders.Parse(orderJson, snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut), ut);
+                if (orderJson != null && snap != null && snap.Sheet != null) EngOrderFile(WorkOrders.Parse(orderJson, snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap)), ut);
                 // A clarifying question: its likely answers become one-click buttons under the last reply.
                 var ask = Json.Obj(root) != null && Json.Obj(root).ContainsKey("ask") ? Json.Obj(root)["ask"] : null;
                 if (ask != null && Json.Obj(ask) != null)
@@ -678,9 +678,112 @@ namespace KerbalNews
             EngSnapshot snap = null;
             try { snap = EngineeringData(); } catch { }
             if (snap == null || snap.Sheet == null) return null;
-            var order = WorkOrders.Parse(Json.Parse(json), snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut);
+            var order = WorkOrders.Parse(Json.Parse(json), snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap));
             EngOrderFile(order, ut);
             return order;
+        }
+
+        // ------------------------------------------------------------ programs
+
+        /// <summary>The programs that belong to the craft in this snapshot: its own running ones in flight, the design's in the builder.</summary>
+        public List<CraftProgram> EngProgramsOn(EngSnapshot snap)
+        {
+            if (snap == null) return new List<CraftProgram>();
+            bool flying = EngInFlight(snap.Scene);
+            return State.EngPrograms.Where(p => flying ? p.VesselId != "" && p.VesselId == snap.VesselId : p.IsDesign && p.Craft == snap.Vessel).ToList();
+        }
+
+        readonly Dictionary<string, List<CraftProgram>> engRemovedPrograms = new Dictionary<string, List<CraftProgram>>();
+
+        /// <summary>Carries out the steps of an order that only put a rule on file or take one off.</summary>
+        void EngOrderPrograms(WorkOrder o, EngSnapshot snap, double ut)
+        {
+            bool flying = EngInFlight(snap.Scene);
+            foreach (var s in o.Steps.Where(x => x.Ok && (x.Do == "program" || x.Do == "unprogram")))
+            {
+                var mine = EngProgramsOn(snap);
+                if (s.Do == "unprogram")
+                {
+                    var gone = mine.Where(p => string.Equals(p.Name.Trim(), s.Arg("name").Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+                    foreach (var p in gone) State.EngPrograms.Remove(p);
+                    if (!engRemovedPrograms.ContainsKey(o.Id)) engRemovedPrograms[o.Id] = new List<CraftProgram>();
+                    engRemovedPrograms[o.Id].AddRange(gone);
+                    s.Result = gone.Count > 0 ? "done" : "failed: no program with that name";
+                    WorkLog.Write("program", "removed \"" + s.Arg("name") + "\" from " + o.Craft + " (" + gone.Count + " on file)");
+                    continue;
+                }
+                string problem;
+                var prog = Programs.Parse(s, snap.Sheet, out problem);
+                if (problem != "") { s.Result = "failed: " + problem; continue; }
+                prog.Craft = o.Craft; prog.VesselId = flying ? snap.VesselId : ""; prog.CreatedUT = ut;
+                // A new program with the name of an old one replaces it.
+                var same = mine.Where(p => string.Equals(p.Name, prog.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+                foreach (var p in same) State.EngPrograms.Remove(p);
+                if (same.Count > 0) { if (!engRemovedPrograms.ContainsKey(o.Id)) engRemovedPrograms[o.Id] = new List<CraftProgram>(); engRemovedPrograms[o.Id].AddRange(same); }
+                State.EngPrograms.Add(prog);
+                if (State.EngPrograms.Count > Programs.MaxPrograms) State.EngPrograms.RemoveRange(0, State.EngPrograms.Count - Programs.MaxPrograms);
+                s.Args["programid"] = prog.Id;
+                s.Result = "done";
+                WorkLog.Write("program " + prog.Id, "ON FILE for " + (flying ? "vessel " + prog.VesselId + " (" + o.Craft + ")" : "the design \"" + o.Craft + "\"") + ": \"" + prog.Name + "\": " + prog.Rule + (same.Count > 0 ? " (replaces the old one of that name)" : ""));
+            }
+        }
+
+        bool EngOrderProgramsUndo(WorkOrder o)
+        {
+            foreach (var s in o.Steps.Where(x => x.Do == "program" && x.Arg("programid") != ""))
+            {
+                string id = s.Arg("programid");
+                int n = State.EngPrograms.RemoveAll(p => p.Id == id || p.TemplateId == id);
+                WorkLog.Write("program " + id, "taken off file by Undo (" + n + " removed)");
+            }
+            List<CraftProgram> back;
+            if (engRemovedPrograms.TryGetValue(o.Id, out back)) { State.EngPrograms.AddRange(back); engRemovedPrograms.Remove(o.Id); }
+            return true;
+        }
+
+        /// <summary>Whether anything could fire for this vessel (so the game layer only gathers readings when it must).</summary>
+        public bool EngProgramsWanted(string vesselId, string craft)
+        {
+            if (State.EngProgramsPaused || State.EngPrograms.Count == 0) return false;
+            return State.EngPrograms.Any(p => p.On && (p.VesselId == vesselId || p.IsDesign && p.Craft == craft && !State.EngProgramBound.Contains(vesselId)));
+        }
+
+        /// <summary>The resources this vessel's programs test, so only those are measured.</summary>
+        public List<string> EngProgramResources(string vesselId)
+        {
+            return State.EngPrograms.Where(p => p.On && p.VesselId == vesselId).SelectMany(p => p.When).Where(c => c.Reading.StartsWith("res:")).Select(c => c.Reading.Substring(4)).Distinct().ToList();
+        }
+
+        /// <summary>
+        /// One look at the programs of the vessel being flown. On the pad a craft is given its design's programs (once).
+        /// Returns what the game layer must carry out now; every firing goes in the work log with the readings that caused it.
+        /// </summary>
+        public List<ProgFiring> EngProgramsTick(string vesselId, string craft, bool onPad, Dictionary<string, double> readings, Dictionary<string, string> words, double ut)
+        {
+            if (State.EngProgramsPaused || string.IsNullOrEmpty(vesselId)) return new List<ProgFiring>();
+            if (onPad && !State.EngProgramBound.Contains(vesselId))
+            {
+                var designs = State.EngPrograms.Where(p => p.IsDesign && p.Craft == craft).ToList();
+                if (designs.Count > 0)
+                {
+                    State.EngProgramBound.Add(vesselId);
+                    foreach (var d in designs) { var c = d.CopyFor(vesselId); State.EngPrograms.Add(c); WorkLog.Write("program " + c.Id, "given to vessel " + vesselId + " (" + craft + ") from its design: \"" + c.Name + "\"" + (c.On ? "" : " (switched off)")); }
+                }
+            }
+            var mine = State.EngPrograms.Where(p => p.VesselId == vesselId).ToList();
+            if (mine.Count == 0) return new List<ProgFiring>();
+            var fired = Programs.Tick(mine, readings, words, ut);
+            foreach (var f in fired)
+                WorkLog.Write("program " + f.Program.Id, "\"" + f.Program.Name + "\" on " + craft + (f.Rising ? " FIRED" : " STOPPED HOLDING") + " at UT " + ut.ToString("0.0") + " with " + f.Why + " -> " + string.Join("; ", f.Actions.Select(a => a.Text).ToArray()) + " (fired " + f.Program.Fired + "×)");
+            return fired;
+        }
+
+        /// <summary>Drops the running programs of vessels that no longer exist.</summary>
+        public void EngProgramsPrune(ICollection<string> liveVesselIds)
+        {
+            int n = State.EngPrograms.RemoveAll(p => !p.IsDesign && !liveVesselIds.Contains(p.VesselId));
+            State.EngProgramBound.RemoveAll(id => !liveVesselIds.Contains(id));
+            if (n > 0) WorkLog.Write("program", n + " program(s) of vessels that no longer exist were dropped");
         }
 
         static bool EngInFlight(string scene) { return scene == "flight" || scene == "map"; }
@@ -729,7 +832,7 @@ namespace KerbalNews
                 EngLine("irma", "I did not apply that work order: the craft has changed since I wrote it (it had " + o.PartCount + " parts then). Ask again and I will write it for the craft as it is now.", ut);
                 return false;
             }
-            foreach (var s in o.Steps.Where(x => !x.Skip)) WorkOrders.Check(s, before.Sheet);
+            foreach (var s in o.Steps.Where(x => !x.Skip)) WorkOrders.Check(s, before.Sheet, EngProgramsOn(before));
             if (o.Doable == 0)
             {
                 o.Status = "stale";
@@ -740,6 +843,8 @@ namespace KerbalNews
             o.Before = EngOrderState(before);
             bool ok = false;
             WorkLog.Order(o, "applying (before: " + o.Before + ")");
+            foreach (var s in o.Steps) s.Result = "";
+            EngOrderPrograms(o, before, ut);
             try { ok = EngineeringApply(o); } catch (Exception e) { LastError = "Work order: " + e.Message; WorkLog.Write("order " + o.Id, "THE WORKSHOP THREW: " + e); }
             o.Status = "applied"; o.AppliedUT = ut;
             EngSnapshot after = null;
@@ -772,7 +877,10 @@ namespace KerbalNews
             var o = State.EngOrders.FirstOrDefault(x => x.Id == id);
             if (o == null || o.Status != "applied") return false;
             bool ok = false;
-            try { ok = EngineeringUndo(o); } catch (Exception e) { LastError = "Work order undo: " + e.Message; }
+            // Steps that only put a rule on file are undone here; the rest is the workshop's to put back.
+            bool onFile = EngOrderProgramsUndo(o);
+            if (o.Steps.Where(s => s.Ok && s.Result.StartsWith("done")).All(s => s.Do == "program" || s.Do == "unprogram")) ok = onFile;
+            else try { ok = EngineeringUndo(o); } catch (Exception e) { LastError = "Work order undo: " + e.Message; }
             if (ok) o.Status = "undone";
             WorkLog.Order(o, ok ? "undone" : "UNDO FAILED");
             EngLine("irma", ok ? "Undone: the craft is back as it was before that work order." : "I could not undo that work order: the record of how the craft was before is gone (the craft was reloaded or changed since). In the builder, Ctrl+Z still steps back.", ut);
