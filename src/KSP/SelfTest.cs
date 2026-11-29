@@ -38,6 +38,7 @@ namespace KerbalNews.KSP
             modeEng = mode.Contains("eng");
             modeCareer = mode.Contains("career");
             modeImg = mode.Contains("img");
+            modeAsks = mode.Contains("asks");
             StartCoroutine(Run(mode.Contains("ai"), mode.Contains("flight") || modeCareer || modeImg, !mode.Contains("stay")));
         }
 
@@ -49,6 +50,7 @@ namespace KerbalNews.KSP
             yield return new WaitForSeconds(4);
             var sys = NewsSystem.Instance;
             if (sys == null) { Log("FAIL NewsSystem missing"); Finish(quit); yield break; }
+            if (modeAsks) { yield return AsksRun(sys, quit); yield break; }
             var g = NewsSystem.Settings;
             bool wasOffline = g.OfflineMode;
             var oldDigest = sys.Engine.Digest;
