@@ -167,7 +167,14 @@ namespace KerbalNews
                         double circ = WorkOrders.CircularAt;
                         if (circ == -2) { step.Problem = "an earlier burn in this order changes the orbit, and it is not a circularize: put the circularize step directly before this one"; return; }
                         if (circ < 0 && snap.Eccentricity > 0.02) { step.Problem = "the carrier's orbit is not circular yet (" + Km(snap.PeA) + " by " + Km(snap.ApA) + "): put a circularize step first, at the altitude the relays should sit at"; return; }
-                        detail = " " + RelayPlan(snap, count, down, circ >= 0 ? snap.BodyRadius + circ : 0);
+                        double rr = circ >= 0 ? snap.BodyRadius + circ : snap.Sma > 0 ? snap.Sma : snap.BodyRadius + snap.ApA;
+                        // Diving down from a low orbit would take the carrier into the air or the ground: go up instead.
+                        if (down && 2 * rr * Math.Pow((count - 1.0) / count, 2.0 / 3.0) - rr - snap.BodyRadius < snap.BodyAtmosphere + 5000)
+                        {
+                            down = false; num = count + 1; step.Args["dive"] = "up";
+                            detail = " (Diving down from this altitude would take the carrier too close to " + snap.Body + ", so it goes up instead.)";
+                        }
+                        detail += " " + RelayPlan(snap, count, down, circ >= 0 ? snap.BodyRadius + circ : 0);
                     }
                     if (num < 1 || den < 1 || num > 40 || den > 40 || num == den) { step.Problem = "a resonant orbit needs two different whole numbers, \"num\" and \"den\" (the new period is num/den of the current one)"; return; }
                     step.Args["num"] = num.ToString(); step.Args["den"] = den.ToString();

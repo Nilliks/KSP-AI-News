@@ -95,7 +95,7 @@ namespace KerbalNews.KSP
             var g = NewsSystem.Settings;
             if (!g.CanCallAi) { Check(false, "asks: the AI is off or has no key, so nothing was asked"); Finish(quit); yield break; }
             var route = g.Engineer;
-            Log("asks: " + Asks.Length + " requests; the engineering team is on " + (route != null && route.Preset != null ? route.Preset.Name + " / " + route.Model : "?"));
+            Log("asks: " + (askNone ? 0 : askOnly.Count > 0 ? askOnly.Count : Asks.Length) + " requests" + (scramble ? " and the unguided staging repairs" : "") + "; the engineering team is on " + (route != null && route.Preset != null ? route.Preset.Name + " / " + route.Model : "?"));
             var own = GetComponent<Browser>();
             if (own != null) { Destroy(own); yield return null; }
             string craft = Path.Combine(KSPUtil.ApplicationRootPath, "Ships/VAB/Kerbal X.craft");
@@ -219,7 +219,8 @@ namespace KerbalNews.KSP
                 new Scramble { Name = "the parachute fires at liftoff with the engines", To = p => Named(p, "Mk16-XL") ? 7 : p.inverseStage,
                     Fixed = sh => StageOf(sh, "Mk16-XL", true) == sh.Parts.Where(p => p.Stage >= 0 && p.Modules.Any(m => m.Staged)).Min(p => p.Stage) },
                 new Scramble { Name = "the Poodle lights before the stage under it is dropped", To = p => Named(p, "Poodle") ? 3 : Named(p, "TD-25") && p.inverseStage == 3 ? 2 : p.inverseStage,
-                    Fixed = sh => StageOf(sh, "Poodle", true) < StageOf(sh, "TD-25", true) && StageOf(sh, "Poodle", true) > StageOf(sh, "TD-25", false) },
+                    // Lighting the engine in the same stage that drops what is under it is fine; lighting it earlier is the fault.
+                    Fixed = sh => StageOf(sh, "Poodle", true) <= StageOf(sh, "TD-25", true) && StageOf(sh, "Poodle", true) > StageOf(sh, "TD-25", false) },
                 new Scramble { Name = "the capsule's decoupler fires with the first booster pair", To = p => Named(p, "TD-25") && p.inverseStage == 1 ? 6 : p.inverseStage,
                     Fixed = sh => StageOf(sh, "TD-25", false) < StageOf(sh, "Poodle", true) && StageOf(sh, "TD-25", true) < StageOf(sh, "Hydraulic Detachment Manifold", false) },
                 new Scramble { Name = "the launch clamps only release in the last stage", To = p => Named(p, "TT18") ? 0 : p.inverseStage,
