@@ -341,6 +341,7 @@ namespace KerbalNews.KSP
             }
 
             yield return WorkOrderCheck(sys, "flight");
+            yield return NodeOrderCheck(sys);
 
             // What the data costs: it is read every 4 s all flight long.
             var sw = Stopwatch.StartNew();
@@ -376,6 +377,47 @@ namespace KerbalNews.KSP
                 yield return Go(Sites.EngineeringHost);
                 yield return Shot("eng-chats-reopened");
             }
+        }
+
+        /// <summary>A maneuver node planned by MechJeb through a work order, read back from the flight plan, and undone. Nothing is executed.</summary>
+        IEnumerator NodeOrderCheck(NewsSystem sys)
+        {
+            var eng = sys.Engine;
+            string tag = "work orders (nodes): ";
+            EngSnapshot s = null;
+            try { s = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot threw " + e.Message); }
+            if (s == null) yield break;
+            if (!s.Modules.Keys.Any(k => k.StartsWith("MechJeb"))) { Log("  SKIP " + tag + "no MechJeb on this craft"); yield break; }
+            if (!s.HasOrbit) { Log("  SKIP " + tag + "the craft has no trajectory"); yield break; }
+            double ap = Math.Max(s.ApA, 80000) + 150000;
+            string json = "{\"title\":\"Self-test node\",\"steps\":[{\"do\":\"node\",\"type\":\"apoapsis\",\"altitude\":" + ap.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + ",\"at\":\"now\",\"in\":45,\"clear\":true},"
+                + "{\"do\":\"node\",\"type\":\"relays\",\"count\":4},{\"do\":\"node\",\"type\":\"transfer\",\"target\":\"Nowhere\"}]}";
+            Log("    " + tag + "order: " + json);
+            WorkOrder o = null;
+            try { o = eng.EngOrderPropose(json, Planetarium.GetUniversalTime()); } catch (Exception e) { Check(false, tag + "filing the order threw " + e); }
+            if (o == null) { Check(false, tag + "the order was not filed"); yield break; }
+            foreach (var st in o.Steps) Log("    " + tag + (st.Problem != "" ? "NOT POSSIBLE: " + st.Problem + " [" + st.Text + "]" : st.Text + " / " + st.Detail));
+            Check(o.Steps[0].Ok && o.Steps[0].Text.Contains("apoapsis"), tag + "a burn is put in plain words (" + o.Steps[0].Text + ")");
+            Log("    " + tag + "MechJeb's node executor: " + WorkShop.NodeExecProbe());
+            Check(WorkShop.NodeExecProbe().StartsWith("reachable"), tag + "MechJeb's node executor can be reached for the Execute button");
+            foreach (var st in o.Steps.Skip(1)) st.Skip = true;      // only the first is flown; the others show the checks
+            sys.Sites.Handle("action:eng-order-apply/" + o.Id, null);
+            yield return new WaitForSeconds(1.5f);
+            Log("    " + tag + "result: " + o.Steps[0].Result);
+            EngSnapshot after = null;
+            try { after = EngineeringCapture.Snapshot(); } catch { }
+            bool placed = after != null && after.Node != null && after.Node.Dv > 1;
+            Check(o.Steps[0].Result.StartsWith("done") && placed, tag + "MechJeb's planner placed the node (" + o.Steps[0].Result + (placed ? "; read back " + after.Node.Dv.ToString("0") + " m/s in " + after.Node.TimeTo.ToString("0") + " s, apoapsis after " + after.Node.AfterApA.ToString("0") + " m against " + ap.ToString("0") + " asked" : "; no node on the plan") + ")");
+            if (placed) Check(Math.Abs(after.Node.AfterApA - ap) < ap * 0.05 + 2000, tag + "the node does what was asked (apoapsis after the burn within 5%)");
+            var said = eng.State.EngChat.LastOrDefault();
+            Log("    " + tag + "team: " + (said != null ? said.Text.Replace("\n", " / ") : ""));
+            yield return Go(Sites.EngineeringHost);
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("eng-order-node-applied");
+            sys.Sites.Handle("action:eng-order-undo/" + o.Id, null);
+            yield return new WaitForSeconds(1);
+            try { after = EngineeringCapture.Snapshot(); } catch { }
+            Check(o.Status == "undone" && after != null && after.Node == null, tag + "Undo takes the node off the plan");
         }
 
         static string Quote(string s) { return "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }

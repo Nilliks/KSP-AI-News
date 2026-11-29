@@ -116,7 +116,7 @@ namespace KerbalNews
     public static class WorkOrders
     {
         public const int MaxSteps = 12;
-        public static readonly string[] Kinds = { "stage", "group", "set", "program", "unprogram" };
+        public static readonly string[] Kinds = { "stage", "group", "set", "program", "unprogram", "node" };
 
         /// <summary>The game's action groups: its own name, what the director calls it, and the words the team may use for it.</summary>
         static readonly string[][] Groups =
@@ -185,7 +185,7 @@ namespace KerbalNews
         }
 
         /// <summary>Reads the team's "order" object and checks every step against the craft. Null when there is nothing in it.</summary>
-        public static WorkOrder Parse(object json, CraftSheet sheet, string craft, string vesselId, string scene, double ut, IEnumerable<CraftProgram> programs = null)
+        public static WorkOrder Parse(object json, CraftSheet sheet, string craft, string vesselId, string scene, double ut, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null)
         {
             var o = Json.Obj(json);
             if (o == null || sheet == null) return null;
@@ -205,14 +205,14 @@ namespace KerbalNews
                     string v = kv.Value is bool ? ((bool)kv.Value ? "true" : "false") : Convert.ToString(kv.Value, CultureInfo.InvariantCulture);
                     if (kv.Key == "do") step.Do = Norm(v); else step.Args[kv.Key.ToLowerInvariant()] = ResponseParser.Clip(v.Trim(), 200);
                 }
-                Check(step, sheet, programs);
+                Check(step, sheet, programs, snap);
                 order.Steps.Add(step);
             }
             return order.Steps.Count == 0 ? null : order;
         }
 
         /// <summary>Checks one step against the craft and writes its plain-words lines. Safe to call again on a fresh sheet.</summary>
-        public static void Check(WorkStep step, CraftSheet sheet, IEnumerable<CraftProgram> programs = null)
+        public static void Check(WorkStep step, CraftSheet sheet, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null)
         {
             step.Problem = ""; step.Text = ""; step.Detail = ""; step.Flag = false; step.Parts.Clear();
             switch (step.Do)
@@ -222,6 +222,7 @@ namespace KerbalNews
                 case "set": CheckSet(step, sheet); break;
                 case "program": CheckProgram(step, sheet); break;
                 case "unprogram": CheckUnprogram(step, programs); break;
+                case "node": WorkNodes.Check(step, snap); break;
                 default: step.Problem = "\"" + step.Do + "\" is not a change the workshop can make"; break;
             }
             if (step.Text == "") step.Text = (step.Do == "" ? "Change" : char.ToUpperInvariant(step.Do[0]) + step.Do.Substring(1)) + (step.Arg("part") != "" ? " " + step.Arg("part") : "");
@@ -415,16 +416,18 @@ namespace KerbalNews
             return sb.ToString().TrimEnd();
         }
 
+        /// <summary>Words that ask for a burn to be planned; they only count in flight.</summary>
+        static readonly string[] FlightWords = { "maneuver", "manoeuvre", "circulari", "transfer", "plan a", "plot", "burn", "relay", "constellation", "rendezvous", "intercept", "match plane", "inclination", "apoapsis", "periapsis", "get me to", "take me to" };
         static readonly string[] ChangeWords =
         {
             "program", "action group", "staging", "restage", "re-stage", "rearrange", "reorder", "move the", "put the", "assign", "set up", "set the", "swap", "replace", "change the", "make the", "bind", "wire", "work order",
             "toggle", "automatic", "by itself", "whenever", "come on", "turn on", "turn off", "switch on", "switch off", "limiter", "thrust limit", "gimbal", "authority", "turn down", "turn up", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure",
         };
         /// <summary>Whether the director's words ask for a change to the craft (so the menu is worth its tokens).</summary>
-        public static bool Wanted(string question)
+        public static bool Wanted(string question, bool flying = false)
         {
             string q = Norm(question);
-            return ChangeWords.Any(w => q.Contains(w));
+            return ChangeWords.Any(w => q.Contains(w)) || flying && FlightWords.Any(w => q.Contains(w));
         }
 
         /// <summary>The order as the team's own words would list it, for the chat history sent back to the model.</summary>

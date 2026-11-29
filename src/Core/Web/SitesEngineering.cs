@@ -52,6 +52,16 @@ namespace KerbalNews.Web
         /// <summary>Which drop-down is open ("" = none): a tab group ("tabs:Checks") or a mission choice ("dest", "goal", "trip", "margin", "level").</summary>
         public string EngMenu = "";
         /// <summary>The work order under a chat message, as the page shows it; an empty list when the message has none.</summary>
+        /// <summary>Under an applied order that placed nodes (while it has not been undone): the link that hands them to MechJeb.</summary>
+        string NodeExecLink(AssistantMessage x)
+        {
+            if (!x.Actions.StartsWith("applied:")) return "";
+            var o = State.EngOrders.FirstOrDefault(w => w.Id == x.Actions.Substring(8));
+            if (o == null || o.Status != "applied") return "";
+            int nodes = o.Steps.Count(s => s.Do == "node" && s.Ok && s.Result.StartsWith("done"));
+            return nodes == 0 ? "" : "action:eng-node-exec/" + (nodes > 1 || o.Steps.Any(s => s.Do == "node" && s.Result.Contains(" nodes")) ? "all" : "one");
+        }
+
         List<object> OrderCard(AssistantMessage x)
         {
             var list = new List<object>();
@@ -508,6 +518,7 @@ namespace KerbalNews.Web
                     : new List<object>() },
                 { "lines", x.Text.Split('\n').Where(l => l.Trim() != "").Select(l => (object)l).ToList() },
                 { "order", OrderCard(x) }, { "hasOrder", OrderCard(x).Count > 0 },
+                { "exec", NodeExecLink(x) }, { "execStop", NodeExecLink(x) != "" ? "action:eng-node-exec/abort" : "" },
                 { "undo", x.Actions.StartsWith("applied:") && State.EngOrders.Any(o => o.Id == x.Actions.Substring(8) && o.Status == "applied") ? "action:eng-order-undo/" + x.Actions.Substring(8) : "" },
             }).ToList();
             m["empty"] = State.EngChat.Count == 0;

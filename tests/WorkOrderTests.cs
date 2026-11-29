@@ -159,6 +159,34 @@ public static class WorkOrderTests
         Assert(st.EngPrograms.Count == 0 && o.Status == "undone", "Undo takes the programs off file: " + st.EngPrograms.Count);
     }
 
+    public static void TestBurnsArePlannedInWordsAndRelaysAreSpaced()
+    {
+        var snap = Rocket();
+        snap.Scene = "flight"; snap.Sheet.Flying = true; snap.VesselId = "9"; snap.HasOrbit = true; snap.Body = "Kerbin"; snap.BodyMu = 3.5316e12; snap.BodyRadius = 600000; snap.BodyAtmosphere = 70000; snap.BodySoi = 84159286;
+        snap.ApA = 1000000; snap.PeA = 1000000; snap.Sma = 1600000; snap.Period = 2 * Math.PI * Math.Sqrt(Math.Pow(1600000, 3) / 3.5316e12); snap.Inclination = 0.2; snap.Situation = "orbiting Kerbin";
+        snap.Modules["MechJebCore"] = 1;
+        Func<string, WorkStep> node = json => { var o = WorkOrders.Parse(Json.Parse("{\"steps\":[" + json + "]}"), snap.Sheet, "Delta 10", "9", "flight", 0, null, snap); return o.Steps[0]; };
+        var a = node("{\"do\":\"node\",\"type\":\"periapsis\",\"altitude\":\"80km\"}");
+        Assert(a.Ok && a.Text == "Place a maneuver node: lower the periapsis to 80 km (now 1,000 km), burning at the next apoapsis" && a.Arg("altitude") == "80000" && a.Detail.Contains("Nothing fires"), "a periapsis change: " + a.Text + a.Problem);
+        Assert(node("{\"do\":\"node\",\"type\":\"periapsis\",\"altitude\":\"30km\"}").Detail.Contains("inside Kerbin's atmosphere"), "a periapsis in the air is pointed out");
+        var t = node("{\"do\":\"node\",\"type\":\"transfer\",\"target\":\"mun\",\"capture\":true}");
+        Assert(t.Ok && t.Arg("op") == "OperationGeneric" && t.Text == "Place a maneuver node: transfer to Mun, burning at the next transfer window" && t.Detail.Contains("capture burn"), "a transfer to a moon: " + t.Text + t.Problem);
+        var d = node("{\"do\":\"node\",\"type\":\"hohmann\",\"target\":\"Duna\"}");
+        Assert(d.Ok && d.Arg("op") == "OperationInterplanetaryTransfer" && d.Detail.Contains("ejection burn only"), "a transfer to a planet is the ejection burn: " + d.Text + d.Problem);
+        Assert(node("{\"do\":\"node\",\"type\":\"transfer\"}").Problem.Contains("no target") && node("{\"do\":\"node\",\"type\":\"warp\"}").Problem.Contains("not a kind of burn") && node("{\"do\":\"node\",\"type\":\"circularize\",\"at\":\"teatime\"}").Problem.Contains("not a time"), "nonsense is refused");
+        var r = node("{\"do\":\"node\",\"type\":\"relays\",\"count\":4}");
+        // Four relays at 1,000 km: the carrier's period is 5/4, so a = r (5/4)^(2/3) and the far end is 2a - r.
+        double sma = 1600000 * Math.Pow(1.25, 2.0 / 3.0), far = 2 * sma - 1600000 - 600000;
+        double dv = Math.Sqrt(3.5316e12 * (2 / 1600000.0 - 1 / sma)) - Math.Sqrt(3.5316e12 / 1600000.0);
+        Assert(r.Ok && r.Arg("num") == "5" && r.Arg("den") == "4" && r.Text.Contains("5/4 resonant orbit") && r.Detail.Contains("burns " + dv.ToString("0") + " m/s prograde") && r.Detail.Contains((far / 1000).ToString("#,0.#") + " km") && r.Detail.Contains("clearing Kerbin's atmosphere"), "the relay plan: " + r.Text + " / " + r.Detail + r.Problem);
+        Assert(node("{\"do\":\"node\",\"type\":\"relays\",\"count\":3,\"dive\":\"down\"}").Arg("num") == "2", "diving down uses (N-1)/N");
+        snap.PeA = 200000; snap.Eccentricity = 0.3;
+        Assert(node("{\"do\":\"node\",\"type\":\"relays\",\"count\":4}").Problem.Contains("not circular yet"), "relays need a circular orbit first");
+        snap.Modules.Clear();
+        Assert(node("{\"do\":\"node\",\"type\":\"circularize\"}").Problem.Contains("no MechJeb unit"), "no MechJeb, no node");
+        Assert(WorkNodes.Handbook(snap).Contains("MANEUVER NODES") && WorkOrders.Wanted("plan a transfer to the Mun", true) && !WorkOrders.Wanted("what is a transfer window?", false), "the burn menu is sent in flight when a burn is asked for");
+    }
+
     public static void TestTheDirectorAppliesAndUndoesAWorkOrder()
     {
         var st = new NewsState();

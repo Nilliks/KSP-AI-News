@@ -155,6 +155,7 @@
         {{#none}}<div class="woa"><span class="meta">None of this can be done as written. Tell the team what to change.</span><span class="spacer"></span><a class="qa" href="action:eng-order-cancel/{{id}}">Dismiss</a></div>{{/none}}
         {{#status}}<div class="woa"><span class="meta">{{status}}</span></div>{{/status}}
       </div>{{/order}}
+      {{#exec}}<div class="opts"><a class="qa ans" href="{{exec}}">Execute with MechJeb</a><a class="qa" href="{{execStop}}">Stop MechJeb</a></div>{{/exec}}
       {{#undo}}<div class="opts"><a class="qa" href="{{undo}}">Undo this work order</a></div>{{/undo}}</div>{{/player}}
   {{/messages}}
   {{#busy}}<div class="status">The team is working it out...</div>{{/busy}}

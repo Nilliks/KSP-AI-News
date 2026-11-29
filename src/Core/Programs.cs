@@ -159,6 +159,21 @@ namespace KerbalNews
             return "";
         }
 
+        /// <summary>A number the team wrote with or without a unit ("300 ft", "250km", "5min", or a bare number with the unit beside it), in metres, m/s or seconds.</summary>
+        public static bool Quantity(string raw, string unit, out double value)
+        {
+            value = 0;
+            raw = (raw ?? "").Trim(); unit = (unit ?? "").Trim().ToLowerInvariant();
+            int cut = raw.Length;
+            while (cut > 0 && !(char.IsDigit(raw[cut - 1]) || raw[cut - 1] == '.')) cut--;
+            if (cut < raw.Length) unit = raw.Substring(cut).Trim().ToLowerInvariant();
+            double v, k;
+            if (!double.TryParse(raw.Substring(0, cut).Replace(",", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return false;
+            if (!Units.TryGetValue(unit, out k)) return false;
+            value = v * k;
+            return true;
+        }
+
         static string[] Row(string key) { return ReadingTable.FirstOrDefault(r => r[0] == key); }
         static string Num(double v) { return Math.Abs(v) >= 20 || Math.Abs(v - Math.Round(v)) < 1e-6 ? Math.Round(v).ToString("#,0", CultureInfo.InvariantCulture) : v.ToString("0.##", CultureInfo.InvariantCulture); }
 

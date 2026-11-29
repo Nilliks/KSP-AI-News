@@ -247,6 +247,7 @@ namespace KerbalNews.KSP
             {
                 case "group": return Group(s, parts, editor, undo);
                 case "set": return Setting(s, parts, editor, undo);
+                case "node": return Node(s, undo);
                 default: return "the workshop does not know how to \"" + s.Do + "\" yet";
             }
         }
@@ -502,6 +503,251 @@ namespace KerbalNews.KSP
             }
             if (changed == 0) return "failed: no part kept the new value";
             return missing > 0 ? "done on " + changed + ", " + missing + " part(s) did not have the setting" : "done";
+        }
+
+        // ------------------------------------------------------------ maneuver nodes, through MechJeb's planner
+
+        const System.Reflection.BindingFlags Every = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+
+        /// <summary>Calls a method by name and lets what it throws come out, so the log and the director see the real reason.</summary>
+        internal static object Invoke(object target, Type type, string name, params object[] args)
+        {
+            for (var at = type ?? target.GetType(); at != null; at = at.BaseType)
+                foreach (var mi in at.GetMethods(Every))
+                {
+                    if (mi.Name != name || mi.IsGenericMethodDefinition) continue;
+                    var ps = mi.GetParameters();
+                    if (ps.Length < args.Length) continue;
+                    bool fits = true;
+                    for (int i = 0; i < ps.Length && fits; i++)
+                        fits = i >= args.Length ? ps[i].IsOptional : args[i] == null ? !ps[i].ParameterType.IsValueType : ps[i].ParameterType.IsInstanceOfType(args[i]);
+                    if (!fits) continue;
+                    var full = new object[ps.Length];
+                    for (int i = 0; i < ps.Length; i++) full[i] = i < args.Length ? args[i] : ps[i].DefaultValue;
+                    try { return mi.Invoke(mi.IsStatic ? null : target, full); }
+                    catch (System.Reflection.TargetInvocationException e) { throw e.InnerException ?? e; }
+                }
+            throw new MissingMethodException((type ?? target.GetType()).Name + "." + name + " was not found (a different MechJeb version?)");
+        }
+
+        /// <summary>A field or property by name, static or not, private or not, from the type or its parents.</summary>
+        internal static object Member(object target, Type type, string name)
+        {
+            for (var at = type ?? target.GetType(); at != null; at = at.BaseType)
+            {
+                var f = at.GetField(name, Every);
+                if (f != null) return f.GetValue(f.IsStatic ? null : target);
+                var p = at.GetProperty(name, Every);
+                if (p != null && p.CanRead && p.GetIndexParameters().Length == 0) return p.GetValue(target, null);
+            }
+            return null;
+        }
+
+        static void SetVal(object op, string field, double value)
+        {
+            object e = Member(op, null, field);
+            if (e == null) throw new MissingFieldException("MechJeb's " + op.GetType().Name + " has no " + field);
+            if (!Set(e, "Val", value)) throw new MissingFieldException(field + ".Val could not be set");
+        }
+
+        static double D(WorkStep s, string key) { double v; return double.TryParse(s.Arg(key), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : 0; }
+
+        internal static object MechJebCore(Vessel v, out string problem)
+        {
+            problem = "";
+            var ext = CraftReader.FindType("MuMech.VesselExtensions");
+            if (ext == null) { problem = "MechJeb is not installed"; return null; }
+            object core = Invoke(null, ext, "GetMasterMechJeb", v);
+            if (core == null) problem = "there is no working MechJeb unit on this craft";
+            return core;
+        }
+
+        static object FindTarget(string name, Vessel me)
+        {
+            if (FlightGlobals.Bodies != null)
+                foreach (var b in FlightGlobals.Bodies) if (b != null && string.Equals(CraftReader.Str(b, "bodyName"), name, StringComparison.OrdinalIgnoreCase)) return b;
+            if (FlightGlobals.Vessels != null)
+            {
+                foreach (var o in FlightGlobals.Vessels) if (o != null && o != me && string.Equals(o.vesselName, name, StringComparison.OrdinalIgnoreCase)) return o;
+                foreach (var o in FlightGlobals.Vessels) if (o != null && o != me && o.vesselName != null && o.vesselName.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) return o;
+            }
+            return null;
+        }
+
+        static string[] TimeNames(string at, bool relative)
+        {
+            switch (at)
+            {
+                case "best": return new[] { "COMPUTED" };
+                case "apoapsis": return new[] { "APOAPSIS" };
+                case "periapsis": return new[] { "PERIAPSIS" };
+                case "now": return new[] { "X_FROM_NOW" };
+                case "altitude": return new[] { "ALTITUDE" };
+                case "closest": return new[] { "CLOSEST_APPROACH" };
+                case "an": return relative ? new[] { "REL_ASCENDING", "EQ_ASCENDING" } : new[] { "EQ_ASCENDING", "REL_ASCENDING" };
+                case "dn": return relative ? new[] { "REL_DESCENDING", "EQ_DESCENDING" } : new[] { "EQ_DESCENDING", "REL_DESCENDING" };
+                case "nearestnode": return relative ? new[] { "REL_NEAREST_AD", "EQ_NEAREST_AD" } : new[] { "EQ_NEAREST_AD", "REL_NEAREST_AD" };
+                case "highestnode": return relative ? new[] { "REL_HIGHEST_AD", "EQ_HIGHEST_AD" } : new[] { "EQ_HIGHEST_AD", "REL_HIGHEST_AD" };
+                default: return new string[0];
+            }
+        }
+
+        static string Node(WorkStep s, Undo undo)
+        {
+            var v = FlightGlobals.ActiveVessel;
+            if (!HighLogic.LoadedSceneIsFlight || v == null) return "failed: no craft is being flown";
+            string problem;
+            object core = MechJebCore(v, out problem);
+            if (core == null) return "failed: " + problem;
+            var ext = CraftReader.FindType("MuMech.VesselExtensions");
+            object solver = CraftReader.Get(v, "patchedConicSolver");
+            object unlocked = Invoke(null, ext, "patchedConicsUnlocked", v);
+            if (solver == null || unlocked is bool && !(bool)unlocked) return "failed: maneuver nodes are not available on this craft in this save (the Tracking Station and Mission Control need their first upgrade)";
+            string type = s.Arg("type"), at = s.Arg("at");
+
+            if (s.Yes("clear"))
+            {
+                var old = (CraftReader.Get(solver, "maneuverNodes") as IEnumerable ?? new object[0]).Cast<object>().Select(n => new[] { CraftReader.Get(n, "UT"), CraftReader.Get(n, "DeltaV") }).ToList();
+                Invoke(null, ext, "RemoveAllManeuverNodes", v);
+                WorkLog.Write("workshop", "  cleared " + old.Count + " node(s) from the plan");
+                undo.Steps.Add(() =>
+                {
+                    foreach (var o in old) { object n = Invoke(solver, null, "AddManeuverNode", o[0]); Set(n, "DeltaV", o[1]); }
+                    CraftReader.Call(solver, "UpdateFlightPlan");
+                });
+            }
+
+            object targetCtl = Member(core, null, "Target") ?? CraftReader.Call(core, "GetComputerModule", "MechJebModuleTargetController");
+            bool vesselTarget = false;
+            if (s.Arg("target") != "")
+            {
+                object t = FindTarget(s.Arg("target"), v);
+                if (t == null) return "failed: there is no planet, moon or vessel called \"" + s.Arg("target") + "\"";
+                vesselTarget = t is Vessel;
+                try { Invoke(targetCtl, null, "Set", t); }
+                catch (Exception e) { WorkLog.Write("workshop", "  MechJeb's target could not be set directly (" + e.Message + "), setting the game's target"); CraftReader.Call(FlightGlobals.fetch, "SetVesselTarget", t, false); }
+                WorkLog.Write("workshop", "  target set to " + (vesselTarget ? ((Vessel)t).vesselName : CraftReader.Str(t, "bodyName")));
+            }
+            else vesselTarget = CraftReader.Get(targetCtl, "Target") is Vessel;
+
+            string cls = s.Arg("op") != "" ? s.Arg("op") : WorkNodes.OperationClass(type);
+            var opType = CraftReader.FindType("MuMech." + cls);
+            if (opType == null) return "failed: this MechJeb has no " + cls;
+            object op = Activator.CreateInstance(opType);
+            switch (type)
+            {
+                case "apoapsis": SetVal(op, "NewApA", D(s, "altitude")); break;
+                case "periapsis": SetVal(op, "NewPeA", D(s, "altitude")); break;
+                case "ellipticize": SetVal(op, "NewApA", D(s, "ap")); SetVal(op, "NewPeA", D(s, "pe")); break;
+                case "inclination": SetVal(op, "NewInc", D(s, "inclination")); break;
+                case "semimajor": SetVal(op, "NewSma", D(s, "sma")); break;
+                case "return": SetVal(op, "MoonReturnAltitude", D(s, "altitude")); break;
+                case "resonant": case "relays": SetVal(op, "ResonanceNumerator", D(s, "num")); SetVal(op, "ResonanceDenominator", D(s, "den")); break;
+                case "course": if (s.Arg("pe") != "") SetVal(op, "CourseCorrectFinalPeA", D(s, "pe")); break;
+                case "transfer":
+                    if (cls == "OperationGeneric") { Set(op, "Capture", vesselTarget || s.Yes("capture")); Set(op, "PlanCapture", s.Yes("capture")); Set(op, "Rendezvous", vesselTarget); }
+                    else Set(op, "WaitForPhaseAngle", at == "best");
+                    break;
+            }
+
+            // When to burn: MechJeb's own time selector for this kind of burn, put back afterwards (its planner window shares it).
+            string note = "";
+            object ts = Member(op, null, "_timeSelector");
+            int prevRef = -1; double prevLead = 0, prevAlt = 0;
+            if (ts != null)
+            {
+                var allowed = (Member(ts, null, "_allowedTimeRef") as Array ?? new object[0]).Cast<object>().Select(x => x.ToString()).ToList();
+                bool relative = type == "plane" || type == "matchvelocity" || type == "transfer";
+                int idx = -1;
+                foreach (var name in TimeNames(at, relative)) { idx = allowed.IndexOf(name); if (idx >= 0) break; }
+                prevRef = Int(ts, "_currentTimeRef", 0);
+                prevLead = CraftReader.Num(Member(ts, null, "LeadTime"), "Val"); prevAlt = CraftReader.Num(Member(ts, null, "CircularizeAltitude"), "Val");
+                if (idx < 0)
+                {
+                    idx = Math.Max(0, Math.Min(prevRef, allowed.Count - 1));
+                    note = " (MechJeb does not offer \"" + at + "\" for this burn; it offers " + string.Join(", ", allowed.ToArray()).ToLowerInvariant() + ", and " + (allowed.Count > 0 ? allowed[idx].ToLowerInvariant() : "its default") + " was used)";
+                }
+                Set(ts, "_currentTimeRef", idx);
+                if (at == "now") Set(Member(ts, null, "LeadTime"), "Val", D(s, "lead"));
+                if (at == "altitude") Set(Member(ts, null, "CircularizeAltitude"), "Val", D(s, "ataltitude"));
+                WorkLog.Write("workshop", "  " + cls + " time: " + (allowed.Count > 0 ? allowed[idx] : "?") + " of [" + string.Join(", ", allowed.ToArray()) + "]");
+            }
+
+            try
+            {
+                // Each node is planned from where the plan already ends, as MechJeb's own planner does.
+                var have = (CraftReader.Get(solver, "maneuverNodes") as IEnumerable ?? new object[0]).Cast<object>().ToList();
+                object orbit = have.Count > 0 ? CraftReader.Get(have[have.Count - 1], "nextPatch") : v.orbit;
+                double ut = have.Count > 0 ? CraftReader.Num(have[have.Count - 1], "UT") : Planetarium.GetUniversalTime();
+                if (orbit == null) return "failed: the flight plan after the last node could not be read";
+                WorkLog.Write("workshop", "  planning " + cls + " from " + (have.Count > 0 ? "after node " + have.Count : "the present orbit") + " at UT " + ut.ToString("0") + ": Ap " + CraftReader.Num(orbit, "ApA").ToString("0") + " m, Pe " + CraftReader.Num(orbit, "PeA").ToString("0") + " m, inc " + CraftReader.Num(orbit, "inclination").ToString("0.00"));
+                var made = Invoke(op, null, "MakeNodes", orbit, ut, targetCtl) as IEnumerable;
+                string err = CraftReader.Clean(Convert.ToString(Invoke(op, null, "GetErrorMessage")));
+                if (made == null || err != "") return "failed: MechJeb's planner says: " + (err != "" ? err : "it could not find a burn");
+                var placed = new List<object>();
+                double total = 0, first = -1;
+                foreach (var mp in made)
+                {
+                    object dv = CraftReader.Get(mp, "dV"); double when = CraftReader.Num(mp, "UT");
+                    object node = Invoke(null, ext, "PlaceManeuverNode", v, orbit, dv, when);
+                    placed.Add(node);
+                    double mag = CraftReader.Num(dv, "magnitude");
+                    total += mag; if (first < 0) first = when;
+                    WorkLog.Write("workshop", "  node placed at UT " + when.ToString("0.0") + " (in " + (when - Planetarium.GetUniversalTime()).ToString("0") + " s), " + mag.ToString("0.0") + " m/s, world dV " + dv + ", node dV " + CraftReader.Get(node, "DeltaV"));
+                }
+                if (placed.Count == 0) return "failed: MechJeb's planner returned no burn";
+                undo.Steps.Add(() => { foreach (var n in placed) if (n != null) CraftReader.Call(n, "RemoveSelf"); });
+                return "done: " + (placed.Count == 1 ? "one node" : placed.Count + " nodes") + ", " + total.ToString("0") + " m/s" + (placed.Count > 1 ? " in all" : "") + ", " + (placed.Count > 1 ? "first " : "") + "burn in " + EngMath.Dur(Math.Max(0, first - Planetarium.GetUniversalTime())) + note;
+            }
+            finally
+            {
+                if (ts != null && prevRef >= 0)
+                {
+                    Set(ts, "_currentTimeRef", prevRef);
+                    Set(Member(ts, null, "LeadTime"), "Val", prevLead); Set(Member(ts, null, "CircularizeAltitude"), "Val", prevAlt);
+                }
+            }
+        }
+
+        static readonly object ExecUser = new object();
+
+        /// <summary>Whether MechJeb's node executor can be reached on the craft being flown, without touching it (for the self-test and the log).</summary>
+        public static string NodeExecProbe()
+        {
+            try
+            {
+                string problem;
+                object core = MechJebCore(FlightGlobals.ActiveVessel, out problem);
+                if (core == null) return "not reachable: " + problem;
+                object exe = Member(core, null, "Node") ?? CraftReader.Call(core, "GetComputerModule", "MechJebModuleNodeExecutor");
+                if (exe == null) return "not reachable: no node executor module";
+                bool one = exe.GetType().GetMethod("ExecuteOneNode") != null, abort = exe.GetType().GetMethod("Abort") != null;
+                return (one && abort ? "reachable" : "not reachable: methods missing") + " (" + exe.GetType().Name + ", state " + CraftReader.Get(exe, "State") + ", autowarp " + CraftReader.Bool(exe, "Autowarp") + ")";
+            }
+            catch (Exception e) { return "not reachable: " + e.Message; }
+        }
+
+        /// <summary>Hands the node(s) on the plan to MechJeb's node executor ("one", "all"), or stops it ("abort").</summary>
+        public static string NodeExec(string what)
+        {
+            try
+            {
+                var v = FlightGlobals.ActiveVessel;
+                if (!HighLogic.LoadedSceneIsFlight || v == null) return "No craft is being flown.";
+                string problem;
+                object core = MechJebCore(v, out problem);
+                if (core == null) return "MechJeb cannot fly the node: " + problem + ".";
+                object exe = Member(core, null, "Node") ?? CraftReader.Call(core, "GetComputerModule", "MechJebModuleNodeExecutor");
+                if (exe == null) return "MechJeb's node executor could not be found on this craft.";
+                int nodes = ((CraftReader.Get(CraftReader.Get(v, "patchedConicSolver"), "maneuverNodes") as IEnumerable) ?? new object[0]).Cast<object>().Count();
+                if (what == "abort") { Invoke(exe, null, "Abort"); WorkLog.Write("workshop", "MechJeb node executor: Abort"); return "MechJeb has been told to stop. The node is still on the plan."; }
+                if (nodes == 0) return "There is no maneuver node on the plan to execute.";
+                Invoke(exe, null, what == "all" ? "ExecuteAllNodes" : "ExecuteOneNode", ExecUser);
+                bool warp = CraftReader.Bool(exe, "Autowarp");
+                WorkLog.Write("workshop", "MechJeb node executor: " + (what == "all" ? "ExecuteAllNodes" : "ExecuteOneNode") + ", " + nodes + " node(s) on the plan, autowarp " + warp + ", state " + CraftReader.Get(exe, "State"));
+                return "MechJeb is flying " + (what == "all" && nodes > 1 ? "all " + nodes + " nodes" : "the next node") + ". " + (warp ? "It will warp to the burn by itself." : "Auto-warp is off in MechJeb, so warp to the burn yourself.") + " Press Stop MechJeb here, or touch the throttle controls in MechJeb, to take over.";
+            }
+            catch (Exception e) { WorkLog.Write("workshop", "NODE EXECUTOR THREW: " + e); return "MechJeb could not take the node: " + e.Message; }
         }
     }
 }

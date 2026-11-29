@@ -44,6 +44,7 @@ namespace KerbalNews.KSP
             Engine.EngineeringApply = WorkShop.Apply;
             Engine.EngineeringUndo = WorkShop.UndoOrder;
             Engine.EngineeringGlow = WorkShop.Glow;
+            Engine.EngineeringNodeExec = WorkShop.NodeExec;
             Engine.EngineeringLocked = EngineeringExtras.Locked;
             Engine.EngineeringRelays = EngineeringExtras.Relays;
             Engine.EngineeringScience = EngineeringExtras.SciencePoints;
