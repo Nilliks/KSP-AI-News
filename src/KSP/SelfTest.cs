@@ -401,6 +401,10 @@ namespace KerbalNews.KSP
             var transits = TransitScanner.Scan(Planetarium.GetUniversalTime());
             Log("  mission watch (flight): " + (transits == null ? "the game could not be read" : TransitScanner.LastLog));
             Check(transits != null && !TransitScanner.LastLog.Contains("failed"), "mission watch (flight): craft in transit were read without errors");
+            // What the assistant is told about the program before each request (no AI call).
+            string brief = eng.ProgramBrief(Planetarium.GetUniversalTime());
+            foreach (var l in brief.Split('\n')) Log("  assistant brief (flight): " + l);
+            Check(brief.Contains("IN FLIGHT RIGHT NOW: \"" + Names.Of(v) + "\"") && brief.Contains("launched"), "assistant (flight): the program state names the craft in flight and its launch");
             PressCamera.IgnoreDaylight = false;
             if (modeEng) { yield return CrashCheck(sys, v); yield return SaveCheck(sys); }
         }
