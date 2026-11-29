@@ -28,7 +28,7 @@ public static class VisionTests
         var l = Providers.Build(Providers.Get("ollama"), "", "", "llava", "sys", "look", 100, true, Jpg).Body;
         Assert(l.Contains("\"images\""), "Ollama images");
         Assert(!Providers.Build(Providers.Get("openai"), "", "k", "gpt-5-mini", "sys", "look", 100, true).Body.Contains("image_url"), "no picture, plain text as before");
-        Assert(!Providers.CanSee(Providers.Get("deepseek"), "deepseek-chat") && Providers.CanSee(Providers.Get("gemini"), "gemini-2.5-flash")
+        Assert(!Providers.CanSee(Providers.Get("deepseek"), "deepseek-chat") && !Providers.CanSee(Providers.Get("deepseek"), "deepseek-v4-pro") && Providers.CanSee(Providers.Get("deepseek"), "deepseek-flash") && Providers.CanSee(Providers.Get("deepseek"), "deepseek-v4-flash") && Providers.CanSee(Providers.Get("gemini"), "gemini-2.5-flash")
             && Providers.CanSee(Providers.Get("ollama"), "llava:13b") && !Providers.CanSee(Providers.Get("ollama"), "mistral-nemo"), "who can see");
     }
 
@@ -47,8 +47,9 @@ public static class VisionTests
 
     public static void TestABlindWriterGetsAHelperToLookOnce()
     {
-        // DeepSeek writes; Gemini looks.
+        // DeepSeek's pro model writes and cannot see; Gemini looks.
         var g = new GlobalSettings { ProviderId = "deepseek", OfflineMode = false, VisionProviderId = "gemini" };
+        g.CheapModels["deepseek"] = "deepseek-v4-pro";
         g.Keys["deepseek"] = "k1"; g.Keys["gemini"] = "k2";
         var t = new CoreTests.FakeTransport { Responder = r => r.Url.Contains("generativelanguage")
             ? new HttpResult { Status = 200, Body = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"look\\\":\\\"A white rocket with orange tanks stands on a misty pad.\\\"}\"}]}}]}" }
@@ -64,7 +65,7 @@ public static class VisionTests
 
         // Without a helper, a blind model just doesn't look.
         var g2 = new GlobalSettings { ProviderId = "deepseek", OfflineMode = false };
-        g2.Keys["deepseek"] = "k1";
+        g2.Keys["deepseek"] = "k1"; g2.CheapModels["deepseek"] = "deepseek-v4-pro";
         var t2 = new CoreTests.FakeTransport { Responder = r => new HttpResult { Status = 200, Body = "{\"choices\":[{\"message\":{\"content\":\"{}\"}}]}" } };
         NewsState s2; GalleryShot shot2;
         var e2 = WithPhoto(g2, t2, out s2, out shot2);

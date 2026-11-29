@@ -138,7 +138,13 @@ namespace KerbalNews
 
             Story story = null;
             if (!string.IsNullOrEmpty(e.VesselId))
-                story = State.Stories.FirstOrDefault(s => s.Status == StoryStatus.Pending && s.Kind == "mission" && s.VesselId == e.VesselId && !IsInFlight(s));
+            {
+                story = State.Stories.Where(s => s.Status == StoryStatus.Pending && s.Kind == "mission" && s.VesselId == e.VesselId && !IsInFlight(s))
+                    .OrderByDescending(s => s.CreatedUT).FirstOrDefault();
+                // The game gives a craft file the same vessel id every time it is launched. A new launch is a new flight
+                // with its own story, not the next chapter of the one that just crashed or came home.
+                if (story != null && e.Type == EventTypes.Launch && story.Events.Any(x => x.Type == EventTypes.Launch || x.Type == EventTypes.Failure || x.Type == EventTypes.Recovery || x.Type == EventTypes.Splashdown || x.Type == EventTypes.Landing)) story = null;
+            }
             if (story == null && e.Type == EventTypes.Milestone)
             {
                 // A "first" usually belongs to whatever mission caused it.

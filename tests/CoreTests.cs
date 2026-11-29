@@ -545,7 +545,7 @@ public static class CoreTests
         eng.Tick(Day * 3, 1, true);
         Eq("https://api.deepseek.com/chat/completions", t.Sent[0].Url, "deepseek endpoint");
         Eq("Bearer sk-ds", t.Sent[0].Headers["Authorization"], "deepseek key");
-        Assert(t.Sent[0].Body.Contains("json_object") && t.Sent[0].Body.Contains("deepseek-chat"), "json mode and model");
+        Assert(t.Sent[0].Body.Contains("json_object") && t.Sent[0].Body.Contains("deepseek-"), "json mode and model");
         Assert(s.Articles.Count >= 2 && s.Articles.All(a => !a.Offline), "deepseek articles parsed");
         Assert(s.Articles[0].Model.StartsWith("deepseek / "), "model recorded for comparison: " + s.Articles[0].Model);
     }
@@ -564,7 +564,7 @@ public static class CoreTests
         var eng = Engine(s, t, g);
         eng.Tick(now, 0, true);
         Assert(sentUser.Contains("archivist") && sentUser.Contains("Duna Union") && sentUser.Contains("Headline 0"), "old items sent for summary");
-        Assert(sentUser.Contains("deepseek-chat"), "cheap model used");
+        Assert(sentUser.Contains("deepseek-flash") && sentUser.Contains("\"thinking\":{\"type\":\"disabled\"}"), "cheap model used, with its thinking switched off so the token limit buys the answer");
         Assert(s.MemorySummary.Contains("rival program"), "summary stored");
         Eq(Compressor.KeepRecentStories, Compressor.FreshStories(s, now).Count, "recent stories kept verbatim");
         Assert(!Compressor.MemoryNeedsCompression(s, now), "within budget now");

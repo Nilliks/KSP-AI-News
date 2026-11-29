@@ -421,12 +421,16 @@ namespace KerbalNews
                 }
             }
             if (ut < nextMailTickUT) return;
-            nextMailTickUT = ut + 0.1 * Day;
+            // The long pause between looks is only taken once a look got through. A look turned away (time warp, a story
+            // being written) comes back within the minute; otherwise mail could wait most of an hour of play for its turn
+            // and lose it again to the next story.
+            nextMailTickUT = ut + 60;
             foreach (var m in State.Mail.Where(x => x.IsRoot && x.Status == "open" && x.DueUT >= 0 && x.DueUT < ut && !x.Waiting).ToList()) MailExpire(m, ut);
             if (Settings.MailLevel <= 0 || !Settings.SiteOn("kmail") || InSide() || MailBusy) return;
             if (Settings.CanCallAi && !allowCalls) return;
             // Mail is never urgent: it waits behind the news and any other AI work.
             if (Busy || PendingCount > 0 || WikiBusy || AssistantBusy) return;
+            nextMailTickUT = ut + 0.1 * Day;
             if (mailQueue.Count > 0)
             {
                 if (mailQueue[0].Value > ut) return;

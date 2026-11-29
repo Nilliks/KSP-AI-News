@@ -375,6 +375,7 @@ public static class ServiceTests
         string err;
         g.SetKey("deepseek", "sk-deepseek-key-0001", out err);
         g.SetKey("gemini", "AIza-gemini-key-0002", out err);
+        g.CheapModels["deepseek"] = "deepseek-v4-pro";   // the model that cannot see, so a helper is wanted
         var eng = new NewsEngine(new NewsState(), g, null, new SimpleClock(Day));
         var sites = MakeSites(eng);
 
