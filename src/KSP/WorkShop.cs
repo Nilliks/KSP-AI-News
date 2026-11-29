@@ -65,17 +65,21 @@ namespace KerbalNews.KSP
         /// <summary>Checks to make a moment after a change, once the game has caught up with it.</summary>
         static readonly List<Action> later = new List<Action>();
         static float laterAt;
-        static float glowUntil;
+        static float glowUntil, contextAt;
         static readonly List<Part> glowing = new List<Part>();
 
         public static void Tick()
         {
             try
             {
-                string scene = HighLogic.LoadedScene.ToString().ToLowerInvariant();
-                string ut = "";
-                try { if (HighLogic.LoadedSceneIsFlight || HighLogic.LoadedScene == GameScenes.EDITOR) ut = " UT " + Planetarium.GetUniversalTime().ToString("0"); } catch { }
-                context = scene + ut;
+                if (Time.realtimeSinceStartup > contextAt)
+                {
+                    contextAt = Time.realtimeSinceStartup + 0.5f;
+                    string scene = HighLogic.LoadedScene.ToString().ToLowerInvariant();
+                    string ut = "";
+                    try { if (HighLogic.LoadedSceneIsFlight || HighLogic.LoadedScene == GameScenes.EDITOR) ut = " UT " + Planetarium.GetUniversalTime().ToString("0"); } catch { }
+                    context = scene + ut;
+                }
                 if (glowing.Count > 0 && Time.realtimeSinceStartup > glowUntil) Glow(null);
                 if (later.Count > 0 && Time.realtimeSinceStartup > laterAt)
                 {
@@ -321,8 +325,11 @@ namespace KerbalNews.KSP
                 foreach (int i in s.Parts) if (i >= 0 && i < want.Length) want[i] = to;
             }
             var live = parts.ToArray();
-            undo.Steps.Add(() => { for (int i = 0; i < live.Length; i++) if (live[i] != null) SetStage(live[i], before[i]); });
+            // The game keeps, per part, the stage the player chose by hand ("sqor" in a craft file, -1 when never moved).
+            var manual = parts.Select(p => Int(p, "manualStageOffset", -1)).ToArray();
+            undo.Steps.Add(() => { for (int i = 0; i < live.Length; i++) if (live[i] != null) { SetStage(live[i], before[i]); Set(live[i], "manualStageOffset", manual[i]); } });
             string how = SortStaging(parts, want);
+            for (int i = 0; i < parts.Count; i++) if (parts[i].inverseStage != before[i]) Set(parts[i], "manualStageOffset", parts[i].inverseStage);
             // The game drops stages left empty, so the numbers can close up: judge each step by where its parts ended.
             foreach (var s in steps)
             {
@@ -347,9 +354,6 @@ namespace KerbalNews.KSP
         static void SetStage(Part p, int stage)
         {
             p.inverseStage = stage;
-            Set(p, "originalStage", stage);
-            int def = Int(p, "defaultInverseStage", stage);
-            Set(p, "manualStageOffset", stage - def);
         }
 
         /// <summary>

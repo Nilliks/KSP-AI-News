@@ -169,6 +169,16 @@ namespace KerbalNews
         /// <summary>Real time (seconds) the sheet was read, for the "updated N s ago" note.</summary>
         public double BuiltAt;
         public bool Flying;
+        /// <summary>Reads each part's actions and right-click settings from the game. They are only needed for work orders, and reading them
+        /// for every part costs time, so the game layer leaves this to be called when they are wanted.</summary>
+        public Action Controls;
+        bool controlsRead;
+        public void NeedControls()
+        {
+            if (controlsRead) return;
+            controlsRead = true;
+            if (Controls != null) try { Controls(); } catch (Exception) { }
+        }
         /// <summary>Numbers about the save the checks need: tracking station range, launch site limits, craft size, day length.</summary>
         public Dictionary<string, double> Facts = new Dictionary<string, double>();
         /// <summary>Which features of installed mods are switched on in this save ("Kerbalism.Reliability" = "on").</summary>

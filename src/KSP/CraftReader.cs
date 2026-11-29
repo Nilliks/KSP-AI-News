@@ -66,6 +66,16 @@ namespace KerbalNews.KSP
                 if (c.Title == "") c.Title = c.Name != "" ? c.Name : "Unknown part";
                 sheet.Parts.Add(c);
             }
+            // Actions and settings are read on demand (work orders only): see CraftSheet.NeedControls.
+            sheet.Controls = () =>
+            {
+                for (int i = 0; i < live.Count && i < sheet.Parts.Count; i++)
+                {
+                    if (live[i] == null) continue;
+                    try { Actions(live[i], sheet.Parts[i]); } catch { }
+                    try { Settings(live[i], sheet.Parts[i], flying); } catch { }
+                }
+            };
             int r;
             sheet.Root = root != null && index.TryGetValue(root, out r) ? r : 0;
             try { sheet.Prepare(); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Craft tree: " + e.Message); }
@@ -134,8 +144,6 @@ namespace KerbalNews.KSP
                 }
             }
 
-            try { Actions(p, c); } catch { }
-            try { Settings(p, c, readingFlight); } catch { }
 
             // The tooltip the game shows for this part, one entry per module.
             var infos = Get(info, "moduleInfos") as IEnumerable;

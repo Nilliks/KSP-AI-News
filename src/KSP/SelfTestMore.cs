@@ -525,6 +525,9 @@ namespace KerbalNews.KSP
             try { s = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot threw " + e.Message); }
             if (s == null || s.Sheet == null) { Check(false, tag + "no craft sheet"); yield break; }
             var sheet = s.Sheet;
+            var c0 = Stopwatch.StartNew();
+            sheet.NeedControls();
+            Log("    " + tag + "reading every part's actions and settings took " + c0.Elapsed.TotalMilliseconds.ToString("0.0") + " ms (done only when a change is asked for)");
             bool editor;
             var live = WorkShop.Live(out editor);
             Log("    " + tag + "staging before: " + (live != null ? WorkShop.StagingLine(live) : "no craft"));
@@ -593,6 +596,7 @@ namespace KerbalNews.KSP
             try { aft = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot after apply threw " + e.Message); }
             if (aft != null && aft.Sheet != null && aft.Sheet.Parts.Count == sheet.Parts.Count)
             {
+                aft.Sheet.NeedControls();
                 if (stageStep != "")
                 {
                     var st = o.Steps[0];
@@ -642,6 +646,7 @@ namespace KerbalNews.KSP
             yield return new WaitForSeconds(1);
             EngSnapshot u = null;
             try { u = EngineeringCapture.Snapshot(); } catch { }
+            if (u != null && u.Sheet != null) u.Sheet.NeedControls();
             bool back = u != null && u.Sheet != null && u.Sheet.Parts.Count == sheet.Parts.Count
                 && Enumerable.Range(0, sheet.Parts.Count).All(i => u.Sheet.Parts[i].Stage == stagesBefore[i])
                 && (action == null || o.Steps[stageStep != "" ? 1 : 0].Parts.All(i => u.Sheet.Parts[i].Actions.Any(x => x.Name == action.Name && !x.Groups.Contains("Custom07"))))

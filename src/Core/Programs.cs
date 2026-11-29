@@ -214,6 +214,7 @@ namespace KerbalNews
         public static CraftProgram Parse(WorkStep step, CraftSheet sheet, out string problem)
         {
             problem = "";
+            if (sheet != null) sheet.NeedControls();
             var p = new CraftProgram { Id = "p" + Guid.NewGuid().ToString("N").Substring(0, 8), Name = ResponseParser.Clip(step.Arg("name", "Program").Trim(), 50) };
             if (p.Name == "") p.Name = "Program";
             p.Repeat = step.Arg("repeat") == "" || step.Yes("repeat");

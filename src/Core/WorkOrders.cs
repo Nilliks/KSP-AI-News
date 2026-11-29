@@ -219,6 +219,7 @@ namespace KerbalNews
         public static void Check(WorkStep step, CraftSheet sheet, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null, Func<List<CraftPart>> catalog = null)
         {
             step.Problem = ""; step.Text = ""; step.Detail = ""; step.Flag = false; step.Parts.Clear();
+            if (sheet != null) sheet.NeedControls();
             switch (step.Do)
             {
                 case "stage": CheckStage(step, sheet); break;
@@ -521,6 +522,7 @@ namespace KerbalNews
         public static string Handbook(CraftSheet sheet, int maxChars = 5200)
         {
             if (sheet == null || sheet.Parts.Count == 0) return "";
+            sheet.NeedControls();
             var sb = new StringBuilder();
             sb.AppendLine("WORK ORDERS. When the director asks the team to CHANGE the craft (not to advise), irma writes a work order: add \"order\": {\"title\": \"...\", \"steps\": [...]} to the JSON. The workshop checks each step against the real craft, shows the director the list, and makes the changes only when the director presses Apply, so write the reply as a proposal (\"Here is the work order\"), never as if it were already done. Name parts exactly as on the list below. Steps you can use:");
             sb.AppendLine("- {\"do\": \"stage\", \"part\": \"<part name>\", \"to\": <stage number>, \"new\": true|false}: move those parts to that stage. \"new\": true makes a new stage at that number and pushes the ones there upward. Stage numbers are the game's: the highest fires first, stage 0 last.");
