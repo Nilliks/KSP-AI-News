@@ -177,6 +177,21 @@ public static class EngineeringSheetTests
         return s;
     }
 
+    public static void TestTheTeamSeesWhatMechJebIsDoing()
+    {
+        var snap = new EngSnapshot { Scene = "flight", Vessel = "Delta 10", VesselId = "v1", Situation = "flying", Body = "Kerbin", ControlFrom = "MechJeb 2 (AR202 case)", ControlTilt = 90 };
+        snap.MechJeb.Add("15 MechJeb units aboard. Only one does the thinking at a time");
+        snap.MechJeb.Add("Ascent Guidance is ENGAGED and flying the craft: target 100 km at 0° inclination");
+        snap.MechJebBrief = "ascent guidance GRAVITY_TURN to 100 km/0°";
+        for (int i = 0; i < 30; i++) snap.MechJebLog.Add("line " + i);
+        string text = NewsEngine.EngDataText(snap);
+        Assert(text.Contains("! CONTROL POINT") && text.Contains("90°"), "the sideways control point leads the data: " + text);
+        Assert(text.Contains("MECHJEB RIGHT NOW") && text.Contains("Ascent Guidance is ENGAGED") && text.Contains("15 MechJeb units"), "MechJeb's own state is in the data");
+        Assert(text.Contains("MECHJEB LOG") && text.Contains("line 29") && !text.Contains("line 5\n"), "only its newest log lines are sent");
+        Assert(!NewsEngine.EngDataText(new EngSnapshot { Scene = "flight", Vessel = "X", Body = "Kerbin" }).Contains("MECHJEB"), "nothing about MechJeb without it");
+        Assert(ModKnowledge.Books.Any(b => b.Title.Contains("MechJeb") && b.Text.ToLowerInvariant().Contains("control point")), "the handbook explains that MechJeb steers the control point");
+    }
+
     public static void TestAWrongControlPointIsCaught()
     {
         var pad = RocketWithSidewaysCore(false, -1);

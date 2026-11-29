@@ -287,6 +287,14 @@ namespace KerbalNews.KSP
                 Check(s.ControlFrom != "" && s.ControlTilt >= 0 && s.ControlTilt < 10 && s.Sheet != null && s.Sheet.ControlPart >= 0 && !cp.Any(l => l.Bad), "eng: the control point is read in flight and faces along the thrust (" + s.ControlFrom + ", " + s.ControlTilt.ToString("0.0") + "°)");
             }
             catch (Exception e) { Check(false, "eng: control point threw " + e.Message); }
+            // MechJeb, when it is installed: what the team is told about it (log only; the test craft may carry no unit).
+            try
+            {
+                foreach (var line in s.MechJeb) Log("    mechjeb: " + line);
+                Log("    mechjeb: brief \"" + s.MechJebBrief + "\", " + s.MechJebLog.Count + " log lines, installed " + (CraftReader.FindType("MuMech.MechJebCore") != null));
+                foreach (var line in s.MechJebLog.Skip(Math.Max(0, s.MechJebLog.Count - 5))) Log("    mechjeb log: " + line);
+            }
+            catch (Exception e) { Check(false, "eng: MechJeb read threw " + e.Message); }
             Check(s.Scene == "flight" && s.Body == "Kerbin" && s.Parts > 5 && s.Speed > 10, "eng: flight data (" + s.Situation + ", " + s.Altitude.ToString("0") + " m, " + s.Speed.ToString("0") + " m/s)");
             Check(s.DeltaVReady && s.Stages.Count > 0 && s.TotalDvActual > 100, "eng: flight delta-v by stage (" + s.Stages.Count + " stages, " + s.TotalDvActual.ToString("0") + " m/s actual)");
 

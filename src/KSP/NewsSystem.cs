@@ -130,6 +130,7 @@ namespace KerbalNews.KSP
             blackBox.Register();
             GameEvents.onGameSceneLoadRequested.Add(OnSceneRequested);
             ScanMods(true);
+            MechJebProbe.Hook();
             StartWatchdog();
             Debug.Log("[KerbalNews] Kerbal News Network loaded");
         }
@@ -147,6 +148,7 @@ namespace KerbalNews.KSP
         void OnSceneRequested(GameScenes s)
         {
             if (s == GameScenes.MAINMENU || s == GameScenes.SETTINGS || s == GameScenes.CREDITS) HasGame = false;
+            if (s == GameScenes.FLIGHT) MechJebProbe.NewFlight();   // MechJeb's log lines belong to one flight
         }
 
         /// <summary>Called by the scenario when a save (or quicksave, or revert) is loaded.</summary>

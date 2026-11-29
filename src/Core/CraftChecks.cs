@@ -383,7 +383,7 @@ namespace KerbalNews
             return Math.Acos(Math.Max(-1, Math.Min(1, d))) * 180 / Math.PI;
         }
 
-        const double TiltLimit = 20;
+        public const double TiltLimit = 20;
 
         /// <summary>
         /// Which part the craft is steered from and whether it faces the way the engines push. SAS, the navball and

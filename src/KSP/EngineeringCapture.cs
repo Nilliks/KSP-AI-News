@@ -153,6 +153,7 @@ namespace KerbalNews.KSP
             s.Speed = atmo || v.situation == Vessel.Situations.LANDED || v.situation == Vessel.Situations.SPLASHED || v.situation == Vessel.Situations.PRELAUNCH ? v.srfSpeed : v.obt_speed;
             if (v.mainBody != null) { Body(s, v.mainBody); s.Situation = Situation(v); }
             try { ControlPoint(s, v); } catch { }
+            try { MechJebProbe.Hook(); MechJebProbe.Read(s, v); } catch (Exception e) { Debug.LogWarning("[KerbalNews] MechJeb read: " + e.Message); }
             var o = v.orbit;
             if (o != null && v.situation != Vessel.Situations.LANDED && v.situation != Vessel.Situations.SPLASHED && v.situation != Vessel.Situations.PRELAUNCH)
             {

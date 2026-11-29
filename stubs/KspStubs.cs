@@ -46,7 +46,8 @@ namespace UnityEngine
     public enum KeyCode { F6, F7, F8, F9, Insert, ScrollLock, Pause, LeftShift, RightShift, PageUp, PageDown, UpArrow, DownArrow, Home, End, Space }
     public class RenderTexture : Texture { public RenderTexture(int w, int h, int d) { } public void Release() { } public bool Create() { return true; } public static RenderTexture active; public static RenderTexture GetTemporary(int w, int h) { return null; } public static void ReleaseTemporary(RenderTexture t) { } }
     public static class Graphics { public static void Blit(Texture src, RenderTexture dst) { } }
-    public static class Application { public static void Quit() { } }
+    public enum LogType { Error, Assert, Warning, Log, Exception }
+    public static class Application { public static void Quit() { } public delegate void LogCallback(string condition, string stackTrace, LogType type); public static event LogCallback logMessageReceivedThreaded; static void Unused() { if (logMessageReceivedThreaded != null) logMessageReceivedThreaded("", "", LogType.Log); } }
     public class Transform : Component { public Vector3 position, localScale; public Vector3 up, right, forward; public Quaternion rotation; public void SetParent(Transform p, bool worldPositionStays) { } public void SetAsLastSibling() { } }
     public struct Quaternion { public static Quaternion LookRotation(Vector3 f, Vector3 u) { return new Quaternion(); } public static Quaternion Euler(float x, float y, float z) { return new Quaternion(); } public static Quaternion operator *(Quaternion a, Quaternion b) { return a; } }
     public struct Bounds { public Vector3 size, max, min, center; }
