@@ -39,6 +39,12 @@ namespace KerbalNews
         public double VerticalSpeed, GForce, Throttle = -1;
         /// <summary>The part the craft is controlled from in flight, and the angle (degrees) between where it faces and where the
         /// engines push; -1 when it could not be read. SAS and autopilots steer by this part.</summary>
+        /// <summary>What MechJeb says about itself right now, one fact per line (which unit is thinking, what is switched on, targets); empty without MechJeb.</summary>
+        public List<string> MechJeb = new List<string>();
+        /// <summary>The newest lines MechJeb wrote to the game log this flight, oldest first.</summary>
+        public List<string> MechJebLog = new List<string>();
+        /// <summary>MechJeb's state in a few words for the flight recorder ("ascent autopilot, autostage"); empty when idle or absent.</summary>
+        public string MechJebBrief = "";
         public string ControlFrom = "";
         public double ControlTilt = -1;
         /// <summary>The control point as one sentence when it faces away from the thrust, else empty.</summary>
@@ -237,6 +243,8 @@ namespace KerbalNews
             }
             if (s.ControlWarning != "") sb.AppendLine("! CONTROL POINT: " + s.ControlWarning + ".");
             else if (s.ControlFrom != "" && s.ControlTilt >= 0) sb.AppendLine("Controlled from " + s.ControlFrom + ", which faces along the thrust (" + EngMath.N(s.ControlTilt) + "° off).");
+            if (s.MechJeb.Count > 0) sb.AppendLine("MECHJEB RIGHT NOW (read from MechJeb itself):\n- " + string.Join("\n- ", s.MechJeb.ToArray()));
+            if (s.MechJebLog.Count > 0) sb.AppendLine("MECHJEB LOG (its newest lines in the game log, oldest first):\n- " + string.Join("\n- ", s.MechJebLog.Skip(Math.Max(0, s.MechJebLog.Count - 12)).ToArray()));
             if (s.Body != "" && s.BodyMu > 0)
                 sb.AppendLine(s.Body + ": radius " + EngMath.Dist(s.BodyRadius) + ", surface gravity " + EngMath.N(s.BodyGravity, "0.00") + " m/s², " + (s.BodyAtmosphere > 0 ? "atmosphere up to " + EngMath.Dist(s.BodyAtmosphere) : "no atmosphere") + (s.BodySoi > 0 ? ", sphere of influence " + EngMath.Dist(s.BodySoi) : "") + ", mu " + s.BodyMu.ToString("0.###e0", CultureInfo.InvariantCulture) + ".");
             if (s.HasOrbit)

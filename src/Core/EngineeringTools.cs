@@ -54,6 +54,8 @@ namespace KerbalNews
         public List<string> Samples = new List<string>();
         /// <summary>What the game reported happening to the craft: parts hitting the ground, overheating, joints breaking, staging.</summary>
         public List<string> Events = new List<string>();
+        /// <summary>Lines an autopilot mod (MechJeb) wrote to the game log during the flight.</summary>
+        public List<string> ModLog = new List<string>();
         public string Craft = "";
         /// <summary>open, working, done.</summary>
         public string Status = "open";
@@ -67,6 +69,7 @@ namespace KerbalNews
             foreach (var t in Telemetry) n.AddText("tel", t);
             foreach (var t in Samples) n.AddText("box", t);
             foreach (var t in Events) n.AddText("evt", t);
+            foreach (var t in ModLog) n.AddText("mlog", t);
             n.AddText("craft", Craft); n.Add("status", Status == "working" ? "open" : Status);
             n.AddText("cause", Cause); n.AddText("findings", Findings); n.AddText("fixes", Fixes); n.AddText("public", PublicSummary); n.Add("release", ReleaseId);
         }
@@ -83,6 +86,7 @@ namespace KerbalNews
             foreach (var t in n.GetAll("tel")) i.Telemetry.Add(TextCodec.Decode(t));
             foreach (var t in n.GetAll("box")) i.Samples.Add(TextCodec.Decode(t));
             foreach (var t in n.GetAll("evt")) i.Events.Add(TextCodec.Decode(t));
+            foreach (var t in n.GetAll("mlog")) i.ModLog.Add(TextCodec.Decode(t));
             return i;
         }
     }
@@ -243,7 +247,7 @@ namespace KerbalNews
             if (mods == null) return hints;
             var on = mods.Where(m => m.Installed).Select(m => (m.Folder + " " + m.Name).ToLowerInvariant()).ToList();
             Func<string[], bool> has = keys => on.Any(m => keys.Any(k => m.Contains(k)));
-            if (has(new[] { "mechjeb" })) hints.Add("MechJeb is installed: point the director to its Maneuver Planner, Ascent Guidance, Rendezvous and Landing Guidance windows when they save effort, but still explain the numbers.");
+            if (has(new[] { "mechjeb" })) hints.Add("MechJeb is installed and the director flies with it: point to its Maneuver Planner, Ascent Guidance, Rendezvous and Landing Guidance windows when they save effort, but still explain the numbers. MechJeb steers the craft's control point (Control From Here), not the MechJeb box: a control point that does not face along the thrust makes every MechJeb mode fly the craft the wrong way, so check the CONTROL POINT line first whenever a MechJeb flight goes off course.");
             if (has(new[] { "kerbalengineer", "kerbal engineer" })) hints.Add("Kerbal Engineer Redux is installed: its flight and build readouts can be referenced.");
             if (has(new[] { "realchute" })) hints.Add("RealChute is installed: parachutes are RealChute parts that are set up in the editor (deployment altitude, canopy size); check the predicted landing speed.");
             if (has(new[] { "taclifesupport", "tac life support", "tac-ls" })) hints.Add("TAC Life Support is installed: crewed craft need Food, Water and Oxygen (and power for scrubbers) for the whole mission.");
@@ -407,6 +411,9 @@ namespace KerbalNews
 
         readonly Dictionary<string, List<string>> engTrack = new Dictionary<string, List<string>>();
         readonly Dictionary<string, string> engCraft = new Dictionary<string, string>();
+        readonly Dictionary<string, List<string>> engMarks = new Dictionary<string, List<string>>();
+        readonly Dictionary<string, string> engMarkState = new Dictionary<string, string>();
+        readonly Dictionary<string, List<string>> engModLog = new Dictionary<string, List<string>>();
         readonly Dictionary<string, List<string>> boxSamples = new Dictionary<string, List<string>>();
         readonly Dictionary<string, List<KeyValuePair<double, string>>> boxEvents = new Dictionary<string, List<KeyValuePair<double, string>>>();
         public const int BoxSamples = 24, BoxEvents = 30;
@@ -447,8 +454,24 @@ namespace KerbalNews
                 + (s.VerticalSpeed != 0 ? ", vertical " + EngMath.N(s.VerticalSpeed) + " m/s" : "") + (s.GForce > 0 ? ", " + EngMath.N(s.GForce, "0.0") + " g" : "")
                 + (s.Throttle >= 0 ? ", throttle " + EngMath.N(s.Throttle * 100) + "%" : "") + ", stage " + s.CurrentStage + ", " + s.Parts + " parts, " + EngMath.N(s.TotalDvActual) + " m/s left"
                 + (cur != null && cur.TwrActual > 0 ? ", TWR " + EngMath.N(cur.TwrActual, "0.00") : "") + (s.HasOrbit ? ", Ap " + EngMath.Dist(s.ApA) + " Pe " + EngMath.Dist(s.PeA) + ", inclination " + EngMath.N(s.Inclination, "0.0") + "°" : "")
+                + (s.MechJebBrief != "" ? ", MechJeb: " + s.MechJebBrief : "")
                 + (s.ControlWarning != "" ? ". CONTROL POINT: " + s.ControlWarning : ""));
             if (l.Count > 10) l.RemoveAt(0);
+            // Turning points of the flight are kept for its whole length, so an investigation opened minutes after the
+            // trouble began (a wreck that takes five minutes to fall) still has where it started.
+            string state = s.Parts + "|" + s.CurrentStage + "|" + (s.ControlWarning != "") + "|" + s.MechJebBrief + "|" + s.Situation;
+            string was;
+            if (!engMarkState.TryGetValue(s.VesselId, out was) || was != state)
+            {
+                int before = 0;
+                if (was != null) int.TryParse(was.Split('|')[0], out before);
+                List<string> marks;
+                if (!engMarks.TryGetValue(s.VesselId, out marks)) { marks = new List<string>(); engMarks[s.VesselId] = marks; if (engMarks.Count > 20) { string old = engMarks.Keys.First(k => k != s.VesselId); engMarks.Remove(old); engMarkState.Remove(old); } }
+                marks.Add((was == null ? "first reading: " : before - s.Parts > 3 ? "lost " + (before - s.Parts) + " parts: " : "change: ") + l[l.Count - 1]);
+                if (marks.Count > 14) marks.RemoveAt(1);
+                engMarkState[s.VesselId] = state;
+            }
+            if (s.MechJebLog.Count > 0) engModLog[s.VesselId] = s.MechJebLog.Skip(Math.Max(0, s.MechJebLog.Count - 20)).ToList();
             if (s.Parts > 0) engCraft[s.VesselId] = s.Vessel + ": " + s.Parts + " parts, " + EngMath.N(s.Mass, "0.0") + " t, " + EngMath.N(s.TotalDvVac) + " m/s total (vacuum) at last check.";
         }
 
@@ -460,8 +483,14 @@ namespace KerbalNews
             if (inc == null)
             {
                 inc = new Incident { Id = State.NewId("inc"), VesselId = e.VesselId ?? "", VesselName = e.VesselName ?? "", UT = e.UT, Kind = e.Type };
-                List<string> tel;
-                if (e.VesselId != null && engTrack.TryGetValue(e.VesselId, out tel)) inc.Telemetry.AddRange(tel);
+                List<string> tel = null;
+                List<string> marks;
+                if (e.VesselId != null) engTrack.TryGetValue(e.VesselId, out tel);
+                // A turning point that is still among the newest readings is not repeated.
+                if (e.VesselId != null && engMarks.TryGetValue(e.VesselId, out marks)) inc.Telemetry.AddRange(marks.Where(m => tel == null || !tel.Any(t => m.EndsWith(t))).Select(m => "(earlier) " + m));
+                if (tel != null) inc.Telemetry.AddRange(tel);
+                List<string> mlog;
+                if (e.VesselId != null && engModLog.TryGetValue(e.VesselId, out mlog)) inc.ModLog.AddRange(mlog);
                 List<string> box;
                 if (e.VesselId != null && boxSamples.TryGetValue(e.VesselId, out box)) inc.Samples.AddRange(box);
                 List<KeyValuePair<double, string>> evs;
@@ -501,6 +530,7 @@ namespace KerbalNews
             sb.AppendLine("- Use ONLY the recorded data below. Never invent a mechanical failure, a part, a reading or a cause the data does not show. If the data cannot explain something, say it is unknown.");
             sb.AppendLine("- Control inputs are recorded. If the controls were deflected hard (pitch, yaw or roll near +1 or -1) shortly before the crash, report that plainly as the first finding, in the data's own terms: for example \"we recorded a full right yaw input for the last six seconds, with SAS off, and the craft turned into the ground; we can't tell from the data why the input was made\". The pilot or autopilot may be the cause; say so without blaming named crew.");
             sb.AppendLine("- If the flight data has a CONTROL POINT note, the craft was being steered from a part that does not face along the thrust. That alone explains a rocket that flies the wrong way or cannot be held on course with the controls neutral: report it as the first finding and the most probable cause, and make Control From Here on a part that faces along the rocket (or re-rooting the craft to such a part) the first fix. A launch from the equator that ends up at a high or retrograde inclination with no pilot input points the same way.");
+            sb.AppendLine("- The slower flight data says what MechJeb was doing (for example \"MechJeb: ascent autopilot\") and MechJeb's own log lines are given when there are any. With an autopilot flying and no pilot input, a wrong course is the autopilot's doing: say which mode was on, and look for why it steered wrongly (the control point first).");
             sb.AppendLine("- Separate what the data shows (certain) from what probably happened (likely). Mention a structural, aerodynamic, fuel or heat cause only if the samples or events show it (joints breaking, overheating, thrust gone, flipping with the controls neutral, and so on).");
             sb.AppendLine("- Speak like engineers in a briefing: short, plain sentences with the actual numbers.");
             var mods = EngModHints(Settings.Mods);
@@ -514,6 +544,7 @@ namespace KerbalNews
             if (inc.Samples.Count > 0)
                 u.AppendLine("Flight recorder, twice a second, oldest first (pitch is the nose angle above the horizon; ctrl is the control output from -1 to +1, from the pilot or autopilot; input is what the pilot pressed):\n- " + string.Join("\n- ", inc.Samples.ToArray()));
             u.AppendLine(inc.Telemetry.Count > 0 ? "Slower flight data (every few seconds, oldest first):\n- " + string.Join("\n- ", inc.Telemetry.ToArray()) : "No slower flight data was recorded.");
+            if (inc.ModLog.Count > 0) u.AppendLine("MechJeb's own lines in the game log during the flight, oldest first:\n- " + string.Join("\n- ", inc.ModLog.ToArray()));
             u.AppendLine(inc.Events.Count > 0 ? "What the game reported happening to the craft, in order:\n- " + string.Join("\n- ", inc.Events.ToArray()) : "No part events were reported.");
             if (inc.Samples.Count == 0 && inc.Telemetry.Count == 0) u.AppendLine("The recorder was not running for this vessel, so say the cause cannot be determined from data.");
             AskJson("Engineering team", Settings.Engineer, sb.ToString(), u.ToString(), 1600, 0, (root, err, text, res) =>
