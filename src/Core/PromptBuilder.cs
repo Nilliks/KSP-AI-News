@@ -475,7 +475,7 @@ namespace KerbalNews
         /// <summary>What the record of firsts says about an event, appended to its line on the fact sheet.</summary>
         static string FirstText(NewsEvent e)
         {
-            if (e.First != "") return " >>> " + e.FirstNote + " It is the " + e.First + ".";
+            if (e.First != "") return " >>> " + e.FirstNote;
             return e.FirstNote != "" ? " (" + e.FirstNote + ")" : "";
         }
 
@@ -501,7 +501,14 @@ namespace KerbalNews
             return "A FIRST, of a modest kind: " + what + ". Note that it is new; do not oversell it.";
         }
 
+        /// <summary>One event in plain words. A first says so, wherever this line is used (fact sheets, roundups, the assistant's brief).</summary>
         public static string Describe(NewsEvent e)
+        {
+            string line = DescribePlain(e);
+            return e.First != "" && e.Type != EventTypes.Milestone ? line + " This was the " + e.First + "." : line;
+        }
+
+        static string DescribePlain(NewsEvent e)
         {
             string crew = e.Crewed ? " with crew " + string.Join(", ", e.Crew.ToArray()) : " (uncrewed)";
             string v = "\"" + e.VesselName + "\"";

@@ -419,6 +419,8 @@ namespace KerbalNews
         public static int Backfill(NewsState state, DataNode progress, IList<string> worlds = null)
         {
             if (progress == null) return 0;
+            // Handed the whole saved scenario, or a tree wrapped in its own node: the achievements are one level down.
+            if (progress.GetNode("Progress") != null && progress.GetNode("FirstLaunch") == null) progress = progress.GetNode("Progress");
             int before = Fingerprint(state);
             // Kinds first; returns afterwards, because whether a return was crewed is judged from the visit itself.
             var returns = new List<KeyValuePair<string, DataNode>>();

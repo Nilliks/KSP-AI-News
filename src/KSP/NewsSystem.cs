@@ -163,6 +163,40 @@ namespace KerbalNews.KSP
         float firstsAt;
 
         /// <summary>
+        /// The game's progress records as the game itself writes them to the save: from the live tree, or, should that
+        /// come back empty, from the copy the loaded save holds. Null while the records are not loaded yet.
+        /// </summary>
+        public static DataNode ReadProgress(out string how)
+        {
+            how = "";
+            var pt = ProgressTracking.Instance;
+            if (pt == null || pt.achievementTree == null) return null;
+            var node = new ConfigNode("Progress");
+            pt.achievementTree.Save(node);
+            var data = ConfigBridge.ToData(node);
+            how = "the live records";
+            if (data != null && data.Nodes.Count > 0) return data;
+            try
+            {
+                var sc = HighLogic.CurrentGame != null ? HighLogic.CurrentGame.scenarios : null;
+                if (sc != null)
+                    foreach (object m in sc)
+                    {
+                        if (m == null) continue;
+                        var f = m.GetType().GetField("moduleName");
+                        if (f == null || (f.GetValue(m) as string) != "ProgressTracking") continue;
+                        var get = m.GetType().GetMethod("GetData", System.Type.EmptyTypes);
+                        var saved = get != null ? get.Invoke(m, null) as ConfigNode : null;
+                        var progress = saved != null ? saved.GetNode("Progress") : null;
+                        var copy = ConfigBridge.ToData(progress);
+                        if (copy != null && copy.Nodes.Count > 0) { how = "the save"; return copy; }
+                    }
+            }
+            catch (System.Exception) { }
+            return data ?? new DataNode("Progress");
+        }
+
+        /// <summary>
         /// Once per load: fills the record of firsts from the game's own progress records (which worlds were reached,
         /// orbited, landed on and returned from, crewed or not), so a save with history knows what is no longer a first.
         /// </summary>
@@ -170,18 +204,17 @@ namespace KerbalNews.KSP
         {
             try
             {
-                var pt = ProgressTracking.Instance;
-                if (pt == null || pt.achievementTree == null)
+                string how;
+                var data = ReadProgress(out how);
+                if (data == null)
                 {
                     // The game's records load a moment after ours; a game mode without them goes on what the news already knows.
                     if (Time.realtimeSinceStartup > firstsAt + 20) firstsSynced = true;
                     return;
                 }
-                var node = new ConfigNode("Progress");
-                pt.achievementTree.Save(node);
-                int n = Engine.BackfillFirsts(ConfigBridge.ToData(node));
+                int n = Engine.BackfillFirsts(data);
                 firstsSynced = true;
-                Debug.Log("[KerbalNews] Record of firsts: " + Engine.State.Firsts.Count + " achievements on file" + (n > 0 ? ", " + n + " filled in from the game's progress records." : "."));
+                Debug.Log("[KerbalNews] Record of firsts: " + Engine.State.Firsts.Count + " achievements on file" + (n > 0 ? ", " + n + " filled in" : "") + " (the game's progress records hold " + data.Nodes.Count + " entries, read from " + how + ").");
             }
             catch (System.Exception e)
             {

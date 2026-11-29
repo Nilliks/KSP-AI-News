@@ -97,7 +97,7 @@ namespace KerbalNews.KSP
             yield return WikiCheck(sys, br, now);
             yield return KmailCheck(sys, br, now);
             MiningCheck(sys, now);
-            FirstsCheck(sys);
+            FirstsCheck(sys, false);
             // Act() fills the form fields of the page on screen, so go back to the article first.
             yield return Go(Sites.ArticleUrl(top));
 
@@ -395,6 +395,8 @@ namespace KerbalNews.KSP
             Check(st != null && st.Moments.Any(m => m.Contains("onboard")), "flight: the chat heard about the onboard cameras");
             Log("  chat can show Chinese: " + StreamChatStyle.CjkOk);
             if (st != null) foreach (var c in st.Chat.Where(c => !c.System).Skip(Math.Max(0, st.Chat.Count(x => !x.System) - 60))) Log("  chat " + c.Author + ": " + c.Text);
+            // In flight the game's progress records are loaded, and the test craft has just made a first launch.
+            FirstsCheck(sys, true);
             if (modeEng) yield return EngFlightCheck(sys, v);
             yield return Go("live.kb");
             yield return Shot("flight-live-ascent");
