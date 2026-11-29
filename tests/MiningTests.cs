@@ -152,7 +152,8 @@ public static class MiningTests
         eng.Tick(Day * 4, 1, true);
         for (int i = 0; i < 20; i++) eng.Tick(Day * 4 + i, 2 + i, true);
         Assert(t.Sent.Count == 0, "offline: no calls");
-        var arts = s.Articles.Where(a => a.Headline.IndexOf("ore", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+        // Only this story's own pieces: a quiet-day feature headed "Calm before..." has "ore" in it too.
+        var arts = s.Articles.Where(a => a.StoryId == story.Id && a.Headline.IndexOf("ore", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
         Assert(arts.Count >= 3, "wide coverage of the first ore: " + arts.Count + " of " + s.Articles.Count);
         Assert(arts.Any(a => a.Outlet == "council") && arts.Any(a => a.Outlet == "science"), "officials and scientists weigh in: " + string.Join(",", arts.Select(a => a.Outlet).ToArray()));
         Assert(arts.All(a => a.Body.Contains("74,400 funds")), "every piece carries the exchange's own figure");

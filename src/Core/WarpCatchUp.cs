@@ -43,6 +43,7 @@ namespace KerbalNews
         {
             var due = State.Stories.Where(s => s.Status == StoryStatus.Pending && s.PublishUT <= ut && !IsInFlight(s)).ToList();
             if (due.Count <= 1) return 0;
+            TrimWaves(due);
             int merged = 0;
             // Quiet-day pieces written for days that are long gone: keep only the newest.
             var fillers = due.Where(s => s.Kind == "filler" && s.Special == "").OrderByDescending(s => s.CreatedUT).ToList();
@@ -58,6 +59,8 @@ namespace KerbalNews
             var lines = new List<string>();
             foreach (var s in rest)
             {
+                // A follow-up to a big first is commentary, not an event: one that lost its slot is simply not written.
+                if (IsWave(s)) { Finalize(s, new GeneratedCoverage(), new CoveragePlan { Tier = "none" }, ut); continue; }
                 string what = s.Events.Count > 0 ? string.Join(" ", s.Events.Take(3).Select(PromptBuilder.Describe).ToArray()) : s.Topic;
                 if (what.Trim() == "") continue;
                 lines.Add(Clock.FormatDate(s.CreatedUT) + ": " + ResponseParser.Clip(what, 300));

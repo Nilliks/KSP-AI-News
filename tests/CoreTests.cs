@@ -87,6 +87,24 @@ public static class CoreTests
         return e;
     }
 
+    /// <summary>A program with history: the everyday things (and, if asked, a crewed Mun landing) are on the record, so tests of ordinary news are not tests of historic firsts.</summary>
+    public static NewsState Seasoned(NewsState s, bool mun = false)
+    {
+        foreach (var kind in new[] { "launch", "space", "orbit" })
+        {
+            Firsts.Mark(s, kind, "Kerbin", false, 1, "Old Probe", null);
+            Firsts.Mark(s, kind, "Kerbin", true, 2, "Old Capsule", new[] { "Valentina Kerman" });
+        }
+        if (mun)
+            foreach (var kind in new[] { "flyby", "orbit", "landing" })
+            {
+                Firsts.Mark(s, kind, "Mun", false, 3, "Old Probe", null);
+                Firsts.Mark(s, kind, "Mun", true, 4, "Old Lander", new[] { "Valentina Kerman" });
+            }
+        s.FirstsSeeded = true;
+        return s;
+    }
+
     public static CraftSnapshot Craft()
     {
         return new CraftSnapshot { VesselName = "Test Rocket v1", VesselType = "Ship", Parts = 42, MassTons = 61.3, HeightM = 24, Stages = 3, DeltaV = 4100, Engines = "LV-T45 x1, Swivel x1", CrewCapacity = 1, LaunchSite = "LaunchPad" };
@@ -258,7 +276,7 @@ public static class CoreTests
 
     public static void TestLaunchToHeadline()
     {
-        var s = new NewsState();
+        var s = Seasoned(new NewsState());
         var t = new FakeTransport { Responder = AnthropicReply };
         var eng = Engine(s, t);
         var published = new List<Article>();

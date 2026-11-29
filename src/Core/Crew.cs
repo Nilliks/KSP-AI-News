@@ -155,6 +155,12 @@ namespace KerbalNews
                     case EventTypes.CrewKilled:
                         break;
                 }
+                // A first made by the craft's own event (a landing, an orbit) counts for its crew like a milestone does.
+                if (e.First != "" && e.Type != EventTypes.Milestone)
+                {
+                    gain += 4 + e.Significance * 0.08;
+                    Highlight(c, e.First, e.UT);
+                }
                 string when = Clock.FormatDate(e.UT) + ": ";
                 string on = e.VesselName != "" ? " aboard " + e.VesselName : "";
                 switch (e.Type)
@@ -285,7 +291,7 @@ namespace KerbalNews
                 return;
             }
 
-            foreach (var a in Firsts())
+            foreach (var a in Landmarks())
             {
                 foreach (int k in AnniversaryYears)
                 {
@@ -302,12 +308,12 @@ namespace KerbalNews
         class First { public string Key; public double UT; public string What; public string Headline; public string Vessel; public List<string> Crew; }
 
         /// <summary>The agency's big firsts: milestone events and the biggest stories, oldest first.</summary>
-        List<First> Firsts()
+        List<First> Landmarks()
         {
             var list = new List<First>();
             foreach (var s in State.Stories.Where(s => s.Status == StoryStatus.Published && s.Kind != "filler" && s.Kind != "tip" && s.Kind != "release"))
             {
-                var m = s.Events.FirstOrDefault(e => e.Type == EventTypes.Milestone && e.Significance >= 45);
+                var m = s.Events.Where(e => (e.Type == EventTypes.Milestone || e.First != "") && e.Significance >= 45).OrderByDescending(e => e.First != "" ? e.Significance : 0).FirstOrDefault();
                 bool huge = s.Significance >= 70 && !s.HasEvent(EventTypes.CrewKilled);
                 bool loss = s.HasEvent(EventTypes.CrewKilled);
                 if (m == null && !huge && !loss) continue;
@@ -318,7 +324,7 @@ namespace KerbalNews
                 {
                     Key = s.Id, UT = lead.UT, Vessel = lead.VesselName, Crew = s.Events.SelectMany(e => e.Crew).Distinct().ToList(),
                     What = loss ? "the loss of " + string.Join(", ", s.Events.Where(e => e.Type == EventTypes.CrewKilled).SelectMany(e => e.Crew).Distinct().ToArray()) + (lead.VesselName != "" ? " aboard " + lead.VesselName : "")
-                        : m != null && m.Detail != "" ? m.Detail : PromptBuilder.Describe(lead),
+                        : m != null && m.First != "" ? "the " + m.First : m != null && m.Detail != "" ? m.Detail : PromptBuilder.Describe(lead),
                     Headline = art != null ? art.Headline : "",
                 });
             }

@@ -154,6 +154,72 @@ namespace KerbalNews.KSP
         {
             Engine.SetState(state);
             HasGame = true;
+            firstsSynced = false;
+            firstsAt = Time.realtimeSinceStartup + 1;
+        }
+
+        bool firstsSynced;
+        float firstsAt;
+
+        /// <summary>
+        /// The game's progress records as the game itself writes them to the save: from the live tree, or, should that
+        /// come back empty, from the copy the loaded save holds. Null while the records are not loaded yet.
+        /// </summary>
+        public static DataNode ReadProgress(out string how)
+        {
+            how = "";
+            var pt = ProgressTracking.Instance;
+            if (pt == null || pt.achievementTree == null) return null;
+            var node = new ConfigNode("Progress");
+            pt.achievementTree.Save(node);
+            var data = ConfigBridge.ToData(node);
+            how = "the live records";
+            if (data != null && data.Nodes.Count > 0) return data;
+            try
+            {
+                var sc = HighLogic.CurrentGame != null ? HighLogic.CurrentGame.scenarios : null;
+                if (sc != null)
+                    foreach (object m in sc)
+                    {
+                        if (m == null) continue;
+                        var f = m.GetType().GetField("moduleName");
+                        if (f == null || (f.GetValue(m) as string) != "ProgressTracking") continue;
+                        var get = m.GetType().GetMethod("GetData", System.Type.EmptyTypes);
+                        var saved = get != null ? get.Invoke(m, null) as ConfigNode : null;
+                        var progress = saved != null ? saved.GetNode("Progress") : null;
+                        var copy = ConfigBridge.ToData(progress);
+                        if (copy != null && copy.Nodes.Count > 0) { how = "the save"; return copy; }
+                    }
+            }
+            catch (System.Exception) { }
+            return data ?? new DataNode("Progress");
+        }
+
+        /// <summary>
+        /// Once per load: fills the record of firsts from the game's own progress records (which worlds were reached,
+        /// orbited, landed on and returned from, crewed or not), so a save with history knows what is no longer a first.
+        /// </summary>
+        void SyncFirsts()
+        {
+            try
+            {
+                string how;
+                var data = ReadProgress(out how);
+                if (data == null)
+                {
+                    // The game's records load a moment after ours; a game mode without them goes on what the news already knows.
+                    if (Time.realtimeSinceStartup > firstsAt + 20) firstsSynced = true;
+                    return;
+                }
+                int n = Engine.BackfillFirsts(data);
+                firstsSynced = true;
+                Debug.Log("[KerbalNews] Record of firsts: " + Engine.State.Firsts.Count + " achievements on file" + (n > 0 ? ", " + n + " filled in" : "") + " (the game's progress records hold " + data.Nodes.Count + " entries, read from " + how + ").");
+            }
+            catch (System.Exception e)
+            {
+                firstsSynced = true;
+                Debug.LogWarning("[KerbalNews] Could not read the game's progress records: " + e.Message);
+            }
         }
 
         public void SaveSettings() { SettingsStore.Save(Settings); }
@@ -284,6 +350,7 @@ namespace KerbalNews.KSP
                 if (Time.realtimeSinceStartup < nextTick) return;
                 nextTick = Time.realtimeSinceStartup + 0.25f;
                 bool warping = TimeWarp.CurrentRate > 1.01f;
+                if (!firstsSynced && Time.realtimeSinceStartup > firstsAt) Crumb.Run("record of firsts", SyncFirsts);
                 Crumb.Run("engine tick", () => Engine.Tick(Planetarium.GetUniversalTime(), Time.realtimeSinceStartup, Settings.GenerateDuringWarp || !warping));
                 Crumb.Run("mining link", () => MiningLink.Update(Engine, Planetarium.GetUniversalTime(), clock.DaySeconds));
                 if (Time.realtimeSinceStartup > nextCrewSync) { nextCrewSync = Time.realtimeSinceStartup + 15; Crumb.Run("crew sync", SyncRoster); }
