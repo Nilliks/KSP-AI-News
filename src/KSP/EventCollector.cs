@@ -32,6 +32,7 @@ namespace KerbalNews.KSP
             GameEvents.onPartCouple.Add(OnCouple);
             GameEvents.onCrewKilled.Add(OnCrewKilled);
             GameEvents.onVesselWillDestroy.Add(OnVesselWillDestroy);
+            GameEvents.onPartDie.Add(OnPartDie);
             GameEvents.onVesselRecovered.Add(OnRecovered);
             GameEvents.onVesselRecoveryProcessing.Add(OnRecoveryProcessing);
             GameEvents.onVesselTerminated.Add(OnTerminated);
@@ -54,6 +55,7 @@ namespace KerbalNews.KSP
             GameEvents.onPartCouple.Remove(OnCouple);
             GameEvents.onCrewKilled.Remove(OnCrewKilled);
             GameEvents.onVesselWillDestroy.Remove(OnVesselWillDestroy);
+            GameEvents.onPartDie.Remove(OnPartDie);
             GameEvents.onVesselRecovered.Remove(OnRecovered);
             GameEvents.onVesselRecoveryProcessing.Remove(OnRecoveryProcessing);
             GameEvents.onVesselTerminated.Remove(OnTerminated);
@@ -303,7 +305,13 @@ namespace KerbalNews.KSP
                 float when;
                 if (benignDestroy.TryGetValue(v.id, out when) && Time.realtimeSinceStartup - when < 10) return;
                 var t = engine().Tracked(Id(v));
-                if (t == null) return;
+                if (t == null)
+                {
+                    // Not a craft the press follows (a payload that separated, say), so no story; but the director's staff saw it go.
+                    if (Newsworthy(v) && v.situation != Vessel.Situations.PRELAUNCH)
+                        engine().NoteCraftLost(Names.Of(v), (DescribeWhere(v) + (v.mainBody != null ? " at " + v.mainBody.bodyName : "")).Trim(), UT);
+                    return;
+                }
                 if (v.situation == Vessel.Situations.PRELAUNCH) return; // rolled out and scrapped
                 if (!Flag(t, "destroyed")) return;
                 var e = Make(EventTypes.Failure, v);
@@ -314,6 +322,49 @@ namespace KerbalNews.KSP
                 if (ore != "") e.Detail += " " + ore;
                 engine().Ingest(e);
             });
+        }
+
+        /// <summary>
+        /// Parts blowing up on a craft in flight, noted for the assistant at once: the "vessel destroyed" event only comes when
+        /// the last piece is gone, which can be minutes after a break-up. Dropped stages count only when they come apart in mid-air
+        /// (hitting the ground is what dropped stages do).
+        /// </summary>
+        void OnPartDie(Part p)
+        {
+            Safe("part destroyed", () =>
+            {
+                if (p == null || p.vessel == null || sceneChanging || !HighLogic.LoadedSceneIsFlight) return;
+                var v = p.vessel;
+                if (!v.loaded || v.packed) return;
+                float when;
+                if (benignDestroy.TryGetValue(v.id, out when) && Time.realtimeSinceStartup - when < 10) return;
+                bool debris = v.vesselType == VesselType.Debris;
+                if (!debris && !Newsworthy(v)) return;
+                if (debris && v.radarAltitude < 300) return;
+                engine().NotePartLost(Names.Of(v), p.partInfo != null ? Names.Of(p.partInfo.title) : "", UT);
+            });
+        }
+
+        /// <summary>The craft being flown, in one line, for the assistant. Empty outside flight.</summary>
+        public static string FlightNowText(NewsEngine eng)
+        {
+            if (!HighLogic.LoadedSceneIsFlight || eng == null) return "";
+            var v = FlightGlobals.ActiveVessel;
+            if (v == null) return "";
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new System.Text.StringBuilder();
+            sb.Append("\"" + Names.Of(v) + "\"" + (v.vesselType == VesselType.Debris ? " (a piece of debris)" : "") + ", ");
+            string where = DescribeWhere(v);
+            sb.Append(where != "" ? where : v.situation.ToString().ToLowerInvariant().Replace('_', ' '));
+            if (v.mainBody != null) sb.Append(", " + v.mainBody.bodyName);
+            if (v.situation == Vessel.Situations.FLYING || v.situation == Vessel.Situations.SUB_ORBITAL)
+                sb.Append(", speed " + Math.Round(v.srfSpeed).ToString(inv) + " m/s, " + (v.verticalSpeed < -5 ? "falling at " + Math.Round(-v.verticalSpeed).ToString(inv) + " m/s" : v.verticalSpeed > 5 ? "climbing" : "level"));
+            var crew = v.GetVesselCrew();
+            sb.Append(crew != null && crew.Count > 0 ? ", crew aboard: " + string.Join(", ", crew.Select(c => c.name).ToArray()) : ", no crew aboard");
+            int parts = v.parts != null ? v.parts.Count : 0;
+            var t = eng.Tracked(Id(v));
+            sb.Append(", " + parts + " parts" + (t != null && t.Craft != null && t.Craft.Parts > parts ? " (" + t.Craft.Parts + " at launch; staging accounts for some of the difference)" : ""));
+            return sb.ToString() + ".";
         }
 
         static string DescribeWhere(Vessel v)

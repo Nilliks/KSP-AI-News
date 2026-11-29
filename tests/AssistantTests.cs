@@ -93,6 +93,63 @@ public static class AssistantTests
         Assert(back.Stories.Where(x => x.Kind == "tip").All(x => x.TipHeadline != "" || x.Status == StoryStatus.Published), "tips saved");
     }
 
+    public static void TestAssistantKnowsOfALossBeforeThePressDoes()
+    {
+        // A craft is lost minutes before the director asks for a press release. No article exists yet (stories come out later),
+        // but the assistant is told anyway, along with the break-up seen by the flight recorder and a payload nobody was tracking.
+        var s = new NewsState();
+        string lastUser = "", lastSystem = "";
+        var t = new CoreTests.FakeTransport { Responder = r =>
+        {
+            if (!r.Body.Contains("personal assistant")) return CoreTests.AnthropicReply(r);
+            lastUser = r.Body;
+            lastSystem = r.Body;
+            return Reply("{\"reply\":\"ok\"}");
+        } };
+        var eng = new NewsEngine(s, CoreTests.OnlineSettings(), t, new SimpleClock(21600));
+        double launch = 500000;
+        eng.TrackLaunch("v1", new CraftSnapshot { VesselName = "Delta 10", Parts = 216 }, launch);
+        eng.Ingest(new NewsEvent { Type = EventTypes.Launch, UT = launch, VesselId = "v1", VesselName = "Delta 10", Body = "Kerbin", Detail = "the KSC launch pad" });
+        eng.NotePartLost("Delta 10", "Advanced Inline Stabilizer", launch + 100);
+        for (int i = 0; i < 8; i++) eng.NotePartLost("Delta 10", "Part " + i, launch + 101 + i);
+        eng.NoteCraftLost("Delta 10 Probe", "in flight at about 12 km altitude at Kerbin", launch + 300);
+        eng.NoteCraftLost("Delta 10 Probe", "again", launch + 301);
+        s.Tracked["v1"].Flags.Add("destroyed");
+        eng.Ingest(new NewsEvent { Type = EventTypes.Failure, UT = launch + 400, VesselId = "v1", VesselName = "Delta 10", Body = "Kerbin", Detail = "The vessel was destroyed on the water." });
+        double now = launch + 900;
+        Assert(s.PublishedArticles(now).Count() == 0, "nothing has been published yet");
+        Assert(s.OpsNotes.Count == 2 && s.OpsNotes[0].Count == 9, "part losses on one craft are one note; a repeat loss is not noted twice");
+
+        string brief = eng.ProgramBrief(now);
+        Assert(brief.Contains("LOSSES AND FAILURES") && brief.Contains("\"Delta 10\" suffered a failure") && brief.Contains("NOT in the press yet"), "the loss is listed as not yet reported: " + brief);
+        Assert(brief.Contains("8 minutes ago") || brief.Contains("minutes ago"), "with how long ago it was");
+        Assert(brief.Contains("\"Delta 10 Probe\" was destroyed in flight"), "an untracked payload is listed too");
+        Assert(brief.Contains("9 parts destroyed in flight") && brief.Contains("Advanced Inline Stabilizer") && brief.Contains("and more"), "the break-up is listed");
+        Assert(brief.Contains("Delta 10 - LOST"), "the craft list says it is lost");
+        Assert(brief.Contains("launched") && brief.IndexOf("LOSSES") < brief.IndexOf("OTHER RECENT EVENTS"), "losses come first, then the rest");
+
+        eng.FlightNow = () => "\"Delta 10 Debris\", falling.";
+        Assert(eng.AssistantSend("write a press release about Delta 10", now), "message accepted");
+        Assert(lastUser.Contains("PROGRAM STATE RIGHT NOW") && lastUser.Contains("suffered a failure") && lastUser.Contains("IN FLIGHT RIGHT NOW"), "the request carries the program state");
+        Assert(lastSystem.Contains("never describe a lost craft as flying"), "and the standing instruction");
+        Assert(lastUser.IndexOf("PROGRAM STATE RIGHT NOW") < lastUser.IndexOf("CONVERSATION (oldest first"), "before the conversation");
+
+        // Many events: the block stays short. Old ones become a count.
+        for (int i = 0; i < 40; i++) eng.Ingest(new NewsEvent { Type = EventTypes.ContractDone, UT = launch - 10 * 21600 - i, Detail = "Contract " + i });
+        string big = eng.ProgramBrief(now);
+        Assert(big.Contains("EARLIER THIS MONTH: 40 contractDone") && big.Length < 2500, "older events are compressed: " + big.Length);
+
+        // A calm program says so in one line.
+        var calm = new NewsEngine(new NewsState(), CoreTests.OnlineSettings(), t, new SimpleClock(21600));
+        Assert(calm.ProgramBrief(100) == "LOSSES AND FAILURES IN THE LAST 30 DAYS: none.", "nothing to report: " + calm.ProgramBrief(100));
+
+        // Notes live in the save, so a rollback forgets what the reloaded game never saw.
+        var node = new DataNode("NEWS");
+        s.Save(node);
+        var back = NewsState.Load(node);
+        Assert(back.OpsNotes.Count == 2 && back.OpsNotes[1].Vessel == "Delta 10 Probe" && back.OpsNotes[0].Count == 9, "ops notes saved");
+    }
+
     public static void TestBackfiresAndExposure()
     {
         // Serious papers never take money; over many tries some report the attempt, and secret deals can surface.

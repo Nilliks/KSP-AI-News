@@ -53,6 +53,7 @@ namespace KerbalNews.KSP
             Engine.SuppressEvent = e => e != null && e.VesselId != "" && ModCompat.VesselMoverBusy(e.VesselId);
             Engine.PostContract = KnnContract.Post;
             Engine.ContractsAvailable = KnnContract.Available;
+            Engine.FlightNow = () => EventCollector.FlightNowText(Engine);
             // Career money for the assistant's deals. Sandbox and science games have none.
             Engine.FundsAvailable = () => HighLogic.CurrentGame != null && HighLogic.CurrentGame.Mode == Game.Modes.CAREER && Funding.Instance != null ? Funding.Instance.Funds : double.NaN;
             Engine.ChangeFunds = (d, why) =>
