@@ -53,6 +53,11 @@ public static class DeploymentTests
         // What a released craft does the same day belongs in the mother ship's story; the assistant and engineers know the family.
         eng.Ingest(new NewsEvent { Type = EventTypes.Landing, UT = ut + 4000, VesselId = "k2", VesselName = "Delta 10 Relay 3", Body = "Mun" });
         Assert(s.Stories.Count == 1 && s.Stories[0].Events.Count == 3, "no second story for the relay");
+        // A new launch under a released craft's id, or an event long after the release, starts its own story.
+        eng.Ingest(new NewsEvent { Type = EventTypes.Launch, UT = ut + 4100, VesselId = "k3", VesselName = "Delta 10 Relay 4", Body = "Kerbin" });
+        eng.Ingest(new NewsEvent { Type = EventTypes.Landing, UT = ut + 3 * 21600, VesselId = "k1", VesselName = "Delta 10 Relay 2", Body = "Mun" });
+        Assert(s.Stories.Count == 3 && s.Stories[0].Events.Count == 3, "separate flights are never folded into the mother ship's story");
+        s.Stories.RemoveRange(1, 2);
         string brief = eng.ProgramBrief(ut + 5000);
         Assert(brief.Contains("released four relay satellites") && brief.Contains("CRAFT RELEASED FROM A MOTHER SHIP") && brief.Contains("CRAFT (newest launch first): Delta 10 - "), "the assistant is told: " + brief);
         Assert(!brief.Contains("Delta 10 Relay 1 - still flying"), "relays are listed under their mother ship, not one by one");

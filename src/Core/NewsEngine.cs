@@ -139,12 +139,14 @@ namespace KerbalNews
             Story story = null;
             if (!string.IsNullOrEmpty(e.VesselId))
                 story = State.Stories.FirstOrDefault(s => s.Status == StoryStatus.Pending && s.Kind == "mission" && s.VesselId == e.VesselId && !IsInFlight(s));
-            if (story == null && !string.IsNullOrEmpty(e.VesselId))
+            if (story == null && !string.IsNullOrEmpty(e.VesselId) && e.Type != EventTypes.Launch)
             {
                 // A craft released from a mother ship: what it does on the same day belongs in the mother ship's story.
+                // Only the story that holds its own release counts, so a later flight of the same mother ship never takes it in.
                 var born = Tracked(e.VesselId);
-                if (born != null && born.ParentId != "")
-                    story = State.Stories.FirstOrDefault(s => s.Status == StoryStatus.Pending && s.Kind == "mission" && s.VesselId == born.ParentId && !IsInFlight(s) && e.UT - s.CreatedUT < Day && e.UT >= s.CreatedUT);
+                if (born != null && born.ParentId != "" && born.ReleasedUT >= 0 && e.UT >= born.ReleasedUT && e.UT - born.ReleasedUT < Day)
+                    story = State.Stories.FirstOrDefault(s => s.Status == StoryStatus.Pending && s.Kind == "mission" && s.VesselId == born.ParentId && !IsInFlight(s)
+                        && s.Events.Any(x => x.Type == EventTypes.Deployment && x.VesselId == born.ParentId && Math.Abs(x.UT - born.ReleasedUT) < 0.5));
             }
             if (story == null && e.Type == EventTypes.Milestone)
             {
