@@ -51,6 +51,7 @@ namespace KerbalNews.KSP
         public static CraftSheet Read(IList<Part> parts, Part root, bool flying)
         {
             var sheet = new CraftSheet { Flying = flying, BuiltAt = Time.realtimeSinceStartup };
+            readingFlight = flying;
             if (parts == null) return sheet;
             var index = new Dictionary<Part, int>();
             var live = parts.Where(p => p != null).ToList();
@@ -134,6 +135,7 @@ namespace KerbalNews.KSP
             }
 
             try { Actions(p, c); } catch { }
+            try { Settings(p, c, readingFlight); } catch { }
 
             // The tooltip the game shows for this part, one entry per module.
             var infos = Get(info, "moduleInfos") as IEnumerable;
@@ -168,6 +170,60 @@ namespace KerbalNews.KSP
                 object g = Get(a, "actionGroup");
                 string groups = g == null ? "" : g.ToString();
                 c.Actions.Add(new CraftAction { Module = module, Name = Str(a, "name"), Label = label, Groups = groups == "None" || groups == "0" ? "" : groups });
+            }
+        }
+
+        static bool readingFlight;
+
+        /// <summary>The sliders, switches and choices in the part's right-click window that can be changed where the craft is now.</summary>
+        static void Settings(Part p, CraftPart c, bool flying)
+        {
+            AddSettings(Get(p, "Fields") as IEnumerable, p, "", c, flying);
+            if (p.Modules == null) return;
+            foreach (PartModule m in p.Modules)
+                if (m != null) AddSettings(Get(m, "Fields") as IEnumerable, m, m.GetType().Name, c, flying);
+        }
+
+        static bool Finite(double v) { return !double.IsNaN(v) && !double.IsInfinity(v) && Math.Abs(v) < 1e9; }
+
+        static void AddSettings(IEnumerable fields, object host, string module, CraftPart c, bool flying)
+        {
+            if (fields == null) return;
+            foreach (var f in fields)
+            {
+                if (f == null || c.Settings.Count >= 24) continue;
+                if (!Bool(f, flying ? "guiActive" : "guiActiveEditor")) continue;
+                object ui = Get(f, flying ? "uiControlFlight" : "uiControlEditor");
+                if (ui == null || !Bool(ui, "controlEnabled")) continue;
+                string kind = ui.GetType().Name, name = Str(f, "name");
+                string label = Clean(Str(f, "guiName"));
+                if (label == "") label = name;
+                if (name == "" || c.Settings.Any(x => x.Label == label)) continue;
+                object value = Call(f, "GetValue", host);
+                var set = new CraftSetting { Module = module, Name = name, Label = label, Units = Clean(Str(f, "guiUnits")) };
+                if (kind == "UI_FloatRange" || kind == "UI_FloatEdit")
+                {
+                    set.Kind = "range"; set.Min = Num(ui, "minValue"); set.Max = Num(ui, "maxValue");
+                    set.Step = kind == "UI_FloatRange" ? Num(ui, "stepIncrement") : 0;
+                    if (!Finite(set.Min) || !Finite(set.Max) || set.Max <= set.Min) continue;
+                    set.Value = CraftSetting.EngNum(ToNum(value));
+                }
+                else if (kind == "UI_Toggle")
+                {
+                    if (!(value is bool)) continue;
+                    set.Kind = "toggle"; set.Value = (bool)value ? "on" : "off";
+                }
+                else if (kind == "UI_ChooseOption")
+                {
+                    var options = Get(ui, "options") as string[]; var display = Get(ui, "display") as string[];
+                    if (options == null || options.Length < 2 || options.Length > 24) continue;
+                    var shown = display != null && display.Length == options.Length ? display : options;
+                    set.Kind = "option"; set.Options.AddRange(shown.Select(Clean));
+                    int at = value is string ? Array.IndexOf(options, (string)value) : value is int ? (int)value : -1;
+                    set.Value = at >= 0 && at < shown.Length ? Clean(shown[at]) : value == null ? "" : value.ToString();
+                }
+                else continue;
+                c.Settings.Add(set);
             }
         }
 

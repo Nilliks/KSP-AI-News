@@ -78,6 +78,27 @@ public static class WorkOrderTests
         Assert(back.Steps.Count == 8 && back.Steps[1].Parts.Count == 4 && back.Steps[1].Arg("group") == "3" && back.Steps[3].Problem == o.Steps[3].Problem && back.Steps[7].Flag, "an order survives a save");
     }
 
+    public static void TestPartSettingsAreKeptInsideTheirRange()
+    {
+        var snap = Rocket();
+        foreach (var p in snap.Sheet.Parts.Where(x => x.Title == "RT-10 Hammer"))
+        {
+            p.Settings.Add(new CraftSetting { Module = "ModuleEngines", Name = "thrustPercentage", Label = "Thrust Limiter", Kind = "range", Min = 0, Max = 100, Step = 0.5, Value = "100", Units = "%" });
+            p.Settings.Add(new CraftSetting { Module = "ModuleGimbal", Name = "gimbalLock", Label = "Gimbal", Kind = "toggle", Value = "off" });
+            p.Settings.Add(new CraftSetting { Module = "ModuleB9PartSwitch", Name = "currentSubtype", Label = "Nozzle", Kind = "option", Value = "Short", Options = new List<string> { "Short", "Vacuum bell" } });
+        }
+        Func<string, string, WorkStep> set = (setting, value) => { var st = new WorkStep { Do = "set" }; st.Args["part"] = "RT-10 Hammer"; st.Args["setting"] = setting; st.Args["value"] = value; WorkOrders.Check(st, snap.Sheet); return st; };
+        var a = set("thrust limiter", "60.2%");
+        Assert(a.Ok && a.Parts.Count == 2 && a.Text == "Set Thrust Limiter on 2× RT-10 Hammer to 60%" && a.Arg("field") == "thrustPercentage" && a.Arg("value") == "60" && a.Detail.Contains("Now 100% (range 0 to 100%)"), "a slider is set inside its range and on its step: " + a.Text + " / " + a.Detail + a.Problem);
+        Assert(set("Thrust Limiter", "140").Problem.Contains("out of range") && set("Thrust Limiter", "full").Problem.Contains("takes a number") && set("Thrust Limiter", "100").Problem.Contains("already 100"), "out of range, not a number, and no change are refused");
+        var b = set("gimbal", "ON");
+        Assert(b.Ok && b.Arg("value") == "on" && b.Text == "Set Gimbal on 2× RT-10 Hammer to on" && set("Gimbal", "maybe").Problem.Contains("say on or off"), "a switch: " + b.Text + b.Problem);
+        var c = set("Nozzle", "vacuum");
+        Assert(c.Ok && c.Arg("value") == "Vacuum bell" && set("Nozzle", "Aerospike").Problem.Contains("can be Short, Vacuum bell"), "a choice: " + c.Text + c.Problem);
+        Assert(set("Colour", "red").Problem.Contains("has no setting called \"Colour\" (it has: Thrust Limiter, Gimbal, Nozzle)"), "a setting the part lacks is refused with what it has");
+        Assert(WorkOrders.Handbook(snap.Sheet).Contains("Settings: Thrust Limiter (0 to 100%, now 100), Gimbal (on/off, now off), Nozzle (Short|Vacuum bell, now Short)"), "the handbook lists the settings: " + WorkOrders.Handbook(snap.Sheet));
+    }
+
     public static void TestTheDirectorAppliesAndUndoesAWorkOrder()
     {
         var st = new NewsState();

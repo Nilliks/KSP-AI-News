@@ -14,6 +14,22 @@ namespace KerbalNews
         public string Groups = "";
     }
 
+    /// <summary>A setting in a part's right-click window that can be changed: a slider, a switch or a choice.</summary>
+    public class CraftSetting
+    {
+        public string Module = "", Name = "", Label = "";
+        /// <summary>range, toggle or option.</summary>
+        public string Kind = "";
+        public double Min, Max, Step;
+        public List<string> Options = new List<string>();
+        /// <summary>What it is set to now: a number, "on"/"off", or the chosen option.</summary>
+        public string Value = "";
+        public string Units = "";
+
+        public string Range { get { return Kind == "range" ? EngNum(Min) + " to " + EngNum(Max) + Units : Kind == "toggle" ? "on/off" : string.Join("|", Options.Take(8).ToArray()); } }
+        public static string EngNum(double v) { return Math.Abs(v - Math.Round(v)) < 1e-6 ? Math.Round(v).ToString("0", CultureInfo.InvariantCulture) : v.ToString("0.##", CultureInfo.InvariantCulture); }
+    }
+
     /// <summary>One change on a work order. The team fills in Do and Args; everything else is worked out here from the real craft.</summary>
     public class WorkStep
     {
@@ -100,7 +116,7 @@ namespace KerbalNews
     public static class WorkOrders
     {
         public const int MaxSteps = 12;
-        public static readonly string[] Kinds = { "stage", "group" };
+        public static readonly string[] Kinds = { "stage", "group", "set" };
 
         /// <summary>The game's action groups: its own name, what the director calls it, and the words the team may use for it.</summary>
         static readonly string[][] Groups =
@@ -201,6 +217,7 @@ namespace KerbalNews
             {
                 case "stage": CheckStage(step, sheet); break;
                 case "group": CheckGroup(step, sheet); break;
+                case "set": CheckSet(step, sheet); break;
                 default: step.Problem = "\"" + step.Do + "\" is not a change the workshop can make"; break;
             }
             if (step.Text == "") step.Text = (step.Do == "" ? "Change" : char.ToUpperInvariant(step.Do[0]) + step.Do.Substring(1)) + (step.Arg("part") != "" ? " " + step.Arg("part") : "");
@@ -277,28 +294,94 @@ namespace KerbalNews
             step.Problem = problem;
         }
 
+        static CraftSetting FindSetting(CraftPart p, string said)
+        {
+            string want = Norm(said);
+            if (want == "") return null;
+            return p.Settings.FirstOrDefault(a => Norm(a.Label) == want || Norm(a.Name) == want)
+                ?? p.Settings.FirstOrDefault(a => Norm(a.Label).Contains(want) || want.Contains(Norm(a.Label)) && a.Label.Length > 3);
+        }
+
+        static readonly string[] OnWords = { "on", "true", "yes", "1", "enabled", "enable", "open", "active" };
+        static readonly string[] OffWords = { "off", "false", "no", "0", "disabled", "disable", "closed", "inactive" };
+
+        /// <summary>A part setting: a slider within its range, a switch, or one of the choices the game offers.</summary>
+        static void CheckSet(WorkStep step, CraftSheet sheet)
+        {
+            string problem;
+            var parts = Find(sheet, step, out problem);
+            string said = step.Arg("setting"), value = step.Arg("value").Trim();
+            if (parts.Count > 0)
+            {
+                var first = sheet.Parts[parts[0]];
+                var set = FindSetting(first, said);
+                if (set == null && problem == "")
+                    problem = first.Title + " has no setting called \"" + said + "\"" + (first.Settings.Count > 0 ? " (it has: " + string.Join(", ", first.Settings.Select(a => a.Label).Distinct().Take(10).ToArray()) + ")" : " (it has no settings the workshop can change)");
+                if (problem == "" && value == "") problem = "no value was given for " + set.Label;
+                if (set != null)
+                {
+                    step.Args["setting"] = set.Label; step.Args["field"] = set.Name; step.Args["module"] = set.Module; step.Args["kind"] = set.Kind;
+                    parts = parts.Where(i => FindSetting(sheet.Parts[i], set.Label) != null).ToList();
+                    string shown = value;
+                    if (problem == "" && set.Kind == "range")
+                    {
+                        double v;
+                        string num = value.Replace("%", "").Replace(set.Units.Trim() == "" ? "\u0001" : set.Units.Trim(), "").Trim();
+                        if (!double.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) problem = set.Label + " takes a number from " + set.Range + ", not \"" + value + "\"";
+                        else if (v < set.Min - 1e-6 || v > set.Max + 1e-6) problem = set.Label + " on " + first.Title + " goes from " + set.Range + ", so " + CraftSetting.EngNum(v) + " is out of range";
+                        else { if (set.Step > 0) v = Math.Round((v - set.Min) / set.Step) * set.Step + set.Min; shown = CraftSetting.EngNum(v); step.Args["value"] = v.ToString("R", CultureInfo.InvariantCulture); }
+                    }
+                    else if (problem == "" && set.Kind == "toggle")
+                    {
+                        string v = Norm(value);
+                        if (OnWords.Contains(v)) shown = "on"; else if (OffWords.Contains(v)) shown = "off";
+                        else problem = set.Label + " is a switch: say on or off, not \"" + value + "\"";
+                        if (problem == "") step.Args["value"] = shown;
+                    }
+                    else if (problem == "" && set.Kind == "option")
+                    {
+                        string v = Norm(value);
+                        string pick = set.Options.FirstOrDefault(x => Norm(x) == v) ?? set.Options.FirstOrDefault(x => Norm(x).Contains(v));
+                        if (pick == null) problem = set.Label + " on " + first.Title + " can be " + string.Join(", ", set.Options.Take(10).ToArray()) + ", not \"" + value + "\"";
+                        else { shown = pick; step.Args["value"] = pick; }
+                    }
+                    if (problem == "")
+                    {
+                        var now = parts.Select(i => FindSetting(sheet.Parts[i], set.Label).Value).Distinct().ToList();
+                        if (now.Count == 1 && Norm(now[0]) == Norm(shown)) problem = set.Label + " on " + Named(sheet, parts) + " is already " + shown;
+                        step.Text = "Set " + set.Label + " on " + Named(sheet, parts) + " to " + shown + (set.Kind == "range" ? set.Units : "");
+                        step.Detail = "Now " + string.Join(" and ", now.Take(3).ToArray()) + (set.Kind == "range" ? set.Units + " (range " + set.Range + ")" : "") + ".";
+                    }
+                }
+            }
+            step.Parts = problem == "" ? parts : new List<int>();
+            step.Problem = problem;
+        }
+
         /// <summary>
         /// What the team needs to write a work order for this craft: the menu of changes, and every kind of part with
         /// where it sits and what it can be told to do. Only sent when the director's words ask for a change.
         /// </summary>
-        public static string Handbook(CraftSheet sheet, int maxChars = 3200)
+        public static string Handbook(CraftSheet sheet, int maxChars = 5200)
         {
             if (sheet == null || sheet.Parts.Count == 0) return "";
             var sb = new StringBuilder();
             sb.AppendLine("WORK ORDERS. When the director asks the team to CHANGE the craft (not to advise), irma writes a work order: add \"order\": {\"title\": \"...\", \"steps\": [...]} to the JSON. The workshop checks each step against the real craft, shows the director the list, and makes the changes only when the director presses Apply, so write the reply as a proposal (\"Here is the work order\"), never as if it were already done. Name parts exactly as on the list below. Steps you can use:");
             sb.AppendLine("- {\"do\": \"stage\", \"part\": \"<part name>\", \"to\": <stage number>, \"new\": true|false}: move those parts to that stage. \"new\": true makes a new stage at that number and pushes the ones there upward. Stage numbers are the game's: the highest fires first, stage 0 last.");
             sb.AppendLine("- {\"do\": \"group\", \"part\": \"<part name>\", \"action\": \"<action name from the list>\", \"group\": \"1\"..\"10\" or gear|lights|brakes|rcs|sas|abort|stage, \"remove\": true|false}: put that action on an action group key, or take it off.");
+            sb.AppendLine("- {\"do\": \"set\", \"part\": \"<part name>\", \"setting\": \"<setting name from the list>\", \"value\": <number, on/off, or one of the choices>}: change a setting in the part's right-click window (thrust limiter, gimbal, control authority, deploy limits and so on). Only settings on the list, only values inside the range shown.");
             sb.AppendLine("A step covers every part with that name. To pick some of them add \"in\": <the stage they are in now> or \"on\": \"<name of the part they are attached to>\". At most " + MaxSteps + " steps. Only write steps for what the director asked; if what they want is not on this menu, say so plainly and leave \"order\" out. Never put an action on stage or abort unless the director said so.");
-            sb.AppendLine("PARTS AND WHAT THEY CAN DO (name ×count, stage now, actions with the key each is on):");
+            sb.AppendLine("PARTS AND WHAT THEY CAN DO (name ×count, stage now, actions with the key each is on, then settings with their range and value now):");
             foreach (var g in sheet.Parts.GroupBy(p => p.Title).OrderByDescending(g => g.Any(p => p.Modules.Any(m => m.Staged))).ThenBy(g => g.Key))
             {
                 if (sb.Length > maxChars) { sb.AppendLine("(more parts on the craft sheet)"); break; }
                 var first = g.First();
                 bool staged = g.Any(p => p.Modules.Any(m => m.Staged));
-                if (!staged && first.Actions.Count == 0) continue;
+                if (!staged && first.Actions.Count == 0 && first.Settings.Count == 0) continue;
                 string stages = string.Join("/", g.Select(p => p.Stage).Distinct().OrderByDescending(x => x).Select(x => x.ToString()).ToArray());
                 string acts = string.Join(", ", first.Actions.GroupBy(a => a.Label).Select(a => a.Key + (a.First().Groups != "" ? " [" + a.First().Groups + "]" : "")).Take(8).ToArray());
-                sb.AppendLine("- " + g.Key + (g.Count() > 1 ? " ×" + g.Count() : "") + (staged ? ", stage " + stages : "") + (acts != "" ? ": " + acts : ""));
+                string sets = string.Join(", ", first.Settings.Take(8).Select(x => x.Label + " (" + x.Range + ", now " + x.Value + ")").ToArray());
+                sb.AppendLine("- " + g.Key + (g.Count() > 1 ? " ×" + g.Count() : "") + (staged ? ", stage " + stages : "") + (acts != "" ? ": " + acts : "") + (sets != "" ? ". Settings: " + sets : ""));
             }
             return sb.ToString().TrimEnd();
         }
@@ -306,7 +389,7 @@ namespace KerbalNews
         static readonly string[] ChangeWords =
         {
             "program", "action group", "staging", "restage", "re-stage", "rearrange", "reorder", "move the", "put the", "assign", "set up", "set the", "swap", "replace", "change the", "make the", "bind", "wire", "work order",
-            "toggle", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure",
+            "toggle", "limiter", "thrust limit", "gimbal", "authority", "turn down", "turn up", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure",
         };
         /// <summary>Whether the director's words ask for a change to the craft (so the menu is worth its tokens).</summary>
         public static bool Wanted(string question)

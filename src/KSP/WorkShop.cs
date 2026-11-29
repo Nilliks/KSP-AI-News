@@ -246,6 +246,7 @@ namespace KerbalNews.KSP
             switch (s.Do)
             {
                 case "group": return Group(s, parts, editor, undo);
+                case "set": return Setting(s, parts, editor, undo);
                 default: return "the workshop does not know how to \"" + s.Do + "\" yet";
             }
         }
@@ -423,6 +424,84 @@ namespace KerbalNews.KSP
             }
             if (changed == 0) return "failed: no part kept the change";
             return missing > 0 ? "done on " + changed + ", " + missing + " part(s) did not have the action" : "done";
+        }
+
+        // ------------------------------------------------------------ part settings
+
+        static IEnumerable<object> Hosts(Part p, string module)
+        {
+            if (module == "") { yield return p; yield break; }
+            if (p.Modules == null) yield break;
+            foreach (PartModule m in p.Modules) if (m != null && m.GetType().Name == module) yield return m;
+        }
+
+        static object FieldOf(object host, string name)
+        {
+            var list = CraftReader.Get(host, "Fields") as IEnumerable;
+            if (list == null) return null;
+            foreach (var f in list) if (f != null && CraftReader.Str(f, "name") == name) return f;
+            return null;
+        }
+
+        /// <summary>Writes a right-click setting the way the game's own slider would: set the value, then tell the part it changed.</summary>
+        static bool WriteField(object field, object host, object value, bool editor)
+        {
+            object old = CraftReader.Call(field, "GetValue", host);
+            var info = CraftReader.Get(field, "FieldInfo") as System.Reflection.FieldInfo;
+            object fitted = Fit(value, info != null ? info.FieldType : old != null ? old.GetType() : value.GetType());
+            if (info != null) info.SetValue(host, fitted); else CraftReader.Call(field, "SetValue", fitted, host);
+            try
+            {
+                object ui = CraftReader.Get(field, editor ? "uiControlEditor" : "uiControlFlight");
+                var changed = CraftReader.Get(ui, "onFieldChanged") as Delegate;
+                if (changed != null) changed.DynamicInvoke(field, old);
+            }
+            catch (Exception e) { WorkLog.Write("workshop", "  the part's own change handler threw: " + (e.InnerException ?? e).Message); }
+            return true;
+        }
+
+        static string Shown(object v) { return v == null ? "null" : v is float || v is double ? Convert.ToDouble(v).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) : v.ToString(); }
+
+        static string Setting(WorkStep s, List<Part> parts, bool editor, Undo undo)
+        {
+            string module = s.Arg("module"), name = s.Arg("field"), kind = s.Arg("kind"), value = s.Arg("value");
+            int changed = 0, missing = 0;
+            foreach (int i in s.Parts)
+            {
+                if (i < 0 || i >= parts.Count) { missing++; continue; }
+                var p = parts[i];
+                bool any = false;
+                foreach (var h in Hosts(p, module))
+                {
+                    var host = h;
+                    var field = FieldOf(host, name);
+                    if (field == null) continue;
+                    any = true;
+                    object old = CraftReader.Call(field, "GetValue", host);
+                    object want;
+                    if (kind == "range") want = double.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                    else if (kind == "toggle") want = value == "on";
+                    else
+                    {
+                        object ui = CraftReader.Get(field, editor ? "uiControlEditor" : "uiControlFlight");
+                        var options = CraftReader.Get(ui, "options") as string[]; var display = CraftReader.Get(ui, "display") as string[];
+                        var shown = display != null && options != null && display.Length == options.Length ? display : options;
+                        int at = shown == null ? -1 : Array.FindIndex(shown, x => CraftReader.Clean(x) == value);
+                        if (at < 0) { WorkLog.Write("workshop", "  " + NameOf(p) + " no longer offers \"" + value + "\" for " + name); continue; }
+                        want = old is int ? (object)at : options[at];
+                    }
+                    WriteField(field, host, want, editor);
+                    undo.Steps.Add(() => WriteField(field, host, old, editor));
+                    object read = CraftReader.Call(field, "GetValue", host);
+                    bool held = kind == "range" ? Math.Abs(Convert.ToDouble(read) - (double)want) < 1e-3 * Math.Max(1, Math.Abs((double)want)) : read != null && read.Equals(Fit(want, read.GetType()));
+                    WorkLog.Write("workshop", "  " + NameOf(p) + " (part " + i + ") " + (module == "" ? "part" : module) + "." + name + ": " + Shown(old) + " -> " + Shown(read) + (held ? "" : " NOT KEPT (wanted " + Shown(want) + ")"));
+                    if (held) changed++;
+                    break;
+                }
+                if (!any) { missing++; WorkLog.Write("workshop", "  " + NameOf(p) + " (part " + i + ") has no setting " + module + "." + name); }
+            }
+            if (changed == 0) return "failed: no part kept the new value";
+            return missing > 0 ? "done on " + changed + ", " + missing + " part(s) did not have the setting" : "done";
         }
     }
 }

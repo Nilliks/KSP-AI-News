@@ -419,16 +419,28 @@ namespace KerbalNews.KSP
             var actPart = sheet.Parts.FirstOrDefault(p => p.Actions.Any(a => a.Groups == ""));
             var action = actPart != null ? actPart.Actions.First(a => a.Groups == "") : null;
             string groupStep = action != null ? "{\"do\":\"group\",\"part\":" + Quote(actPart.Title) + ",\"action\":" + Quote(action.Label) + ",\"group\":\"7\"}" : "";
+            // A setting: a slider goes to the middle of its range (or a quarter, when it is in the middle already).
+            var setPart = sheet.Parts.FirstOrDefault(p => p.Settings.Any(x => x.Kind == "range" && x.Label.Contains("Thrust"))) ?? sheet.Parts.FirstOrDefault(p => p.Settings.Any(x => x.Kind == "range"));
+            var setting = setPart != null ? (setPart.Settings.FirstOrDefault(x => x.Kind == "range" && x.Label.Contains("Thrust")) ?? setPart.Settings.First(x => x.Kind == "range")) : null;
+            string setValue = "";
+            if (setting != null)
+            {
+                setValue = CraftSetting.EngNum(Math.Round(setting.Min + (setting.Max - setting.Min) / 2));
+                if (setValue == setting.Value) setValue = CraftSetting.EngNum(Math.Round(setting.Min + (setting.Max - setting.Min) / 4));
+            }
+            string setStep = setting != null ? "{\"do\":\"set\",\"part\":" + Quote(setPart.Title) + ",\"setting\":" + Quote(setting.Label) + ",\"value\":" + setValue + "}" : "";
+            int withSets = sheet.Parts.Count(p => p.Settings.Count > 0);
+            Check(withSets > 3, tag + "the settings each part has are read (" + withSets + " parts, e.g. " + string.Join("; ", sheet.Parts.Where(p => p.Settings.Count > 0).GroupBy(p => p.Title).Take(3).Select(g => g.Key + ": " + string.Join(", ", g.First().Settings.Select(x => x.Label + " (" + x.Range + ", now " + x.Value + ")").Take(4).ToArray())).ToArray()) + ")");
             string bad = "{\"do\":\"stage\",\"part\":\"Part That Is Not There\",\"to\":0}";
-            string json = "{\"title\":\"Self-test work order\",\"steps\":[" + string.Join(",", new[] { stageStep, groupStep, bad }.Where(x => x != "").ToArray()) + "]}";
+            string json = "{\"title\":\"Self-test work order\",\"steps\":[" + string.Join(",", new[] { stageStep, groupStep, setStep, bad }.Where(x => x != "").ToArray()) + "]}";
             Log("    " + tag + "order: " + json);
             int chatBefore = eng.State.EngChat.Count;
             WorkOrder o = null;
             try { o = eng.EngOrderPropose(json, Planetarium.GetUniversalTime()); } catch (Exception e) { Check(false, tag + "filing the order threw " + e); }
             if (o == null) { Check(false, tag + "the order was not filed"); yield break; }
             foreach (var st in o.Steps) Log("    " + tag + st.Do + ": " + (st.Problem != "" ? "NOT POSSIBLE: " + st.Problem : st.Text + " / " + st.Detail));
-            int want = (stageStep != "" ? 1 : 0) + (groupStep != "" ? 1 : 0);
-            Check(want == 2 && o.Doable == want && o.Steps.Last().Problem.Contains("no part called"), tag + "the order is checked against the craft (" + o.Doable + " of " + o.Steps.Count + " steps can be done, the made-up part is refused)");
+            int want = (stageStep != "" ? 1 : 0) + (groupStep != "" ? 1 : 0) + (setStep != "" ? 1 : 0);
+            Check(want == 3 && o.Doable == want && o.Steps.Last().Problem.Contains("no part called"), tag + "the order is checked against the craft (" + o.Doable + " of " + o.Steps.Count + " steps can be done, the made-up part is refused)");
             yield return Go(Sites.EngineeringHost);
             yield return new WaitForSeconds(0.5f);
             yield return Shot("eng-order-" + where + "-proposed");
@@ -457,6 +469,12 @@ namespace KerbalNews.KSP
                     bool onKey = st.Parts.Count > 0 && st.Parts.All(i => aft.Sheet.Parts[i].Actions.Any(x => x.Name == action.Name && x.Groups.Contains("Custom07")));
                     Check(st.Result.StartsWith("done") && onKey, tag + "action group: " + st.Text + " (" + st.Result + ")");
                 }
+                if (setStep != "")
+                {
+                    var st = o.Steps.First(x => x.Do == "set");
+                    var now = st.Parts.Select(i => aft.Sheet.Parts[i].Settings.Where(x => x.Name == setting.Name).Select(x => x.Value).FirstOrDefault()).Distinct().ToList();
+                    Check(st.Result.StartsWith("done") && now.Count == 1 && now[0] == setValue, tag + "setting: " + st.Text + " (was " + setting.Value + ", the game now reads " + string.Join("/", now.ToArray()) + "; " + st.Result + ")");
+                }
             }
             else Check(false, tag + "the craft could not be read after Apply");
             var said = eng.State.EngChat.Skip(chatBefore).LastOrDefault();
@@ -471,10 +489,11 @@ namespace KerbalNews.KSP
             try { u = EngineeringCapture.Snapshot(); } catch { }
             bool back = u != null && u.Sheet != null && u.Sheet.Parts.Count == sheet.Parts.Count
                 && Enumerable.Range(0, sheet.Parts.Count).All(i => u.Sheet.Parts[i].Stage == stagesBefore[i])
-                && (action == null || o.Steps[stageStep != "" ? 1 : 0].Parts.All(i => u.Sheet.Parts[i].Actions.Any(x => x.Name == action.Name && !x.Groups.Contains("Custom07"))));
+                && (action == null || o.Steps[stageStep != "" ? 1 : 0].Parts.All(i => u.Sheet.Parts[i].Actions.Any(x => x.Name == action.Name && !x.Groups.Contains("Custom07"))))
+                && (setting == null || o.Steps.First(x => x.Do == "set").Parts.All(i => u.Sheet.Parts[i].Settings.Any(x => x.Name == setting.Name && x.Value == setting.Value)));
             live = WorkShop.Live(out editor);
             Log("    " + tag + "staging after undo: " + (live != null ? WorkShop.StagingLine(live) : "no craft"));
-            Check(o.Status == "undone" && back, tag + "Undo puts the staging and the action group back as they were");
+            Check(o.Status == "undone" && back, tag + "Undo puts the staging, the action group and the setting back as they were");
             WorkShop.Flush();
             Check(System.IO.File.Exists(WorkShop.LogFile) && new System.IO.FileInfo(WorkShop.LogFile).Length > 200, tag + "the work log file is written (" + (System.IO.File.Exists(WorkShop.LogFile) ? new System.IO.FileInfo(WorkShop.LogFile).Length / 1024 + " KB" : "missing") + ")");
         }
