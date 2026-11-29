@@ -166,7 +166,9 @@ namespace KerbalNews.KSP
 
         // ------------------------------------------------------------ apply and undo
 
-        class Undo { public int Parts; public string Scene = ""; public List<Action> Steps = new List<Action>(); public bool Staging; }
+        class Undo { public int Parts; public string Scene = ""; public List<Action> Steps = new List<Action>(); public bool Staging; public int RootId; public string BeforeCraft = ""; }
+
+        static int RootId(List<Part> parts) { try { return parts != null && parts.Count > 0 && parts[0] != null ? parts[0].GetInstanceID() : 0; } catch { return 0; } }
         static readonly Dictionary<string, Undo> undos = new Dictionary<string, Undo>();
 
         public static bool Apply(WorkOrder o)
@@ -183,6 +185,19 @@ namespace KerbalNews.KSP
             }
             var undo = new Undo { Parts = parts.Count, Scene = HighLogic.LoadedScene.ToString() };
             WorkLog.Write("workshop", "apply " + o.Id + " in " + (editor ? "the builder" : "flight") + " on " + parts.Count + " parts. Staging before: " + StagingLine(parts));
+            // Swaps reload the craft in the builder, so they go first and everything else works on the reloaded parts.
+            var swapSteps = todo.Where(s => s.Do == "swap").ToList();
+            if (swapSteps.Count > 0)
+            {
+                try { if (SwapParts(o.Id, swapSteps, parts, editor, undo)) { parts = Live(out editor) ?? parts; } }
+                catch (Exception e) { foreach (var s in swapSteps) if (s.Result == "") s.Result = "failed: " + e.Message; WorkLog.Write("workshop", "SWAP THREW: " + e); }
+                if (parts.Count != o.PartCount)
+                {
+                    foreach (var s in todo.Where(x => x.Result == "")) s.Result = "failed: the craft came back from the swap with " + parts.Count + " parts instead of " + o.PartCount;
+                    undos[o.Id] = undo; undo.RootId = RootId(parts);
+                    return false;
+                }
+            }
             bool staged = false;
             // Staging is done in one go so that several moves in one order land together.
             var stageSteps = todo.Where(s => s.Do == "stage").ToList();
@@ -191,13 +206,14 @@ namespace KerbalNews.KSP
                 try { staged = Restage(stageSteps, parts, undo); }
                 catch (Exception e) { foreach (var s in stageSteps) if (s.Result == "") s.Result = "failed: " + e.Message; WorkLog.Write("workshop", "STAGING THREW: " + e); }
             }
-            foreach (var s in todo.Where(x => x.Do != "stage"))
+            foreach (var s in todo.Where(x => x.Do != "stage" && x.Do != "swap"))
             {
                 try { s.Result = Do(s, parts, editor, undo); }
                 catch (Exception e) { s.Result = "failed: " + e.Message; WorkLog.Write("workshop", "STEP THREW (" + s.Do + "): " + e); }
                 WorkLog.Write("workshop", "  " + s.Do + " -> " + s.Result);
             }
             undo.Staging = staged;
+            undo.RootId = RootId(parts);
             undos[o.Id] = undo;
             Changed(editor);
             WorkLog.Write("workshop", "apply " + o.Id + " finished. Staging after: " + StagingLine(parts));
@@ -210,6 +226,12 @@ namespace KerbalNews.KSP
             bool editor;
             var parts = Live(out editor);
             if (!undos.TryGetValue(o.Id, out u)) { WorkLog.Write("workshop", "undo " + o.Id + ": no record (the game was restarted or the craft reloaded since)"); return false; }
+            if (parts != null && editor && u.RootId != 0 && RootId(parts) != u.RootId)
+            {
+                WorkLog.Write("workshop", "undo " + o.Id + ": refused, the craft in the builder was reloaded or replaced since the order was applied");
+                undos.Remove(o.Id);
+                return false;
+            }
             if (parts == null || parts.Count != u.Parts || u.Scene != HighLogic.LoadedScene.ToString())
             {
                 WorkLog.Write("workshop", "undo " + o.Id + ": refused, the craft is not the one it was applied to (" + (parts == null ? "none" : parts.Count + " parts") + " now, " + u.Parts + " then, scene " + HighLogic.LoadedScene + " / " + u.Scene + ")");
@@ -219,6 +241,13 @@ namespace KerbalNews.KSP
             for (int i = u.Steps.Count - 1; i >= 0; i--)
                 try { u.Steps[i](); } catch (Exception e) { failed++; WorkLog.Write("workshop", "undo step threw: " + e.Message); }
             if (u.Staging) SortStaging(parts, null);
+            if (u.BeforeCraft != "")
+            {
+                // A swap is undone by putting the craft back from the copy taken before it; that also undoes everything else in the order.
+                try { Invoke(null, typeof(EditorLogic), "LoadShipFromFile", u.BeforeCraft); WorkLog.Write("workshop", "undo " + o.Id + ": craft reloaded from " + Path.GetFileName(u.BeforeCraft)); }
+                catch (Exception e) { failed++; WorkLog.Write("workshop", "undo " + o.Id + ": RELOAD FAILED: " + e.Message); }
+                parts = Live(out editor) ?? parts;
+            }
             undos.Remove(o.Id);
             Changed(editor);
             WorkLog.Write("workshop", "undo " + o.Id + ": " + u.Steps.Count + " change(s) put back" + (failed > 0 ? ", " + failed + " FAILED" : "") + ". Staging now: " + StagingLine(parts));
@@ -748,6 +777,126 @@ namespace KerbalNews.KSP
                 return "MechJeb is flying " + (what == "all" && nodes > 1 ? "all " + nodes + " nodes" : "the next node") + ". " + (warp ? "It will warp to the burn by itself." : "Auto-warp is off in MechJeb, so warp to the burn yourself.") + " Press Stop MechJeb here, or touch the throttle controls in MechJeb, to take over.";
             }
             catch (Exception e) { WorkLog.Write("workshop", "NODE EXECUTOR THREW: " + e); return "MechJeb could not take the node: " + e.Message; }
+        }
+
+        // ------------------------------------------------------------ like-for-like part swaps (builder only)
+
+        static double[] V3(string s)
+        {
+            var b = (s ?? "").Split(',');
+            var v = new double[b.Length];
+            for (int i = 0; i < b.Length; i++) double.TryParse(b[i].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v[i]);
+            return v;
+        }
+
+        /// <summary>Turns a vector by a rotation written x,y,z,w.</summary>
+        static double[] Rotate(double[] q, double[] v)
+        {
+            double x = q[0], y = q[1], z = q[2], w = q[3];
+            double cx = y * v[2] - z * v[1], cy = z * v[0] - x * v[2], cz = x * v[1] - y * v[0];
+            double dx = y * cz - z * cy, dy = z * cx - x * cz, dz = x * cy - y * cx;
+            return new[] { v[0] + 2 * (w * cx + dx), v[1] + 2 * (w * cy + dy), v[2] + 2 * (w * cz + dz) };
+        }
+
+        /// <summary>
+        /// Whether the new part can take the old one's place: every attach node in use must exist on it, and be in the same
+        /// spot unless the part hangs by a single node (then the part is moved so that node meets). Empty when it fits.
+        /// </summary>
+        static string SwapFit(Part old, object prefab, bool isRoot, out double[] shift)
+        {
+            shift = null;
+            var newNodes = (CraftReader.Get(prefab, "attachNodes") as IEnumerable ?? new object[0]).Cast<object>().ToList();
+            var used = (CraftReader.Get(old, "attachNodes") as IEnumerable ?? new object[0]).Cast<object>().Where(n => CraftReader.Get(n, "attachedPart") as Part != null).ToList();
+            bool onSurface = CraftReader.Get(CraftReader.Get(old, "srfAttachNode"), "attachedPart") as Part != null;
+            if (onSurface && !CraftReader.Bool(CraftReader.Get(prefab, "attachRules"), "srfAttach")) return "the new part cannot be attached to a surface, and the old one is";
+            double worst = 0; string worstId = ""; double[] off = null;
+            foreach (var n in used)
+            {
+                string id = CraftReader.Str(n, "id");
+                var m = newNodes.FirstOrDefault(x => CraftReader.Str(x, "id") == id);
+                if (m == null) return "the new part has no \"" + id + "\" attach node, so " + NameOf((Part)CraftReader.Get(n, "attachedPart")) + " would be left hanging";
+                var a = CraftReader.Vec(CraftReader.Get(n, "position")); var b = CraftReader.Vec(CraftReader.Get(m, "position"));
+                double d = Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+                if (d > worst) { worst = d; worstId = id; off = new[] { a[0] - b[0], a[1] - b[1], a[2] - b[2] }; }
+            }
+            if (worst <= 0.02) return "";
+            if (used.Count == 1 && !onSurface && !isRoot) { shift = off; return ""; }
+            return "it is a different length (" + worst.ToString("0.00") + " m at the \"" + worstId + "\" node), so the parts beyond it would have to move: swap this one by hand";
+        }
+
+        static bool SwapParts(string orderId, List<WorkStep> steps, List<Part> parts, bool editor, Undo undo)
+        {
+            if (!editor || EditorLogic.fetch == null || EditorLogic.fetch.ship == null) { foreach (var s in steps) s.Result = "failed: parts can only be swapped in the builder"; return false; }
+            var before = CraftReader.Call(EditorLogic.fetch.ship, "SaveShip") as ConfigNode;
+            if (before == null) { foreach (var s in steps) s.Result = "failed: the craft could not be written out"; return false; }
+            var craft = before.CreateCopy();
+            var nodes = craft.GetNodes("PART");
+            if (nodes.Length != parts.Count) { foreach (var s in steps) s.Result = "failed: the craft file lists " + nodes.Length + " parts and the builder " + parts.Count; return false; }
+            var renames = new Dictionary<string, string>();
+            int swapped = 0;
+            foreach (var s in steps)
+            {
+                string newName = s.Arg("newname");
+                object info = Invoke(null, typeof(PartLoader), "getPartInfoByName", newName);
+                object prefab = CraftReader.Get(info, "partPrefab");
+                if (prefab == null) { s.Result = "failed: the game has no part called " + newName; continue; }
+                var shifts = new Dictionary<int, double[]>();
+                string problem = "";
+                foreach (int i in s.Parts)
+                {
+                    double[] shift;
+                    problem = SwapFit(parts[i], prefab, i == 0 || parts[i] == EditorLogic.fetch.ship.parts[0], out shift);
+                    if (problem != "") { problem = NameOf(parts[i]) + " (part " + i + "): " + problem; break; }
+                    if (shift != null) shifts[i] = shift;
+                }
+                if (problem != "") { s.Result = "failed: " + problem; WorkLog.Write("workshop", "  swap refused: " + problem); continue; }
+                foreach (int i in s.Parts)
+                {
+                    var n = nodes[i];
+                    string oldRef = n.GetValue("part") ?? "";
+                    int cut = oldRef.LastIndexOf('_');
+                    if (cut < 0) { s.Result = "failed: the craft file names part " + i + " oddly (" + oldRef + ")"; break; }
+                    string newRef = newName + oldRef.Substring(cut);
+                    renames[oldRef] = newRef;
+                    n.RemoveNodes("MODULE"); n.RemoveNodes("RESOURCE");
+                    n.SetValue("modCost", "0"); n.SetValue("modMass", "0"); n.SetValue("modSize", "0,0,0");
+                    double[] shift;
+                    if (shifts.TryGetValue(i, out shift))
+                    {
+                        var pos = V3(n.GetValue("pos")); var rot = V3(n.GetValue("rot"));
+                        if (pos.Length == 3 && rot.Length == 4)
+                        {
+                            var w = Rotate(rot, shift);
+                            n.SetValue("pos", (pos[0] + w[0]).ToString("G9", System.Globalization.CultureInfo.InvariantCulture) + "," + (pos[1] + w[1]).ToString("G9", System.Globalization.CultureInfo.InvariantCulture) + "," + (pos[2] + w[2]).ToString("G9", System.Globalization.CultureInfo.InvariantCulture));
+                            n.SetValue("attPos0", n.GetValue("pos"));
+                        }
+                    }
+                    WorkLog.Write("workshop", "  swap part " + i + ": " + oldRef + " -> " + newRef + (shifts.ContainsKey(i) ? ", moved " + Math.Sqrt(shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2]).ToString("0.00") + " m so its one attach node meets" : ""));
+                    swapped++;
+                }
+                if (s.Result == "") s.Result = "pending";
+            }
+            if (swapped == 0) { foreach (var s in steps) if (s.Result == "pending") s.Result = "failed: nothing to swap"; return false; }
+            // Every mention of a swapped part elsewhere in the file (links, attach nodes, symmetry) follows its new name.
+            foreach (var n in nodes)
+                foreach (ConfigNode.Value val in n.values)
+                    if (val.name == "part" || val.name == "link" || val.name == "attN" || val.name == "srfN" || val.name == "sym")
+                        foreach (var kv in renames) if (val.value != null && val.value.EndsWith(kv.Key)) val.value = val.value.Substring(0, val.value.Length - kv.Key.Length) + kv.Value;
+            Directory.CreateDirectory(LogDir);
+            string beforeFile = Path.Combine(LogDir, "before-" + orderId + ".craft"), afterFile = Path.Combine(LogDir, "swap-" + orderId + ".craft");
+            before.Save(beforeFile); craft.Save(afterFile);
+            foreach (var old in Directory.GetFiles(LogDir, "*.craft").OrderByDescending(f => File.GetLastWriteTimeUtc(f)).Skip(12)) try { File.Delete(old); } catch { }
+            undo.BeforeCraft = beforeFile;
+            Invoke(null, typeof(EditorLogic), "LoadShipFromFile", afterFile);
+            bool ed;
+            var now = Live(out ed);
+            foreach (var s in steps.Where(x => x.Result == "pending"))
+            {
+                bool there = now != null && now.Count == parts.Count && s.Parts.All(i => now[i] != null && now[i].partInfo != null && now[i].partInfo.name == s.Arg("newname"));
+                s.Result = there ? "done" : "failed: after the reload the builder does not show the new part there (" + (now == null ? "no craft" : now.Count + " parts") + ")";
+                WorkLog.Write("workshop", "  swap -> " + s.Result);
+            }
+            return true;
         }
     }
 }

@@ -187,6 +187,23 @@ public static class WorkOrderTests
         Assert(WorkNodes.Handbook(snap).Contains("MANEUVER NODES") && WorkOrders.Wanted("plan a transfer to the Mun", true) && !WorkOrders.Wanted("what is a transfer window?", false), "the burn menu is sent in flight when a burn is asked for");
     }
 
+    public static void TestSwapsMustBeLikeForLike()
+    {
+        var snap = Rocket();
+        var catalog = new List<CraftPart>();
+        var spark = EngineeringToolsTests.Part("spark", "48-7S Spark", 0.13, 240); spark.Modules.Add(EngineeringToolsTests.Engine(20, 320, 265)); catalog.Add(spark);
+        var big = EngineeringToolsTests.Part("poodle", "RE-L10 Poodle", 1.75, 1300); big.Bulkhead = "size2"; big.Modules.Add(EngineeringToolsTests.Engine(250, 350, 90)); catalog.Add(big);
+        var tank = EngineeringToolsTests.Part("tank2", "FL-T200 Fuel Tank", 0.125, 275); tank.Res.Add(new CraftRes { Name = "LiquidFuel", Amount = 90, Max = 90 }); catalog.Add(tank);
+        Func<string, string, WorkStep> swap = (part, with) => { var st = new WorkStep { Do = "swap" }; st.Args["part"] = part; st.Args["with"] = with; WorkOrders.Check(st, snap.Sheet, null, null, () => catalog); return st; };
+        var a = swap("LV-909 Terrier", "48-7s spark");
+        Assert(a.Ok && a.Text == "Swap LV-909 Terrier for 48-7S Spark" && a.Arg("newname") == "spark" && a.Detail.StartsWith("Each one: -0.37 t, -150 funds"), "an engine for an engine of the same size: " + a.Text + " / " + a.Detail + a.Problem);
+        Assert(swap("LV-909 Terrier", "RE-L10 Poodle").Problem.Contains("different size"), "a different size is refused");
+        Assert(swap("LV-909 Terrier", "FL-T200 Fuel Tank").Problem.Contains("is an engine and FL-T200 Fuel Tank is not"), "an engine for a tank is refused");
+        Assert(swap("LV-909 Terrier", "Warp Drive").Problem.Contains("no unlocked part called"), "a part that is not unlocked is refused");
+        snap.Sheet.Flying = true;
+        Assert(swap("LV-909 Terrier", "48-7S Spark").Problem.Contains("only be swapped in the builder"), "no swaps in flight");
+    }
+
     public static void TestTheDirectorAppliesAndUndoesAWorkOrder()
     {
         var st = new NewsState();

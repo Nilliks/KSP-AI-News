@@ -216,6 +216,7 @@ namespace KerbalNews.KSP
                 Log("    reading the craft takes " + ((Time.realtimeSinceStartup - r0) / 5 * 1000).ToString("0.0") + " ms");
             }
             yield return WorkOrderCheck(sys, "vab");
+            yield return SwapOrderCheck(sys);
             yield return Go(Sites.EngineeringHost);
             yield return Shot("eng-vab");
             foreach (var tab in new[] { "power", "stages", "parts", "problems", "heat", "comms", "landing", "balance", "launch", "crew", "cost", "gonogo", "windows", "contracts", "science", "efficiency", "swaps", "compare" })
@@ -418,6 +419,58 @@ namespace KerbalNews.KSP
             yield return new WaitForSeconds(1);
             try { after = EngineeringCapture.Snapshot(); } catch { }
             Check(o.Status == "undone" && after != null && after.Node == null, tag + "Undo takes the node off the plan");
+        }
+
+        /// <summary>A like-for-like part swap in the builder: tries engines of the same size until the workshop accepts one, reads the craft back, and undoes it.</summary>
+        IEnumerator SwapOrderCheck(NewsSystem sys)
+        {
+            var eng = sys.Engine;
+            string tag = "work orders (swap): ";
+            EngSnapshot s = null;
+            try { s = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot threw " + e.Message); }
+            if (s == null || s.Sheet == null) yield break;
+            List<CraftPart> catalog = null;
+            try { catalog = EngineeringExtras.Catalog(); } catch (Exception e) { Check(false, tag + "catalogue threw " + e.Message); }
+            if (catalog == null || catalog.Count == 0) { Check(false, tag + "no parts catalogue"); yield break; }
+            var namesBefore = s.Sheet.Parts.Select(p => p.Name).ToList();
+            Func<string, string[]> profiles = b => (b ?? "").Split(',').Select(x => x.Trim().ToLowerInvariant()).Where(x => x != "" && x != "srf").ToArray();
+            int tries = 0; bool swappedOk = false; string tried = "";
+            foreach (var old in s.Sheet.Parts.Where(p => p.Has("engine")).GroupBy(p => p.Title).Select(g => g.First()).ToList())
+            {
+                foreach (var cand in catalog.Where(c => c.Has("engine") && c.Name != old.Name && profiles(c.Bulkhead).Any(x => profiles(old.Bulkhead).Contains(x))).Take(4).ToList())
+                {
+                    if (tries++ >= 8 || swappedOk) break;
+                    WorkOrder o = null;
+                    try { o = eng.EngOrderPropose("{\"title\":\"Self-test swap\",\"steps\":[{\"do\":\"swap\",\"part\":" + Quote(old.Title) + ",\"with\":" + Quote(cand.Title) + "}]}", Planetarium.GetUniversalTime()); } catch (Exception e) { Log("    " + tag + "propose threw " + e.Message); }
+                    if (o == null) continue;
+                    var st = o.Steps[0];
+                    if (!st.Ok) { Log("    " + tag + old.Title + " for " + cand.Title + ": not possible: " + st.Problem); tried += old.Title + " for " + cand.Title + " (" + st.Problem + "); "; eng.EngOrderCancel(o.Id); continue; }
+                    Log("    " + tag + st.Text + " / " + st.Detail);
+                    int count = st.Parts.Count; var idx = st.Parts.ToList();
+                    sys.Sites.Handle("action:eng-order-apply/" + o.Id, null);
+                    yield return new WaitForSeconds(3);
+                    Log("    " + tag + "result: " + st.Result);
+                    tried += old.Title + " for " + cand.Title + " (" + st.Result + "); ";
+                    if (!st.Result.StartsWith("done")) continue;
+                    EngSnapshot after = null;
+                    try { after = EngineeringCapture.Snapshot(); } catch { }
+                    bool there = after != null && after.Sheet != null && after.Sheet.Parts.Count == namesBefore.Count && idx.All(i => after.Sheet.Parts[i].Name == cand.Name)
+                        && Enumerable.Range(0, namesBefore.Count).Where(i => !idx.Contains(i)).All(i => after.Sheet.Parts[i].Name == namesBefore[i]);
+                    bool whole = after != null && after.Sheet != null && after.Sheet.Parts.Count(p => p.Parent < 0) == 1;
+                    Check(there && whole, tag + st.Text + ": the builder now has " + count + "× " + cand.Title + " there, every other part as before, and the craft in one piece (" + (after != null && after.Sheet != null ? after.Sheet.Parts.Count + " parts, delta-v " + after.TotalDvVac.ToString("0") + " against " + s.TotalDvVac.ToString("0") : "unreadable") + ")");
+                    yield return Go(Sites.EngineeringHost);
+                    yield return new WaitForSeconds(0.5f);
+                    yield return Shot("eng-order-swap-applied");
+                    sys.Sites.Handle("action:eng-order-undo/" + o.Id, null);
+                    yield return new WaitForSeconds(3);
+                    EngSnapshot undone = null;
+                    try { undone = EngineeringCapture.Snapshot(); } catch { }
+                    Check(o.Status == "undone" && undone != null && undone.Sheet != null && undone.Sheet.Parts.Select(p => p.Name).SequenceEqual(namesBefore), tag + "Undo puts the old parts back");
+                    swappedOk = true;
+                }
+                if (tries >= 8 || swappedOk) break;
+            }
+            Check(swappedOk, tag + "a like-for-like engine swap was carried out (" + tries + " tried: " + (tried.Length > 600 ? tried.Substring(0, 600) + "..." : tried) + ")");
         }
 
         static string Quote(string s) { return "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }

@@ -116,7 +116,7 @@ namespace KerbalNews
     public static class WorkOrders
     {
         public const int MaxSteps = 12;
-        public static readonly string[] Kinds = { "stage", "group", "set", "program", "unprogram", "node" };
+        public static readonly string[] Kinds = { "stage", "group", "set", "program", "unprogram", "node", "swap" };
 
         /// <summary>The game's action groups: its own name, what the director calls it, and the words the team may use for it.</summary>
         static readonly string[][] Groups =
@@ -185,7 +185,7 @@ namespace KerbalNews
         }
 
         /// <summary>Reads the team's "order" object and checks every step against the craft. Null when there is nothing in it.</summary>
-        public static WorkOrder Parse(object json, CraftSheet sheet, string craft, string vesselId, string scene, double ut, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null)
+        public static WorkOrder Parse(object json, CraftSheet sheet, string craft, string vesselId, string scene, double ut, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null, Func<List<CraftPart>> catalog = null)
         {
             var o = Json.Obj(json);
             if (o == null || sheet == null) return null;
@@ -205,14 +205,14 @@ namespace KerbalNews
                     string v = kv.Value is bool ? ((bool)kv.Value ? "true" : "false") : Convert.ToString(kv.Value, CultureInfo.InvariantCulture);
                     if (kv.Key == "do") step.Do = Norm(v); else step.Args[kv.Key.ToLowerInvariant()] = ResponseParser.Clip(v.Trim(), 200);
                 }
-                Check(step, sheet, programs, snap);
+                Check(step, sheet, programs, snap, catalog);
                 order.Steps.Add(step);
             }
             return order.Steps.Count == 0 ? null : order;
         }
 
         /// <summary>Checks one step against the craft and writes its plain-words lines. Safe to call again on a fresh sheet.</summary>
-        public static void Check(WorkStep step, CraftSheet sheet, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null)
+        public static void Check(WorkStep step, CraftSheet sheet, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null, Func<List<CraftPart>> catalog = null)
         {
             step.Problem = ""; step.Text = ""; step.Detail = ""; step.Flag = false; step.Parts.Clear();
             switch (step.Do)
@@ -223,6 +223,7 @@ namespace KerbalNews
                 case "program": CheckProgram(step, sheet); break;
                 case "unprogram": CheckUnprogram(step, programs); break;
                 case "node": WorkNodes.Check(step, snap); break;
+                case "swap": CheckSwap(step, sheet, catalog); break;
                 default: step.Problem = "\"" + step.Do + "\" is not a change the workshop can make"; break;
             }
             if (step.Text == "") step.Text = (step.Do == "" ? "Change" : char.ToUpperInvariant(step.Do[0]) + step.Do.Substring(1)) + (step.Arg("part") != "" ? " " + step.Arg("part") : "");
@@ -306,6 +307,56 @@ namespace KerbalNews
             return p.Settings.FirstOrDefault(a => Norm(a.Label) == want || Norm(a.Name) == want)
                 ?? p.Settings.FirstOrDefault(a => Norm(a.Label).Contains(want) || want.Contains(Norm(a.Label)) && a.Label.Length > 3);
         }
+
+        static readonly string[] SwapKinds = { "engine", "command", "decoupler", "chute", "solar", "wheel", "antenna", "sas", "rcs", "fairing", "dock", "light", "generator", "radiator", "leg", "intake", "science", "converter", "drill" };
+
+        /// <summary>
+        /// One kind of part exchanged for another of the same sort and size, in the builder. Here: is it the same sort of
+        /// part and the same size class. Whether it attaches by the same nodes is checked on the real parts when applied.
+        /// </summary>
+        static void CheckSwap(WorkStep step, CraftSheet sheet, Func<List<CraftPart>> catalog)
+        {
+            string problem;
+            var parts = Find(sheet, step, out problem);
+            string with = Norm(step.Arg("with"));
+            step.Text = "Swap " + (parts.Count > 0 ? Named(sheet, parts) : step.Arg("part")) + " for " + step.Arg("with");
+            if (problem == "" && sheet.Flying) problem = "parts can only be swapped in the builder, not in flight";
+            if (problem == "" && with == "") problem = "the part to put in its place was not named (\"with\")";
+            List<CraftPart> all = null;
+            if (problem == "") { try { all = catalog != null ? catalog() : null; } catch { } if (all == null || all.Count == 0) problem = "the list of unlocked parts could not be read"; }
+            if (problem == "")
+            {
+                var old = sheet.Parts[parts[0]];
+                var fits = all.Where(p => Norm(p.Title) == with || Norm(p.Name) == with).ToList();
+                if (fits.Count == 0) fits = all.Where(p => Norm(p.Title).Contains(with)).ToList();
+                var titles = fits.Select(p => p.Title).Distinct().ToList();
+                if (fits.Count == 0) problem = "there is no unlocked part called \"" + step.Arg("with") + "\"";
+                else if (titles.Count > 1) problem = "\"" + step.Arg("with") + "\" fits more than one part (" + string.Join(", ", titles.Take(4).ToArray()) + "): name one exactly";
+                else
+                {
+                    var nw = fits[0];
+                    step.Args["with"] = nw.Title; step.Args["newname"] = nw.Name;
+                    step.Text = "Swap " + Named(sheet, parts) + " for " + nw.Title;
+                    var oldKinds = old.Modules.Select(m => m.Kind).Where(k => SwapKinds.Contains(k)).Distinct().ToList();
+                    var newKinds = nw.Modules.Select(m => m.Kind).Where(k => SwapKinds.Contains(k)).Distinct().ToList();
+                    var oldRes = old.Res.Select(r => r.Name).Distinct().ToList(); var newRes = nw.Res.Select(r => r.Name).Distinct().ToList();
+                    Func<string, string[]> profiles = b => (b ?? "").Split(',').Select(x => x.Trim().ToLowerInvariant()).Where(x => x != "" && x != "srf").ToArray();
+                    if (nw.Name == old.Name) problem = "that is the same part";
+                    else if (oldKinds.Count > 0 && !oldKinds.Any(k => newKinds.Contains(k))) problem = old.Title + " is " + Article(oldKinds[0]) + " and " + nw.Title + " is not, so this is not a like-for-like swap";
+                    else if (oldKinds.Count == 0 && oldRes.Count > 0 && !oldRes.All(r => newRes.Contains(r))) problem = old.Title + " holds " + string.Join(" and ", oldRes.ToArray()) + " and " + nw.Title + " does not, so this is not a like-for-like swap";
+                    else if (oldKinds.Count == 0 && oldRes.Count == 0 && (newKinds.Count > 0 || newRes.Count > 0)) problem = old.Title + " is a structural part and " + nw.Title + " is not, so this is not a like-for-like swap";
+                    else if (profiles(old.Bulkhead).Length > 0 && profiles(nw.Bulkhead).Length > 0 && !profiles(old.Bulkhead).Any(x => profiles(nw.Bulkhead).Contains(x))) problem = nw.Title + " is a different size (" + nw.Bulkhead + ") from " + old.Title + " (" + old.Bulkhead + ")";
+                    double dm = (nw.DryMass + nw.ResMass) - (old.DryMass + old.ResMass), dc = nw.Cost - old.Cost;
+                    step.Detail = "Each one: " + (dm >= 0 ? "+" : "-") + Math.Abs(dm).ToString("0.###", CultureInfo.InvariantCulture) + " t, " + (dc >= 0 ? "+" : "-") + Math.Abs(dc).ToString("#,0", CultureInfo.InvariantCulture) + " funds"
+                        + (parts.Count > 1 ? " (" + (dm * parts.Count >= 0 ? "+" : "-") + Math.Abs(dm * parts.Count).ToString("0.###", CultureInfo.InvariantCulture) + " t and " + (dc * parts.Count >= 0 ? "+" : "-") + Math.Abs(dc * parts.Count).ToString("#,0", CultureInfo.InvariantCulture) + " funds in all)" : "")
+                        + ". The new part goes exactly where the old one was and gets its own default settings, so tweaks and action groups on the old part are lost. The workshop checks on the real parts that it attaches by the same nodes; a part of a different length is only swapped when it sits at the end of a stack. The craft is reloaded in the builder to make the change.";
+                }
+            }
+            step.Parts = problem == "" ? parts : new List<int>();
+            step.Problem = problem;
+        }
+
+        static string Article(string kind) { return ("aeiou".IndexOf(kind[0]) >= 0 ? "an " : "a ") + kind; }
 
         /// <summary>A rule the craft follows by itself in flight. Nothing on the craft changes when it is applied: the rule is put on file.</summary>
         static void CheckProgram(WorkStep step, CraftSheet sheet)
@@ -400,6 +451,7 @@ namespace KerbalNews
             sb.AppendLine("- {\"do\": \"stage\", \"part\": \"<part name>\", \"to\": <stage number>, \"new\": true|false}: move those parts to that stage. \"new\": true makes a new stage at that number and pushes the ones there upward. Stage numbers are the game's: the highest fires first, stage 0 last.");
             sb.AppendLine("- {\"do\": \"group\", \"part\": \"<part name>\", \"action\": \"<action name from the list>\", \"group\": \"1\"..\"10\" or gear|lights|brakes|rcs|sas|abort|stage, \"remove\": true|false}: put that action on an action group key, or take it off.");
             sb.AppendLine("- {\"do\": \"set\", \"part\": \"<part name>\", \"setting\": \"<setting name from the list>\", \"value\": <number, on/off, or one of the choices>}: change a setting in the part's right-click window (thrust limiter, gimbal, control authority, deploy limits and so on). Only settings on the list, only values inside the range shown.");
+            if (!sheet.Flying) sb.AppendLine("- {\"do\": \"swap\", \"part\": \"<part on the craft>\", \"with\": \"<exact name of an unlocked part>\"}: exchange a part for another of the same sort and size (engine for engine, tank for tank). Builder only. The new part takes the old one's place; its settings start at their defaults. Only propose parts you have been told are unlocked.");
             sb.AppendLine("A step covers every part with that name. To pick some of them add \"in\": <the stage they are in now> or \"on\": \"<name of the part they are attached to>\". At most " + MaxSteps + " steps. Only write steps for what the director asked; if what they want is not on this menu, say so plainly and leave \"order\" out. Never put an action on stage or abort unless the director said so.");
             sb.AppendLine("PARTS AND WHAT THEY CAN DO (name ×count, stage now, actions with the key each is on, then settings with their range and value now):");
             foreach (var g in sheet.Parts.GroupBy(p => p.Title).OrderByDescending(g => g.Any(p => p.Modules.Any(m => m.Staged))).ThenBy(g => g.Key))

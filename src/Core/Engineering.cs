@@ -634,7 +634,7 @@ namespace KerbalNews
                     WorkLog.Write("ask", "director: \"" + asked + "\" | craft " + (snap == null ? "none" : snap.Vessel + " (" + snap.Scene + ", " + snap.Parts + " parts)") + " | model " + Settings.Engineer.Model
                         + " | order in the reply: " + (orderJson == null ? "none" : Json.Write(orderJson)) + (orderJson == null ? " | replies: " + ResponseParser.Clip(text ?? "", 600) : ""));
                 if (orderJson != null && (snap == null || snap.Sheet == null)) WorkLog.Write("ask", "the order was dropped: no craft sheet to check it against");
-                if (orderJson != null && snap != null && snap.Sheet != null) EngOrderFile(WorkOrders.Parse(orderJson, snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap), snap), ut);
+                if (orderJson != null && snap != null && snap.Sheet != null) EngOrderFile(WorkOrders.Parse(orderJson, snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap), snap, EngineeringCatalog), ut);
                 // A clarifying question: its likely answers become one-click buttons under the last reply.
                 var ask = Json.Obj(root) != null && Json.Obj(root).ContainsKey("ask") ? Json.Obj(root)["ask"] : null;
                 if (ask != null && Json.Obj(ask) != null)
@@ -694,7 +694,7 @@ namespace KerbalNews
             EngSnapshot snap = null;
             try { snap = EngineeringData(); } catch { }
             if (snap == null || snap.Sheet == null) return null;
-            var order = WorkOrders.Parse(Json.Parse(json), snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap), snap);
+            var order = WorkOrders.Parse(Json.Parse(json), snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap), snap, EngineeringCatalog);
             EngOrderFile(order, ut);
             return order;
         }
@@ -848,7 +848,7 @@ namespace KerbalNews
                 EngLine("irma", "I did not apply that work order: the craft has changed since I wrote it (it had " + o.PartCount + " parts then). Ask again and I will write it for the craft as it is now.", ut);
                 return false;
             }
-            foreach (var s in o.Steps.Where(x => !x.Skip)) WorkOrders.Check(s, before.Sheet, EngProgramsOn(before), before);
+            foreach (var s in o.Steps.Where(x => !x.Skip)) WorkOrders.Check(s, before.Sheet, EngProgramsOn(before), before, EngineeringCatalog);
             if (o.Doable == 0)
             {
                 o.Status = "stale";

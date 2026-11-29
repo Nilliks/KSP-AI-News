@@ -209,6 +209,7 @@ public class ConfigNode
     public ConfigNode AddNode(ConfigNode n) { return n; }
     public ConfigNode GetNode(string name) { return null; } public ConfigNode[] GetNodes(string name) { return new ConfigNode[0]; }
     public bool Save(string path) { return true; }
+    public void RemoveNodes(string name) { } public bool SetValue(string k, string v, bool create = false) { return true; } public ConfigNode CreateCopy() { return this; }
     public static ConfigNode Load(string path) { return null; }
 }
 
