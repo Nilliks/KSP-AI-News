@@ -27,7 +27,7 @@ namespace KerbalNews.KSP
                 pruned = true;
                 if (FlightGlobals.Vessels != null) eng.EngProgramsPrune(new HashSet<string>(FlightGlobals.Vessels.Where(x => x != null).Select(x => x.persistentId.ToString())));
             }
-            string id = v.persistentId.ToString(), craft = v.vesselName ?? "";
+            string id = v.persistentId.ToString(), craft = Names.Of(v);
             if (!eng.EngProgramsWanted(id, craft)) return;
             if (v.packed)
             {

@@ -1122,6 +1122,8 @@ namespace KerbalNews.KSP
             if (soft && renderedUrl == url && TrySoftRender()) return;
             if (soft) SoftRebuilt++;
             float y = smoothing ? scrollTargetY : contentRt.anchoredPosition.y, x0 = smoothing ? scrollTargetX : -contentRt.anchoredPosition.x;
+            // A reader at the foot of a page that grows (a chat getting its answer) is kept at the foot.
+            float oldMax = MaxY; bool atFoot = keepScroll && renderedUrl == url && oldMax > 1 && y >= oldMax - 30;
             var typed = keepForm && renderedUrl == url ? fields.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value.text) : null;
             try
             {
@@ -1158,6 +1160,7 @@ namespace KerbalNews.KSP
             if (!address.isFocused) { address.text = url; address.MoveTextStart(false); }
             float target = keepScroll ? y : restoreScroll && scrollMemory.ContainsKey(url) ? scrollMemory[url] : 0;
             float max = Mathf.Max(0, layout.Height * zoom - viewportRt.rect.height);
+            if (atFoot && max > oldMax) target = max;
             float tx = keepScroll ? Mathf.Clamp(x0, 0, MaxX) : 0;
             smoothing = false;
             contentRt.anchoredPosition = new Vector2(-tx, Mathf.Clamp(target, 0, max));

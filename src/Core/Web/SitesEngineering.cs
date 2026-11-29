@@ -335,7 +335,7 @@ namespace KerbalNews.Web
                 {
                     { "name", p.Name }, { "rule", p.Rule }, { "on", p.On }, { "flag", p.Flagged },
                     { "where", p.IsDesign ? "design: " + p.Craft : p.Craft + " (in flight)" },
-                    { "status", !p.On ? (p.LastNote.Contains("finished") ? "Finished: " + p.LastNote : "Switched off") : State.EngProgramsPaused ? "Paused with all programs" : p.IsDesign ? "Starts on the next launch of this design" : p.Fired > 0 ? "Fired " + p.Fired + "×, last " + Date(p.LastUT) + (p.LastNote != "" ? ": " + p.LastNote : "") : "Armed, has not fired yet" },
+                    { "status", !p.On ? (p.LastNote.Contains("finished") ? "Finished: " + p.LastNote : !p.Repeat && p.Fired > 0 ? "Fired once, done" + (p.LastNote != "" ? " (" + p.LastNote + ")" : "") : "Switched off") : State.EngProgramsPaused ? "Paused with all programs" : p.IsDesign ? "Starts on the next launch of this design" : p.Fired > 0 ? "Fired " + p.Fired + "×, last " + Date(p.LastUT) + (p.LastNote != "" ? ": " + p.LastNote : "") : "Armed, has not fired yet" },
                     { "toggle", "action:eng-prog-toggle/" + p.Id }, { "del", "action:eng-prog-del/" + p.Id },
                 };
                 m["progMine"] = mine.Select(row).ToList();

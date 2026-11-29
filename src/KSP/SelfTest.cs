@@ -523,6 +523,7 @@ namespace KerbalNews.KSP
 
         IEnumerator Shot(string name)
         {
+            if (name.StartsWith("eng-order-") && Browser.Instance != null) { Browser.Instance.ScrollTo(1); yield return null; }
             yield return new WaitForEndOfFrame();
             string file = Path.Combine(outDir, (++shot).ToString("00") + "-" + name + ".png");
             ScreenCapture.CaptureScreenshot(file);

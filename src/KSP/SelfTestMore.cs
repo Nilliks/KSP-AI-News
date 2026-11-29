@@ -603,7 +603,7 @@ namespace KerbalNews.KSP
                     var now = st.Parts.Select(i => aft.Sheet.Parts[i].Stage).Distinct().ToList();
                     var others = sheet.Parts.Select((p, i) => i).Where(i => stagesBefore[i] == fromStage && !st.Parts.Contains(i) && sheet.Parts[i].Modules.Any(m => m.Staged)).Select(i => aft.Sheet.Parts[i].Stage).Distinct().ToList();
                     bool apart = now.Count == 1 && !others.Contains(now[0]) && live != null && st.Parts.All(i => live[i].inverseStage == now[0]);
-                    Check(st.Result.StartsWith("done") && apart, tag + "staging: " + st.Text + " (the game now has it in stage " + string.Join("/", now.Select(x => x.ToString()).ToArray()) + ", its old stage-mates in " + string.Join("/", others.Select(x => x.ToString()).ToArray()) + "; " + st.Result + ")");
+                    Check(st.Result.StartsWith("done") && apart, tag + "staging: " + st.Text + " (the game now has it in stage " + string.Join("/", now.Select(x => x.ToString()).ToArray()) + (others.Count > 0 ? ", its old stage-mates in " + string.Join("/", others.Select(x => x.ToString()).ToArray()) : ", it was alone in its old stage") + "; " + st.Result + ")");
                 }
                 if (groupStep != "")
                 {

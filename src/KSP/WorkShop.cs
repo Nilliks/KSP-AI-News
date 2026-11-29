@@ -380,22 +380,46 @@ namespace KerbalNews.KSP
             }
             for (int i = 0; i < parts.Count; i++) SetStage(parts[i], want[i]);
             CraftReader.Call(sm, "SortIcons", true);
-            // Read back from the list on screen, and move by hand what the sort left behind.
+            // Read back from the list on screen, and move by hand what the sort left behind. The game closes up empty
+            // stages and renumbers the rest, so a stage wanted by number may not be there: stages are matched by their
+            // order (lowest wanted to lowest on the list) and missing ones are added first.
             int byHand = 0;
             stages = CraftReader.Get(sm, "Stages") as IList;
+            var wanted = new List<int>();
+            for (int i = 0; i < parts.Count; i++) if (HasIcon(parts[i]) && !wanted.Contains(want[i])) wanted.Add(want[i]);
+            wanted.Sort();
+            guard = 0;
+            while (stages != null && stages.Count < wanted.Count && guard++ < 40)
+            {
+                int had = stages.Count;
+                CraftReader.Call(sm, "AddStageAt", had);
+                stages = CraftReader.Get(sm, "Stages") as IList;
+                if (stages != null && stages.Count == had && had > 0)
+                {
+                    try { CraftReader.Call(stages[had - 1], "AddStageAfter"); } catch (Exception e) { WorkLog.Write("workshop", "  AddStageAfter threw: " + e.Message); }
+                    stages = CraftReader.Get(sm, "Stages") as IList;
+                }
+                if (stages == null || stages.Count == had) { WorkLog.Write("workshop", "  the game would not add a stage (" + had + " on the list, " + wanted.Count + " needed)"); break; }
+                try { CraftReader.Call(sm, "UpdateStageGroups", true); } catch (Exception e) { WorkLog.Write("workshop", "  UpdateStageGroups threw: " + e.Message); }
+                WorkLog.Write("workshop", "  stage added, the list now has " + stages.Count + ": " + string.Join(",", stages.Cast<object>().Select(x => Int(x, "inverseStageIndex").ToString()).ToArray()));
+            }
+            var ordered = stages == null ? new List<object>() : stages.Cast<object>().OrderBy(x => Int(x, "inverseStageIndex")).ToList();
+            var final = (int[])want.Clone();
             for (int i = 0; i < parts.Count && stages != null; i++)
             {
                 object icon = IconOf(parts[i]);
                 if (icon == null) continue;
                 object group = CraftReader.Get(icon, "Stage");
-                if (group != null && Int(group, "inverseStageIndex") == want[i]) continue;
-                object target = null;
-                foreach (var g in stages) if (Int(g, "inverseStageIndex") == want[i]) { target = g; break; }
-                if (target == null) { WorkLog.Write("workshop", "  no stage " + want[i] + " on the list for " + NameOf(parts[i])); continue; }
+                int rank = wanted.IndexOf(want[i]);
+                object target = rank >= 0 && rank < ordered.Count ? ordered[rank] : null;
+                if (target == null) { WorkLog.Write("workshop", "  no stage for " + NameOf(parts[i]) + " (wanted " + want[i] + ", number " + (rank + 1) + " of " + wanted.Count + ", the list has " + ordered.Count + ")"); continue; }
+                final[i] = Int(target, "inverseStageIndex");
+                if (ReferenceEquals(group, target)) continue;
                 if (group != null) CraftReader.Call(group, "RemoveIcon", icon, true);
                 CraftReader.Call(target, "AddIcon", icon, true);
                 byHand++;
             }
+            want = final;
             if (byHand > 0)
             {
                 foreach (var g in stages) CraftReader.Call(g, "SetPartIndices", true);
