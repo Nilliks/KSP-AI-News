@@ -97,6 +97,7 @@ namespace KerbalNews.KSP
             c.Bulkhead = Str(info, "bulkheadProfiles");
             c.MaxTemp = Num(p, "maxTemp");
             try { Place(p, c); } catch { }
+            try { Aim(p, c); } catch { }
             try { c.ChuteArea = ChuteArea(p); } catch { }
             c.Stage = p.inverseStage;
             c.Crew = p.CrewCapacity;
@@ -453,6 +454,50 @@ namespace KerbalNews.KSP
             var v = Vec(Call(rootT, "InverseTransformPoint", world));
             if (v == null) return;
             c.X = v[0]; c.Y = v[1]; c.Z = v[2]; c.HasPos = true;
+        }
+
+        /// <summary>
+        /// For a part the craft can be controlled from (a pod, a probe core, a docking port): the way its control point
+        /// faces, in the root part's frame. The game's "forward" for SAS, the navball and autopilots is the up axis of
+        /// the control part's reference transform, which follows the control-point option picked on the part.
+        /// </summary>
+        static void Aim(Part p, CraftPart c)
+        {
+            if (rootT == null || p.Modules == null) return;
+            bool can = false;
+            foreach (PartModule m in p.Modules) { if (m == null) continue; string k = Kind(m.GetType()); if (k == "command" || k == "dock") { can = true; break; } }
+            if (!can) return;
+            AimFrom(Call(p, "GetReferenceTransform") ?? Get(p, "transform"), c);
+        }
+
+        static void AimFrom(object t, CraftPart c)
+        {
+            if (t == null || rootT == null) return;
+            var d = Vec(Call(rootT, "InverseTransformDirection", Get(t, "up")));
+            if (d == null) return;
+            double len = Math.Sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            if (len < 1e-6) return;
+            c.Ux = d[0] / len; c.Uy = d[1] / len; c.Uz = d[2] / len; c.HasAim = true;
+        }
+
+        /// <summary>Marks the part the flying craft is controlled from, and reads the way it faces right now.</summary>
+        public static void Control(CraftSheet sheet, IList<Part> parts, Part root, object vessel)
+        {
+            if (sheet == null || parts == null || vessel == null) return;
+            sheet.ControlPart = -1;
+            var at = Call(vessel, "GetReferenceTransformPart") as Part;
+            if (at == null) return;
+            var live = parts.Where(x => x != null).ToList();
+            int i = live.IndexOf(at);
+            if (i < 0 || i >= sheet.Parts.Count) return;
+            sheet.ControlPart = i;
+            var keep = rootT;
+            try
+            {
+                rootT = Get(root ?? (live.Count > 0 ? live[0] : null), "transform");
+                AimFrom(Get(vessel, "ReferenceTransform") ?? Call(at, "GetReferenceTransform"), sheet.Parts[i]);
+            }
+            finally { rootT = keep; }
         }
 
         /// <summary>Where the engine pushes from and which way its exhaust points (root frame), and the electric charge it

@@ -373,13 +373,73 @@ namespace KerbalNews
             return new[] { 0.0, 1.0, 0.0 };
         }
 
+        /// <summary>Degrees between the way a control part faces and the way the first engines push the craft; -1 when it cannot be told.</summary>
+        public static double Tilt(CraftSheet sheet, CraftPart p)
+        {
+            if (sheet == null || p == null || !p.HasAim) return -1;
+            if (!sheet.Parts.Any(x => x.Of("engine").Any(m => m.N("aimed") > 0 && m.N("thrust") > 0))) return -1;
+            var up = Axis(sheet);
+            double d = p.Ux * up[0] + p.Uy * up[1] + p.Uz * up[2];
+            return Math.Acos(Math.Max(-1, Math.Min(1, d))) * 180 / Math.PI;
+        }
+
+        const double TiltLimit = 20;
+
+        /// <summary>
+        /// Which part the craft is steered from and whether it faces the way the engines push. SAS, the navball and
+        /// autopilots such as MechJeb all take "forward" from the control point, so a probe core mounted sideways on a
+        /// payload flies the whole rocket sideways when control sits on it. In flight the real control point is judged;
+        /// in the builder, the root part (where control starts at launch) and every other pod or core.
+        /// </summary>
+        public static List<SheetLine> ControlPoint(CraftSheet sheet)
+        {
+            var r = new List<SheetLine>();
+            if (sheet == null || sheet.Parts.Count == 0) return r;
+            var cores = sheet.Parts.Where(p => p.HasAim && p.Has("command")).ToList();
+            CraftPart at = sheet.ControlPart >= 0 && sheet.ControlPart < sheet.Parts.Count ? sheet.Parts[sheet.ControlPart] : null;
+            if (at == null && !sheet.Flying && sheet.Root >= 0 && sheet.Root < sheet.Parts.Count && sheet.Parts[sheet.Root].HasAim && sheet.Parts[sheet.Root].Has("command")) at = sheet.Parts[sheet.Root];
+            if (at != null && !cores.Contains(at) && at.HasAim) cores.Add(at);
+            if (cores.Count == 0 || cores.All(p => Tilt(sheet, p) < 0)) return r;
+            var straight = cores.Where(p => p != at && Tilt(sheet, p) >= 0 && Tilt(sheet, p) <= 10).OrderBy(p => p.DropStage).FirstOrDefault();
+            bool mechjeb = sheet.Parts.Any(p => p.Modules.Any(m => m.Name.StartsWith("MechJeb")));
+            string steer = "SAS, the navball" + (mechjeb ? " and MechJeb" : " and any autopilot") + " take forward from that part";
+            Func<double, string> off = t => t > 150 ? "backwards (" + N(t) + "° from the thrust line)" : N(t) + "° away from the direction the engines push";
+
+            if (at != null)
+            {
+                double t = Tilt(sheet, at);
+                if (t > TiltLimit)
+                {
+                    string fix = straight != null ? "right-click " + straight.Title + " and choose Control From Here" : "right-click a pod, probe core or docking port that faces along the rocket and choose Control From Here";
+                    if (sheet.Flying)
+                        r.Add(new SheetLine("The craft is being controlled from " + at.Title + ", which faces " + off(t) + ". " + steer + ", so they steer the craft the wrong way. To fix it, " + fix + ".", "wrong control point", true));
+                    else
+                        r.Add(new SheetLine("Control starts at launch from the root part, " + at.Title + ", which faces " + off(t) + ". " + steer + ", so the rocket will be steered the wrong way. Make " + (straight != null ? straight.Title : "a pod or core that faces along the rocket") + " the root part (Re-Root tool), turn " + at.Title + " to face along the rocket, or after launch " + fix + ".", "wrong control point", true));
+                }
+                else if (t >= 0)
+                    r.Add(new SheetLine((sheet.Flying ? "Controlled from " : "Control starts at launch from the root part, ") + at.Title + ", which faces along the thrust.", "lined up"));
+            }
+            var others = cores.Where(p => p != at && Tilt(sheet, p) > TiltLimit).ToList();
+            foreach (var g in others.GroupBy(p => p.Title))
+            {
+                double t = g.Max(p => Tilt(sheet, p));
+                bool only = at == null && cores.All(p => Tilt(sheet, p) > TiltLimit || Tilt(sheet, p) < 0);
+                r.Add(new SheetLine((g.Count() > 1 ? g.Count() + " × " : "") + g.Key + (g.Count() > 1 ? " face " : " faces ") + off(t) + (only
+                    ? ", and no other pod or core faces along the rocket. " + steer + ", so the craft will be steered the wrong way."
+                    : ". That is fine for a payload, but if the craft is ever controlled from it (Control From Here, or it is the only core left) " + steer + " and the craft is steered the wrong way."), only ? "wrong control point" : "sideways core", only));
+            }
+            return r;
+        }
+
         public static CheckReport Balance(CheckContext c)
         {
             var r = new CheckReport();
             var sheet = c.Sheet;
-            if (!sheet.Parts.Any(p => p.HasPos)) { r.Rating = "not computed"; r.Add("Part positions could not be read, so balance is not worked out."); return r; }
+            foreach (var cl in ControlPoint(sheet)) r.Lines.Add(cl);
+            bool ctrlBad = r.Lines.Any(l => l.Bad), ctrlWarn = r.Lines.Any(l => l.Value == "sideways core");
+            if (!sheet.Parts.Any(p => p.HasPos)) { r.Rating = ctrlBad ? "problem" : "not computed"; r.Add("Part positions could not be read, so balance is not worked out."); return r; }
             var up = Axis(sheet);
-            bool bad = false, warn = false, over = false;
+            bool bad = ctrlBad, warn = ctrlWarn, over = false;
             var engineParts = sheet.Parts.Where(p => p.Of("engine").Any(m => m.N("aimed") > 0 && m.N("thrust") > 0)).ToList();
             int lines = 0;
             string lastKey = "";

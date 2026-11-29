@@ -84,6 +84,10 @@ namespace KerbalNews
         /// <summary>Centre of mass in the root part's frame (metres), when the reader could get it.</summary>
         public double X, Y, Z;
         public bool HasPos;
+        /// <summary>For a part the craft can be controlled from (pod, probe core, docking port): the way its control point faces,
+        /// in the root part's frame. SAS, the navball and autopilots treat this direction as "forward".</summary>
+        public double Ux, Uy, Uz;
+        public bool HasAim;
         /// <summary>Impact speed the part survives (m/s), hottest it can get (K), and the drag area of its opened parachute (m², raw from the game's drag cube).</summary>
         public double CrashTol, MaxTemp, ChuteArea;
         /// <summary>For parts that fold out (panels, antennas, radiators): 1 extended, 0 retracted, -1 does not fold.</summary>
@@ -154,6 +158,8 @@ namespace KerbalNews
     {
         public List<CraftPart> Parts = new List<CraftPart>();
         public int Root;
+        /// <summary>The part the craft is being controlled from right now (flight only); -1 when not known.</summary>
+        public int ControlPart = -1;
         /// <summary>Real time (seconds) the sheet was read, for the "updated N s ago" note.</summary>
         public double BuiltAt;
         public bool Flying;
@@ -703,6 +709,7 @@ namespace KerbalNews
             var sb = new StringBuilder();
             var groups = Groups();
             sb.AppendLine("CRAFT SHEET (read live from the " + (Flying ? "flying craft" : "vehicle builder") + "; this is the complete parts list): " + Parts.Count + " parts, " + groups.Count + " different lines.");
+            foreach (var cl in CraftChecks.ControlPoint(this)) sb.AppendLine((cl.Bad ? "! CONTROL POINT: " : "Control point: ") + cl.Text);
             sb.AppendLine("Stages (the highest number fires first):");
             foreach (var ev in Stages(dv))
             {

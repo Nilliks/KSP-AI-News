@@ -844,7 +844,7 @@ namespace KerbalNews
             {
                 // Once per key per session: a check the network swallowed is not sent again on every page draw.
                 if (!svc.FreeCheck || Settings.Status.ContainsKey(svc.Id) || checking.Contains(svc.Id) || !autoChecked.Add(svc.Id + "|" + Settings.KeyOf(svc.Id).GetHashCode())) continue;
-                bool inUse = svc.TextId != "" && (svc.TextId == Settings.ProviderId || svc.TextId == Settings.CheapServiceId)
+                bool inUse = svc.TextId != "" && (svc.TextId == Settings.ProviderId || svc.TextId == Settings.CheapServiceId || svc.TextId == Settings.EngServiceId)
                     || svc.ImageId != "" && svc.ImageId == Settings.ImageProviderId;
                 if (svc.NeedsKey ? !Settings.HasKey(svc.Id) : !inUse) continue;   // a local server nobody uses is not worth knocking on
                 n++;

@@ -412,4 +412,21 @@ public static class ServiceTests
         Assert(g.KeyOf("deepseek") == "sk-deepseek-key-0001" && g.KeyOf("gemini") == "AIza-gemini-key-0002" && g.ProviderId == "deepseek" && g.CheapProviderId == "gemini"
             && g.VisionProviderId == "gemini" && g.VisionModel == "gemini-2.5-pro" && !g.OfflineMode, "keys, picks and the AI switch are kept");
     }
+
+    public static void TestTheEngineeringTeamCanHaveItsOwnModel()
+    {
+        var g = new GlobalSettings { ProviderId = "anthropic" };
+        string err; g.SetKey("anthropic", "sk-ant-key-0001", out err);
+        Assert(g.Engineer.Preset.Id == "anthropic" && g.Engineer.Model == g.Writer.Model, "nothing picked: the team uses the Big stories model");
+        g.EngModels["anthropic"] = "claude-opus-5-5";
+        Assert(g.Engineer.Model == "claude-opus-5-5" && g.Writer.Model != "claude-opus-5-5", "a model picked for the team leaves the writer alone");
+        g.EngProviderId = "deepseek"; g.EngModels["deepseek"] = "deepseek-reasoner";
+        Assert(g.Engineer.Preset.Id == "anthropic", "a picked service without a key falls back to the writer's service");
+        g.SetKey("deepseek", "sk-deepseek-key-0001", out err);
+        Assert(g.Engineer.Preset.Id == "deepseek" && g.Engineer.Model == "deepseek-reasoner" && g.Engineer.Key == "sk-deepseek-key-0001", "with its key the team runs on its own service and model");
+        var settings = new DataNode("SETTINGS"); var secrets = new DataNode("SECRETS");
+        g.Save(settings, secrets);
+        var back = GlobalSettings.Load(settings, secrets);
+        Assert(back.EngProviderId == "deepseek" && back.Engineer.Model == "deepseek-reasoner", "the pick is saved and loaded");
+    }
 }

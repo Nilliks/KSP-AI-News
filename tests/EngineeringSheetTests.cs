@@ -163,6 +163,46 @@ public static class EngineeringSheetTests
         return s;
     }
 
+    /// <summary>The rocket with its engines pushing along +Y, a pod facing the same way, and a probe core on the payload lying on its side.</summary>
+    static CraftSheet RocketWithSidewaysCore(bool flying, int controlFrom)
+    {
+        var s = Rocket();
+        foreach (var p in s.Parts) foreach (var m in p.Of("engine")) { m.Num["aimed"] = 1; m.Num["dx"] = 0; m.Num["dy"] = -1; m.Num["dz"] = 0; }
+        s.Parts[0].HasAim = true; s.Parts[0].Uy = 1;
+        var core = Part("probeCoreOcto", "Probodobodyne OKTO", -1, 0, "stock", 0.1); core.Modules.Add(Mod("command")); core.HasAim = true; core.Ux = 1;
+        var mj = Part("mumech.MJ2.AR202", "MechJeb 2 (AR202 case)", -1, 7, "MechJeb2", 0.01); mj.Modules.Add(new CraftModule { Name = "MechJebCore", Kind = "" });
+        s.Parts.Add(core); s.Parts.Add(mj);
+        s.Flying = flying; s.ControlPart = controlFrom;
+        s.Prepare();
+        return s;
+    }
+
+    public static void TestAWrongControlPointIsCaught()
+    {
+        var pad = RocketWithSidewaysCore(false, -1);
+        var lines = CraftChecks.ControlPoint(pad);
+        Assert(lines.Count == 2 && !lines.Any(l => l.Bad), "in the builder a sideways payload core is a caution while the root pod is straight: " + string.Join(" / ", lines.Select(l => l.Text).ToArray()));
+        Assert(lines[0].Text.Contains("Mk1 Command Pod") && lines[0].Value == "lined up" && lines[1].Text.Contains("OKTO") && lines[1].Text.Contains("90°") && lines[1].Text.Contains("MechJeb"), "it names both parts, the angle and MechJeb: " + lines[1].Text);
+        Assert(System.Math.Abs(CraftChecks.Tilt(pad, pad.Parts[7]) - 90) < 0.01 && CraftChecks.Tilt(pad, pad.Parts[0]) < 0.01, "the angles are measured against the thrust");
+
+        var wrong = RocketWithSidewaysCore(true, 7);
+        var w = CraftChecks.ControlPoint(wrong);
+        Assert(w.Count >= 1 && w[0].Bad && w[0].Text.Contains("controlled from Probodobodyne OKTO") && w[0].Text.Contains("right-click Mk1 Command Pod") && w[0].Text.Contains("Control From Here"), "in flight, control on the sideways core is a problem with the fix: " + w[0].Text);
+        Assert(wrong.Text(null, "").Contains("! CONTROL POINT:"), "and the team is told at the top of the craft sheet");
+
+        var right = RocketWithSidewaysCore(true, 0);
+        Assert(!CraftChecks.ControlPoint(right).Any(l => l.Bad), "controlled from the pod, nothing is wrong");
+
+        var rootWrong = RocketWithSidewaysCore(false, -1);
+        rootWrong.Parts[0].Ux = 0; rootWrong.Parts[0].Uy = 0; rootWrong.Parts[0].Uz = 1;
+        var rw = CraftChecks.ControlPoint(rootWrong);
+        Assert(rw[0].Bad && rw[0].Text.Contains("root part") && rw[0].Value == "wrong control point", "a sideways root part is a problem before launch: " + rw[0].Text);
+
+        var rover = Rocket();
+        rover.Parts[0].HasAim = true; rover.Parts[0].Ux = 1;
+        Assert(CraftChecks.ControlPoint(rover).Count == 0, "with no engine direction known, nothing is judged");
+    }
+
     public static void TestStagingMistakesAreCaught()
     {
         var dv = new List<EngStage> { new EngStage { Stage = 2, DvVac = 1900, TwrAsl = 1.5 }, new EngStage { Stage = 1, DvVac = 2100, TwrVac = 1.1 } };

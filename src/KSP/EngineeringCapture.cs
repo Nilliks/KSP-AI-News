@@ -166,6 +166,8 @@ namespace KerbalNews.KSP
             {
                 try { s.Sheet = Sheet(v.parts, v.rootPart, true, "flight|" + v.persistentId + "|" + v.parts.Count + "|" + v.currentStage, false, FlightMaxAge); }
                 catch (Exception e) { Debug.LogWarning("[KerbalNews] Craft sheet: " + e); }
+                // Which part the craft is steered from can change with one click, so it is read every time.
+                try { CraftReader.Control(s.Sheet, v.parts, v.rootPart, v); } catch { }
             }
         }
 
