@@ -403,8 +403,8 @@ public static class GameSettings { public static float UI_SCALE = 1; }
 public static class TimeWarp { public static float CurrentRate; public static void SetRate(int i, bool instant, bool msg = true) { } }
 
 [Flags]
-public enum ControlTypes : ulong { None = 0, CAMERACONTROLS = 1, KSC_ALL = 2, EDITOR_SOFT_LOCK = 4, TRACKINGSTATION_ALL = 8, KEYBOARDINPUT = 16, ALL_SHIP_CONTROLS = 32, STAGING = 64, TIMEWARP = 128, MAP = 256, QUICKSAVE = 512, QUICKLOAD = 1024, PAUSE = 2048, MISC = 4096, CAMERAMODES = 8192 }
-public static class InputLockManager { public static void SetControlLock(ControlTypes t, string id) { } public static void RemoveControlLock(string id) { } }
+public enum ControlTypes : ulong { None = 0, CAMERACONTROLS = 1, KSC_ALL = 2, EDITOR_SOFT_LOCK = 4, TRACKINGSTATION_ALL = 8, KEYBOARDINPUT = 16, ALL_SHIP_CONTROLS = 32, STAGING = 64, TIMEWARP = 128, MAP = 256, QUICKSAVE = 512, QUICKLOAD = 1024, PAUSE = 2048, MISC = 4096, CAMERAMODES = 8192, THROTTLE = 16384, THROTTLE_CUT_MAX = 32768, WHEEL_STEER = 65536, WHEEL_THROTTLE = 131072, LINEAR = 262144, GROUPS_ALL = 524288, CUSTOM_ACTION_GROUPS = 1048576, EVA_INPUT = 2097152, VESSEL_SWITCHING = 4194304, MAP_TOGGLE = 8388608 }
+public static class InputLockManager { public static void SetControlLock(ControlTypes t, string id) { } public static void RemoveControlLock(string id) { } public static ControlTypes GetControlLock(string id) { return ControlTypes.None; } public static bool IsUnlocked(ControlTypes t) { return true; } }
 
 public class GameDatabase { public static GameDatabase Instance; public ConfigNode[] GetConfigNodes(string name) { return new ConfigNode[0]; } public UnityEngine.Texture2D GetTexture(string url, bool normal) { return null; } }
 

@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace UnityEngine.Events
 {
-    public class UnityEvent<T> { public void AddListener(Action<T> a) { } public void RemoveAllListeners() { } }
+    public class UnityEvent<T> { public void AddListener(Action<T> a) { } public void Invoke(T v) { } public void RemoveAllListeners() { } }
 }
 
 namespace UnityEngine.EventSystems
@@ -83,6 +83,7 @@ namespace TMPro
         public TMP_FontAsset fontAsset; public float pointSize; public bool richText, customCaretColor, isFocused; public Color caretColor; public int caretWidth; public float caretBlinkRate;
         public LineType lineType; public ContentType contentType; public string text; public int caretPosition; public bool onFocusSelectAll;
         public void ActivateInputField() { }
+        public void DeactivateInputField(bool clearSelection = false) { }
         public SubmitEvent onSubmit = new SubmitEvent();
         public void MoveTextStart(bool shift) { }
     }
