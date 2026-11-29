@@ -7,7 +7,7 @@
 <div class="roster">
   <div class="lhead"><b>Chats</b><span class="spacer"></span><a class="newbtn" href="{{newUrl}}">+ New chat</a></div>
   {{#sections}}<div class="lbl">{{title}}</div>
-  {{#items}}<a class="who{{#sel}} sel{{/sel}}{{#unread}} unread{{/unread}}{{#lost}} lost{{/lost}}" href="{{url}}"><span class="fs">{{#faces}}{{> face}}{{/faces}}</span><span class="wt"><b>{{name}}</b><span class="sub">{{sub}}</span></span>{{#dot}}<span class="dot {{dot}}"></span>{{/dot}}{{#when}}<span class="when">{{when}}</span>{{/when}}</a>{{/items}}{{/sections}}
+  {{#items}}<a class="who{{#sel}} sel{{/sel}}{{#unread}} unread{{/unread}}{{#lost}} lost{{/lost}}" href="{{url}}"><span class="fs">{{#faces}}{{> face}}{{/faces}}</span><span class="wt"><b>{{name}}</b> <span class="sub">{{sub}}</span></span>{{#dot}}<span class="dot {{dot}}"></span>{{/dot}}{{#when}}<span class="when">{{when}}</span>{{/when}}</a>{{/items}}{{/sections}}
   {{#noChats}}<p class="meta">No chats yet. Start one with "New chat".</p>{{/noChats}}
 </div>
 {{#noCrew}}<div class="talk"><p class="warn">No kerbals on the roster yet. Open a saved game and they appear here within a few seconds.</p></div>{{/noCrew}}
@@ -29,7 +29,7 @@
 <div class="talk">
   <div class="hd">
     <span class="fs">{{#faces}}{{> face}}{{/faces}}</span>
-    <div class="nm"><b>{{name}}</b><span class="meta">{{meta}}{{#wiki}} · <a href="{{wiki}}">Kerbopedia page</a>{{/wiki}}</span>
+    <div class="nm"><b>{{name}}</b> <span class="meta">{{meta}}{{#wiki}} · <a href="{{wiki}}">Kerbopedia page</a>{{/wiki}}</span>
       {{#isKerbal}}<span class="per"><b>{{persona}}.</b> {{personaText}}</span><span class="meta">Habit: {{quirk}}.</span>{{/isKerbal}}
       {{#isGroup}}{{#members}}<span class="per">{{members}}</span>{{/members}}{{/isGroup}}</div>
     {{#isKerbal}}<div class="stats">
@@ -79,7 +79,7 @@
 </div>
 <div class="knows">
   {{#hasPeople}}<div class="lbl">People ({{peopleCount}})</div>
-  <div class="kbox">{{#people}}<div class="person">{{#faces}}{{> face}}{{/faces}}<span class="wt"><a href="{{url}}">{{name}}</a><span class="sub">{{where}}</span></span>{{#remove}}<a class="small" href="{{remove}}">Remove</a>{{/remove}}</div>{{/people}}</div>{{/hasPeople}}
+  <div class="kbox">{{#people}}<div class="person">{{#faces}}{{> face}}{{/faces}}<span class="wt"><a href="{{url}}">{{name}}</a> <span class="sub">{{where}}</span></span>{{#remove}}<a class="small" href="{{remove}}">Remove</a>{{/remove}}</div>{{/people}}</div>{{/hasPeople}}
   {{#hasFlight}}<div class="lbl">Aboard {{vessel}} right now</div>
   <div class="kbox">{{#flight}}<div class="r"><span>{{label}}</span><b>{{value}}</b></div>{{/flight}}</div>{{/hasFlight}}
   {{#isKerbal}}

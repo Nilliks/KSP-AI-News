@@ -38,6 +38,8 @@ public static class PaidExclusiveTests
         eng.TrackLaunch("v1", CoreTests.Craft(), 10);
         eng.Ingest(CoreTests.Ev(EventTypes.Landing, 10, "v1", "Mun", "Jebediah Kerman"));
         eng.Tick(Day * 3, 1, true);
+        // Whether this landing counts as a historic first is set here, whatever the engine decided at ingest.
+        foreach (var st in s.Stories) foreach (var e in st.Events) e.First = "";
         if (first) MarkFirst(s.Stories.First(x => x.HasEvent(EventTypes.Landing)), "first kerbal to walk on the Mun", "Jebediah Kerman");
         eng.Tick(Day * 3.4, 2, true);
         eng.Tick(Day * 3.7, 3, true);
