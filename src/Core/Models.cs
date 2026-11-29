@@ -200,7 +200,11 @@ namespace KerbalNews
         /// <summary>The historic first this story is about, as "the first crewed landing on the Mun"; "" when it holds none.</summary>
         public string FirstWhat
         {
-            get { var b = BigFirsts; return b.Count == 0 ? "" : "the " + b[0].First; }
+            get
+            {
+                var b = Firsts.Ordered(BigFirsts);
+                return b.Count == 0 ? "" : "the " + b[0].First;
+            }
         }
 
         /// <summary>

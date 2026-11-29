@@ -67,6 +67,12 @@ namespace KerbalNews
                     if (landed && !(e.Type == EventTypes.Splashdown && e.Body == "Kerbin")) reach[e.Body] = "landed";
                     else if (!reach.ContainsKey(e.Body)) reach[e.Body] = "visited";
                 }
+            // The record of firsts also knows what was done before this mod was watching.
+            foreach (var r in State.Firsts.Where(r => r.Done && r.Body != ""))
+            {
+                if (r.Kind == "landing" || r.Kind == "splashdown" || r.Kind == "walk" || r.Kind == "return-surface") reach[r.Body] = "landed";
+                else if ((r.Kind == "flyby" || r.Kind == "orbit") && !reach.ContainsKey(r.Body)) reach[r.Body] = "visited";
+            }
             foreach (var p in State.Wiki.Values.Where(p => p.Kind == "place"))
             {
                 bool landed = p.Flights.Any(f => f.Outcome.IndexOf("Landed", StringComparison.OrdinalIgnoreCase) >= 0);

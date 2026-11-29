@@ -129,7 +129,7 @@ namespace KerbalNews
         public double DelayDays;
     }
 
-    public class CoveragePlan
+    public partial class CoveragePlan
     {
         public string Tier;
         public List<OutletAssignment> Outlets = new List<OutletAssignment>();
@@ -186,6 +186,18 @@ namespace KerbalNews
                     : s.Silent && plan.Outlets.Any(x => x.OutletId == "kraken") ? "kraken"
                     : plan.Outlets[0].OutletId;
                 plan.Outlets = plan.Outlets.Where(x => x.OutletId == pick).ToList();
+            }
+            // A historic first breaks within hours, not the next day, and the whole world joins in. The magazine, the
+            // journal and the watchdog hold their fire for the follow-ups in the days after (see NewsEngine.QueueWave),
+            // which also keeps this one call a size every model can answer in full.
+            if (!failure && s.BigFirsts.Count > 0)
+            {
+                bool later = plan.Outlets.Count(o => o.OutletId != "munmonthly" && o.OutletId != "science" && o.OutletId != "kscwatch") >= 2;
+                if (later) plan.Outlets.RemoveAll(o => o.OutletId == "munmonthly" || o.OutletId == "science" || o.OutletId == "kscwatch");
+                foreach (var o in plan.Outlets) { o.DelayDays *= 0.3; o.Comments = Math.Min(o.Comments, 10); }
+                plan.Tier = "historic";
+                plan.FrontPage = true;
+                plan.SocialPosts = Math.Max(plan.SocialPosts, 18);
             }
             // Keep the cost of one call bounded.
             if (plan.Outlets.Count > 8) plan.Outlets = plan.Outlets.Take(8).ToList();

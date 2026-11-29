@@ -132,6 +132,17 @@ namespace KerbalNews
                 else if (story.Special == "review") sb.AppendLine("A SPECIAL YEAR-IN-REVIEW EDITION. Use only the stories listed here and the archive summary; do not invent events: " + story.Topic);
                 else sb.AppendLine("Nothing major has happened for a while. Write a feature or opinion piece on this topic: " + story.Topic);
             }
+            else if (story.Kind == "tip" && story.Special == "wave")
+            {
+                string ago = story.TipKind == "reaction" ? "a day or two ago" : story.TipKind == "legacy" ? "more than a week ago" : "a few days ago";
+                sb.AppendLine("FOLLOW-UP COVERAGE of a first, not breaking news. The event itself was reported " + ago + "; these pieces are about what came after it.");
+                sb.AppendLine("Use only the facts below (and the record further down) about the flight itself. Do not invent new mission events, technical results, discoveries or direct quotes from named agency staff or crew. You may invent the public side: crowds, towns, schools, shopkeepers, named ordinary citizens, unnamed officials, commentators.");
+                sb.AppendLine("Model it on how the real press follows a historic space first in the days after: the second-day reaction, the analysis, the long read. Rival programs have done nothing like it; they may congratulate, never upstage.");
+                sb.AppendLine(story.Topic);
+                bool crewedFirst = story.Topic.IndexOf("(crew:", StringComparison.Ordinal) >= 0;
+                sb.AppendLine("Angles, one per outlet:");
+                foreach (var o in plan.Outlets) sb.AppendLine("- " + o.OutletId + ": " + CoveragePlan.WaveAngle(story.TipKind, o.OutletId, crewedFirst) + ".");
+            }
             else if (story.Kind == "tip")
             {
                 sb.AppendLine("A development the outlet(s) below learned about directly (a tip, an approach from the agency, or a document). Write ONLY what this brief says the outlet knows; do not invent other events:");
@@ -156,7 +167,7 @@ namespace KerbalNews
             {
                 sb.AppendLine("Events in this story (in order):");
                 foreach (var e in story.Events.OrderBy(x => x.UT))
-                    sb.AppendLine("- " + clock.FormatDate(e.UT) + ": " + (story.Silent ? DescribeSilent(e) : Describe(e)));
+                    sb.AppendLine("- " + clock.FormatDate(e.UT) + ": " + (story.Silent ? DescribeSilent(e) : Describe(e) + FirstText(e)));
             }
             if (story.Silent)
             {
@@ -177,6 +188,15 @@ namespace KerbalNews
             TrackedVessel tv;
             if (story.VesselId != "" && state.Tracked.TryGetValue(story.VesselId, out tv) && tv.History.Count > 0)
                 sb.AppendLine("Earlier, the public already heard about this vessel: " + string.Join("; ", tv.History.ToArray()) + ".");
+
+            // What has been done so far: how the press tells a first from a repeat.
+            string record = story.Silent ? "" : Firsts.RecordText(state, clock, state.Worlds.Count > 0 ? state.Worlds : null);
+            if (record != "")
+            {
+                sb.AppendLine();
+                sb.AppendLine(record);
+                if (story.Events.Any(e => e.First != "")) sb.AppendLine("(The record already counts this story's own firsts.)");
+            }
 
             sb.AppendLine();
             sb.AppendLine("PUBLIC MOOD: " + state.Mood.Describe());
@@ -203,11 +223,13 @@ namespace KerbalNews
                 foreach (var l in lore.Skip(Math.Max(0, lore.Count - 12))) sb.AppendLine("- " + clock.FormatDate(l.UT) + ": " + Clip(l.Text, 800));
             }
 
-            if (digest != null) sb.AppendLine(DigestText(digest));
+            if (digest != null) sb.AppendLine(DigestText(digest, record == ""));
 
             sb.AppendLine();
             sb.AppendLine("ASSIGNMENT");
             sb.AppendFormat(Inv, "Significance: {0:0}/100 (tier: {1}). {2}\n", story.Significance, plan.Tier, TierText(plan.Tier));
+            string firstBrief = FirstBrief(story);
+            if (firstBrief != "") sb.AppendLine(firstBrief);
             sb.AppendLine("Write one piece for each outlet below, each in its own voice and angle (they should not read like copies):");
             foreach (var o in plan.Outlets)
             {
@@ -450,6 +472,35 @@ namespace KerbalNews
             }
         }
 
+        /// <summary>What the record of firsts says about an event, appended to its line on the fact sheet.</summary>
+        static string FirstText(NewsEvent e)
+        {
+            if (e.First != "") return " >>> " + e.FirstNote + " It is the " + e.First + ".";
+            return e.FirstNote != "" ? " (" + e.FirstNote + ")" : "";
+        }
+
+        /// <summary>How to cover a story that holds a genuine first: the size of the moment, in the terms of real press history.</summary>
+        static string FirstBrief(Story story)
+        {
+            if (story.Silent || (story.Kind != "mission" && story.Kind != "milestone")) return "";
+            var firsts = Firsts.Ordered(story.Events);
+            if (firsts.Count == 0)
+            {
+                bool routine = story.Events.Any(e => e.FirstNote.StartsWith("Not a first")) && !story.HasEvent(EventTypes.Failure) && !story.HasEvent(EventTypes.CrewKilled);
+                return routine ? "NOT A FIRST: the record above shows this has been done before. Cover it as the repeat it is: competent, shorter, compared with the earlier flights; some readers shrug, a few still care." : "";
+            }
+            string what = string.Join("; ", firsts.Take(4).Select(e => "the " + e.First).Distinct().ToArray());
+            bool crewed = firsts.Any(e => e.Crewed);
+            double top = firsts.Max(e => e.Significance);
+            if (top >= Firsts.BigScore)
+                return "A HISTORIC FIRST: " + what + ". Nobody on Kerbin has ever done this, and everyone knows it. Cover it the way the real press covers a once-in-a-generation space first: banner headlines, the exact moment told in detail, "
+                    + (crewed ? "the crew named as the heroes of the day with their first words and actions if the facts give them, " : "the craft and the team behind it, ")
+                    + "crowds and watch parties, people who will remember where they were, officials and even rivals offering congratulations, a few doubters and budget hawks drowned out by the cheering. Every piece and most comments know what had and had not been done before (see the record) and say why this one is different. This is breaking news: more follows in the coming days, so report the event itself, not its long-term meaning.";
+            if (top >= Firsts.NotableScore)
+                return "A GENUINE FIRST: " + what + ". It has never been done before (see the record), and the coverage says so plainly: a milestone people will remember, bigger than a routine flight of the same kind would be, with real excitement in the comments" + (crewed ? "" : ", even though no crew was aboard") + ".";
+            return "A FIRST, of a modest kind: " + what + ". Note that it is new; do not oversell it.";
+        }
+
         public static string Describe(NewsEvent e)
         {
             string crew = e.Crewed ? " with crew " + string.Join(", ", e.Crew.ToArray()) : " (uncrewed)";
@@ -533,7 +584,7 @@ namespace KerbalNews
             return sb.ToString();
         }
 
-        public static string DigestText(WorldDigest d)
+        public static string DigestText(WorldDigest d, bool records = true)
         {
             var sb = new StringBuilder();
             sb.AppendFormat(Inv, "STATE OF THE UNIVERSE (publicly visible): {0} satellites, {1} stations, {2} surface bases, {3} pieces of tracked debris, {4} kerbonauts in space",
@@ -542,7 +593,7 @@ namespace KerbalNews
             sb.AppendFormat(Inv, ", {0} kerbonauts on the roster, {1} lost in the line of duty.", d.CrewTotal, d.CrewLost);
             if (d.DebrisByBody.Count > 0)
                 sb.Append(" Debris by body: " + string.Join(", ", d.DebrisByBody.OrderByDescending(kv => kv.Value).Select(kv => kv.Key + " " + kv.Value).ToArray()) + ".");
-            if (d.Records.Count > 0) sb.Append(" Agency records and firsts: " + string.Join("; ", d.Records.Take(15).ToArray()) + ".");
+            if (records && d.Records.Count > 0) sb.Append(" Agency records and firsts: " + string.Join("; ", d.Records.Take(15).ToArray()) + ".");
             if (d.Career != "") sb.Append(" " + d.Career);
             return sb.ToString();
         }

@@ -125,10 +125,14 @@ namespace KerbalNews
             try { if (SuppressEvent(e)) return null; } catch { }
             // A silent vessel only makes news through what anyone can see from the ground.
             if (State.IsSilent(e.VesselId) && !VisibleFromGround(e)) return null;
+            // Is this a first? The record of what has been done so far decides, not the event on its own.
+            var first = JudgeFirst(e);
+            if (first != null && first.Drop) return null;
             string key = Significance.NoveltyKey(e);
             double seen;
             State.Novelty.TryGetValue(key, out seen);
             e.Significance = Significance.Score(e, seen);
+            ApplyFirst(e, first);
             e.Significance = Math.Min(100, e.Significance + FameBoost(e));
             State.Novelty[key] = seen + 1;
             RecordCrew(e);
@@ -267,6 +271,12 @@ namespace KerbalNews
             }
             ApplyPrivacy(due);
             var plan = PlanFor(due);
+            // Follow-ups to a big first are only worth having when the AI writes them, and not after the story turned dark.
+            if (IsWave(due) && (!Settings.AiWritesTier(plan.Tier) || WaveSpoiled(due)))
+            {
+                Finalize(due, new GeneratedCoverage(), plan, ut);
+                return;
+            }
             if (plan.IsEmpty || (due.Kind != "filler" && due.Kind != "tip" && due.Events.Count == 0))
             {
                 // Too small for anyone to cover. It still becomes part of the public memory.
@@ -294,6 +304,7 @@ namespace KerbalNews
         {
             CoveragePlan plan;
             if (s.Kind == "filler") plan = CoveragePlan.ForFiller(s.FillerOutlet == "" ? "herald" : s.FillerOutlet);
+            else if (IsWave(s)) plan = CoveragePlan.ForWave(s);
             else if (s.Kind == "tip") plan = CoveragePlan.ForTip(s);
             else if (s.Kind == "release") { var r = ReleaseOf(s); plan = CoveragePlan.ForRelease(s, r != null ? r.Type : "announcement"); }
             else plan = CoveragePlan.For(s);
@@ -340,6 +351,7 @@ namespace KerbalNews
             string system = PromptBuilder.System(State, Settings.ModsText);
             var asides = AsidesFor(story, plan, ut);
             story.Asides = asides.Count == 0 ? null : asides.GroupBy(t => t.FillerOutlet.Trim()).ToDictionary(gr => gr.Key, gr => gr.Select(t => t.Topic).ToList());
+            try { State.Worlds = WorldNames(); } catch (Exception) { }
             string user = PromptBuilder.User(story, plan, State, Digest(), Clock, ut, WantsImage(story, plan), Settings.KtvOn);
             story.Asides = null;
             user += MailForCall(story, ut);
@@ -349,7 +361,9 @@ namespace KerbalNews
             var mainShot = ShotByRef(ShotFor(story));
             byte[] jpeg = mainShot != null && mainShot.Look == "" && Sees(route) ? JpegOf(mainShot) : null;
             if (jpeg != null) user += "\nPHOTO: the picture that runs with this story is attached. Writers may describe what it shows where it fits, and commenters may react to it. Also add a top-level field \"photo_look\": two or three plain sentences on what can actually be seen in it.\n";
-            var req = Providers.Build(preset, route.BaseUrl, route.Key, model, system, user, Settings.MaxTokens, preset.JsonMode, jpeg);
+            // A big story needs room to be answered in full; 8000 is within every supported model's limit.
+            int room = Math.Max(Settings.MaxTokens, Math.Min(8000, EstimateTokens(plan)));
+            var req = Providers.Build(preset, route.BaseUrl, route.Key, model, system, user, room, preset.JsonMode, jpeg);
             req.Feature = "News articles";
             req.TimeoutSeconds = Settings.TimeoutSeconds;
             Transport.Send(req, res =>
@@ -526,6 +540,7 @@ namespace KerbalNews
             if (!rewritten) ConsiderTieIn(story, cov.Articles, ut);
             if (!rewritten) WikiOnStory(story, cov.Articles, ut);
             if (!rewritten) MailOnStory(story, ut, cov);
+            if (!rewritten) QueueWave(story, cov, ut);
             State.Prune();
         }
 
