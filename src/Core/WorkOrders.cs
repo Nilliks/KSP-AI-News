@@ -225,6 +225,8 @@ namespace KerbalNews
         public static void CheckAll(IEnumerable<WorkStep> steps, CraftSheet sheet, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null, Func<List<CraftPart>> catalog = null)
         {
             StagesAdded = 0; CircularAt = -1;
+            double ap = snap != null ? snap.ApA : 0, pe = snap != null ? snap.PeA : 0;
+            bool known = true;
             try
             {
                 foreach (var step in steps.ToList())
@@ -234,15 +236,21 @@ namespace KerbalNews
                     if (step.Do == "stage" && step.Yes("new")) StagesAdded++;
                     if (step.Do == "node" && snap != null)
                     {
-                        if (step.Arg("type") == "circularize")
+                        // Follow the orbit through the burns so far, as far as plain arithmetic can.
+                        double alt;
+                        string type = step.Arg("type"), at = step.Arg("at");
+                        bool has = double.TryParse(step.Arg("altitude"), NumberStyles.Float, CultureInfo.InvariantCulture, out alt);
+                        if (type == "circularize")
                         {
-                            double alt;
-                            string at = step.Arg("at");
-                            if (at == "periapsis") CircularAt = snap.PeA;
-                            else if (at == "altitude" && double.TryParse(step.Arg("ataltitude"), NumberStyles.Float, CultureInfo.InvariantCulture, out alt)) CircularAt = alt;
-                            else CircularAt = snap.ApA;
+                            double atAlt;
+                            if (at == "periapsis") CircularAt = pe;
+                            else if (at == "altitude" && double.TryParse(step.Arg("ataltitude"), NumberStyles.Float, CultureInfo.InvariantCulture, out atAlt)) CircularAt = atAlt;
+                            else CircularAt = ap;
+                            if (known) { ap = pe = CircularAt; } else CircularAt = -2;
                         }
-                        else if (step.Arg("type") != "relays") CircularAt = -2;
+                        else if (type == "apoapsis" && has) { ap = alt; if (ap < pe) { double t = ap; ap = pe; pe = t; } CircularAt = -2; }
+                        else if (type == "periapsis" && has) { pe = alt; if (ap < pe) { double t = ap; ap = pe; pe = t; } CircularAt = -2; }
+                        else if (type != "relays") { known = false; CircularAt = -2; }
                     }
                 }
             }
