@@ -73,6 +73,8 @@ namespace KerbalNews
         /// <summary>A first at or above this still gets one follow-up piece of analysis.</summary>
         public const double NotableScore = 60;
         public const string Home = "Kerbin";
+        /// <summary>A first scoring this or less is not news (touching down at home): it is recorded and never announced.</summary>
+        public const double Trivial = 8;
         /// <summary>Game seconds within which the game's milestone and the craft's own event are the same achievement.</summary>
         public const double SameMoment = 3600;
 
@@ -80,10 +82,16 @@ namespace KerbalNews
         static readonly HashSet<string> CrewOnly = new HashSet<string> { "walk", "flag", "spacewalk" };
         /// <summary>Kinds the mod sees for itself as they happen; for these the game's milestone is only a second opinion.</summary>
         static readonly HashSet<string> Direct = new HashSet<string> { "launch", "orbit", "flyby", "landing", "splashdown", "docking" };
-        static readonly string[] KindOrder = { "space", "orbit", "spacewalk", "rendezvous", "docking", "station", "flyby", "landing", "splashdown", "walk", "flag", "base", "return-flyby", "return-orbit", "return-surface" };
+        static readonly string[] KindOrder = { "space", "flyby", "orbit", "spacewalk", "rendezvous", "docking", "station", "landing", "splashdown", "walk", "flag", "base", "return-flyby", "return-orbit", "return-surface" };
 
         public static bool IsCrewSensitive(string kind) { return CrewSensitive.Contains(kind); }
         public static bool IsCrewOnly(string kind) { return CrewOnly.Contains(kind); }
+
+        /// <summary>The firsts among these events, headline first: the arrival leads, the walk and the flag belong to it.</summary>
+        public static List<NewsEvent> Ordered(IEnumerable<NewsEvent> events)
+        {
+            return events.Where(e => e.First != "").OrderByDescending(e => e.Significance - (e.First.Contains("walk on") || e.First.Contains("flag planted") ? 15 : 0)).ToList();
+        }
 
         public static string The(string body) { return body == "Mun" || body == "Sun" ? "the " + body : body; }
 
@@ -145,7 +153,9 @@ namespace KerbalNews
                 case "launch": return "first " + c + "launch";
                 case "space": return "first " + c + "flight to reach space";
                 case "orbit": return "first " + c + "orbit of " + b;
-                case "flyby": return "first " + c + "flyby of " + b;
+                case "flyby":
+                    if (body == "Sun" || body == "Kerbol") return crewed ? "first crew to leave Kerbin for an orbit of their own around the Sun" : "first craft to leave Kerbin for an orbit of its own around the Sun";
+                    return "first " + c + "flyby of " + b;
                 case "landing": return "first " + c + "landing on " + b;
                 case "splashdown": return "first " + c + "splashdown on " + b;
                 case "escape": return "first craft to escape " + b + "'s gravity";
@@ -173,7 +183,7 @@ namespace KerbalNews
                 case "launch": b = 16; break;
                 case "space": b = 34; break;
                 case "orbit": b = home ? 62 : 56; break;
-                case "flyby": b = 50; break;
+                case "flyby": b = 54; break;
                 case "landing": b = home ? 8 : 66; break;
                 case "splashdown": b = home ? 8 : 62; break;
                 case "escape": b = home ? 30 : 20; break;
@@ -200,8 +210,8 @@ namespace KerbalNews
         {
             double b = BaseScore(kind, body, crewed);
             if (body == Home || body == "" || state == null) return b;
-            int elsewhere = state.Firsts.Count(r => r.Kind == kind && r.Body != body && r.Body != Home && (crewed && CrewSensitive.Contains(kind) ? r.CrewUT >= 0 : r.Done));
-            return b * Math.Max(0.8, 1 - 0.05 * elsewhere);
+            int elsewhere = state.Firsts.Count(r => r.Kind == kind && r.Body != body && r.Body != Home && r.Body != "Sun" && r.Body != "Kerbol" && (crewed && CrewSensitive.Contains(kind) ? r.CrewUT >= 0 : r.Done));
+            return b * Math.Max(0.85, 1 - 0.03 * elsewhere);
         }
 
         public static FirstRecord Find(NewsState state, string kind, string body)
@@ -270,6 +280,8 @@ namespace KerbalNews
                 call.Note = "Not a first: the agency has done this " + (before == 1 ? "once" : before + " times") + " before"
                     + (clock != null ? ", first on " + clock.FormatDate(rec.FirstUT) : "")
                     + (FirstBy(rec) != "" ? " (" + FirstBy(rec) + ")" : "") + ".";
+                if (sensitive && crewed && rec.ProbeUT >= 0 && rec.ProbeUT < rec.CrewUT)
+                    call.Note += " The first crew to do it" + (rec.CrewBy != "" ? " flew " + rec.CrewBy : " did so") + (clock != null ? " on " + clock.FormatDate(rec.CrewUT) : "") + ".";
                 return call;
             }
 
@@ -404,7 +416,7 @@ namespace KerbalNews
         /// reached, orbited, landed on and returned from before this mod was watching, crewed or not. Returns how many
         /// entries it added or moved earlier. Safe to run on every load: it only fills gaps.
         /// </summary>
-        public static int Backfill(NewsState state, DataNode progress)
+        public static int Backfill(NewsState state, DataNode progress, IList<string> worlds = null)
         {
             if (progress == null) return 0;
             int before = Fingerprint(state);
@@ -416,7 +428,9 @@ namespace KerbalNews
                 if (top.Name == "FirstCrewToSurvive") { Mark(state, "launch", Home, true, Done(top), "", CrewOf(top)); continue; }
                 if (top.Name == "ReachedSpace") { Mark(state, "space", Home, false, Done(top), VesselOf(top), null); continue; }
                 if (ProgressKinds.ContainsKey(top.Name) || top.Name.StartsWith("Records") || top.Name == "Science" || top.Name == "CrewRecovery" || top.Name == "TowerBuzz" || top.Name == "POIExploration") continue;
-                // Anything else with child nodes is a world.
+                // A world: it holds achievements of its own, or it is one of this game's bodies (the tree also holds
+                // landmarks and other one-off nodes at this level).
+                if (!top.Nodes.Any(n => ProgressKinds.ContainsKey(n.Name)) && (worlds == null || !worlds.Contains(top.Name))) continue;
                 string body = top.Name;
                 bool any = false;
                 foreach (var n in top.Nodes)
@@ -443,8 +457,10 @@ namespace KerbalNews
                 bool crewVisit = visit != null && visit.CrewUT >= 0 && visit.CrewUT <= ut;
                 bool probeVisit = visit != null && visit.ProbeUT >= 0 && visit.ProbeUT <= ut;
                 // The game keeps one date for a return. It was a crew's if only crews had been there by then (or the game names the crew).
+                // When both had been, the date cannot say whose return it was: both are taken as done.
                 bool crewed = crew.Count > 0 || (crewVisit && !probeVisit);
                 Mark(state, kind, kv.Key, crewed, ut, VesselOf(n), crew);
+                if (crew.Count == 0 && crewVisit && probeVisit) Mark(state, kind, kv.Key, true, ut, "", null);
             }
             // Reaching space with a crew is on file once a crew has orbited.
             var orbit = Find(state, "orbit", Home);
@@ -548,10 +564,10 @@ namespace KerbalNews
                     else if (CrewOnly.Contains(r.Kind)) when = (r.Crew.Count > 0 ? string.Join(" and ", r.Crew.Take(3).ToArray()) + ", " : "") + clock.FormatDate(r.CrewUT);
                     else when = clock.FormatDate(r.FirstUT);
                     string times = r.Times > 1 ? ", " + r.Times + " times in all" : "";
-                    bits.Add(Label(r.Kind) + " (" + when + times + ")");
+                    bits.Add((r.Kind == "flyby" && (body == "Sun" || body == "Kerbol") ? "left Kerbin for solar orbit" : Label(r.Kind)) + " (" + when + times + ")");
                 }
                 sb.AppendLine("- " + body + ": " + string.Join("; ", bits.ToArray()) + ".");
-                if (body != Home && !mine.Any(r => r.CrewUT >= 0)) noCrew.Add(The(body));
+                if (body != Home && body != "Sun" && body != "Kerbol" && !mine.Any(r => r.CrewUT >= 0)) noCrew.Add(The(body));
             }
             if (noCrew.Count > 0) sb.AppendLine("- No kerbal has yet been to: " + string.Join(", ", noCrew.ToArray()) + " (probes only).");
             if (worlds != null)

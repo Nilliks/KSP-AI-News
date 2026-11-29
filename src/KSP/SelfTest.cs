@@ -97,6 +97,7 @@ namespace KerbalNews.KSP
             yield return WikiCheck(sys, br, now);
             yield return KmailCheck(sys, br, now);
             MiningCheck(sys, now);
+            FirstsCheck(sys);
             // Act() fills the form fields of the page on screen, so go back to the article first.
             yield return Go(Sites.ArticleUrl(top));
 

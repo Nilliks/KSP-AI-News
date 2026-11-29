@@ -274,7 +274,9 @@ namespace Contracts
 }
 public static class AssemblyLoader { public class LoadedAssembly { public System.Reflection.Assembly assembly; } public static List<LoadedAssembly> loadedAssemblies; }
 
-public class ProgressNode { public string Id; }
+public class ProgressNode { public string Id; public bool IsCompleteManned, IsCompleteUnmanned; }
+public class ProgressTree { public void Save(ConfigNode n) { } }
+public class ProgressTracking : ScenarioModule { public static ProgressTracking Instance; public ProgressTree achievementTree; }
 public struct Vector3d
 {
     public double x, y, z;
