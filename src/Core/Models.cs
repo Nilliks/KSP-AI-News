@@ -43,6 +43,10 @@ namespace KerbalNews
         public bool Crewed { get { return Crew.Count > 0; } }
         /// <summary>0-100, set by the significance model when the event is ingested.</summary>
         public double Significance;
+        /// <summary>Set when this event was a genuine first, as a phrase: "first crewed landing on the Mun". Empty otherwise.</summary>
+        public string First = "";
+        /// <summary>One sentence of context for the press: why it is a first, or how often it has been done before.</summary>
+        public string FirstNote = "";
 
         public void Save(DataNode n)
         {
@@ -57,6 +61,8 @@ namespace KerbalNews
             n.Add("significance", Significance);
             if (Title != "") n.AddText("title", Title);
             if (Weight > 0) n.Add("weight", Weight);
+            if (First != "") n.AddText("first", First);
+            if (FirstNote != "") n.AddText("firstNote", FirstNote);
         }
 
         public static NewsEvent Load(DataNode n)
@@ -73,6 +79,8 @@ namespace KerbalNews
                 Significance = n.GetDouble("significance"),
                 Title = n.GetText("title"),
                 Weight = n.GetDouble("weight"),
+                First = n.GetText("first"),
+                FirstNote = n.GetText("firstNote"),
             };
             foreach (var c in n.GetAll("crew")) e.Crew.Add(TextCodec.Decode(c));
             return e;
@@ -175,6 +183,41 @@ namespace KerbalNews
         public List<NewsEvent> Events = new List<NewsEvent>();
 
         public bool HasEvent(string type) { return Events.Any(e => e.Type == type); }
+
+        /// <summary>For follow-up coverage of a big first (Kind "tip", Special "wave"): the story it follows.</summary>
+        public string WaveOf = "";
+
+        /// <summary>The events in this story that were historic firsts (see Firsts.BigScore), biggest first. Empty for follow-ups, tips and features.</summary>
+        public List<NewsEvent> BigFirsts
+        {
+            get
+            {
+                if (Kind != "mission" && Kind != "milestone") return new List<NewsEvent>();
+                return Events.Where(e => e.First != "" && e.Significance >= Firsts.BigScore).OrderByDescending(e => e.Significance).ToList();
+            }
+        }
+
+        /// <summary>The historic first this story is about, as "the first crewed landing on the Mun"; "" when it holds none.</summary>
+        public string FirstWhat
+        {
+            get { var b = BigFirsts; return b.Count == 0 ? "" : "the " + b[0].First; }
+        }
+
+        /// <summary>
+        /// Full names of the kerbals who made this story's historic first: those who walked on the surface first, then the
+        /// rest of the crew aboard. Never null; empty when there is no big first or it was uncrewed. A kerbal may have died since.
+        /// </summary>
+        public List<string> FirstCrew
+        {
+            get
+            {
+                var b = BigFirsts;
+                var names = new List<string>();
+                foreach (var e in b.Where(e => e.First.Contains("walk on")).Concat(b.Where(e => !e.First.Contains("walk on"))))
+                    foreach (var c in e.Crew) if (!names.Contains(c)) names.Add(c);
+                return names;
+            }
+        }
         public string Title
         {
             get
@@ -196,6 +239,7 @@ namespace KerbalNews
             if (ReleaseId != "") n.Add("release", ReleaseId);
             n.Add("fillerOutlet", FillerOutlet);
             if (Special != "") n.Add("special", Special);
+            if (WaveOf != "") n.Add("waveOf", WaveOf);
             if (Kind == "tip") { n.Add("tipKind", TipKind); n.AddText("tipHeadline", TipHeadline); n.AddText("tipBody", TipBody); n.Add("deal", DealId); }
             n.Add("created", CreatedUT);
             n.Add("publish", PublishUT);
@@ -219,6 +263,7 @@ namespace KerbalNews
                 ReleaseId = n.Get("release", ""),
                 FillerOutlet = n.Get("fillerOutlet", ""),
                 Special = n.Get("special", ""),
+                WaveOf = n.Get("waveOf", ""),
                 TipKind = n.Get("tipKind", ""),
                 TipHeadline = n.GetText("tipHeadline"),
                 TipBody = n.GetText("tipBody"),
@@ -731,6 +776,12 @@ namespace KerbalNews
         }
         /// <summary>Running archive summary of older news and lore (context compression).</summary>
         public List<string> Records = new List<string>();
+        /// <summary>What the program has achieved, per world and kind, crewed and uncrewed: how the press knows a first from a repeat.</summary>
+        public List<FirstRecord> Firsts = new List<FirstRecord>();
+        /// <summary>The firsts list was filled in from this save's own news history (once, for saves from before it existed).</summary>
+        public bool FirstsSeeded;
+        /// <summary>Not saved: the worlds of this solar system, in order, so the press knows where nobody has been.</summary>
+        public List<string> Worlds = new List<string>();
         public string MemorySummary = "";
         public double MemoryUpToUT = -1;
         public string ProfileSummary = "";
@@ -873,6 +924,8 @@ namespace KerbalNews
             foreach (var v in SharedVessels) n.Add("sharedVessel", v);
             n.AddText("memory", MemorySummary);
             foreach (var r in Records) n.AddText("record", r);
+            n.Add("firstsSeeded", FirstsSeeded);
+            foreach (var f in Firsts) f.Save(n.AddNode("FIRST"));
             n.Add("memoryUpTo", MemoryUpToUT);
             n.AddText("profileSummary", ProfileSummary);
             n.Add("profileHash", ProfileSummaryHash);
@@ -983,6 +1036,8 @@ namespace KerbalNews
             foreach (var v in n.GetAll("sharedVessel")) s.SharedVessels.Add(v);
             s.MemorySummary = n.GetText("memory");
             foreach (var r in n.GetAll("record")) s.Records.Add(TextCodec.Decode(r));
+            s.FirstsSeeded = n.GetBool("firstsSeeded");
+            foreach (var fn in n.GetNodes("FIRST")) s.Firsts.Add(FirstRecord.Load(fn));
             s.MemoryUpToUT = n.GetDouble("memoryUpTo", -1);
             s.ProfileSummary = n.GetText("profileSummary");
             s.ProfileSummaryHash = n.Get("profileHash", "");
