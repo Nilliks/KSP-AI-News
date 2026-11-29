@@ -298,7 +298,7 @@ namespace KerbalNews.KSP
             // The memory watch: one full count in flight, what it found and what the count cost.
             yield return sys.StartCoroutine(MemoryWatch.Census("self-test"));
             foreach (var line in MemoryWatch.LastReport) Log("    memory: " + line);
-            Check(MemoryWatch.Censuses > 0 && MemoryWatch.LastReport.Count > 0 && MemoryWatch.LastReport[0].Contains("Pictures"), "memory: the game's memory was counted by owner (longest pause " + MemoryWatch.LastCensusMs.ToString("0") + " ms)");
+            Check(MemoryWatch.Censuses > 0 && MemoryWatch.LastReport.Count > 0 && MemoryWatch.LastReport[0].Contains("pictures"), "memory: the game's memory was counted by owner (longest pause " + MemoryWatch.LastCensusMs.ToString("0") + " ms)");
             Check(MemoryWatch.LastCensusMs < 500, "memory: the count pauses the game for less than half a second (" + MemoryWatch.LastCensusMs.ToString("0") + " ms)");
             Check(s.Scene == "flight" && s.Body == "Kerbin" && s.Parts > 5 && s.Speed > 10, "eng: flight data (" + s.Situation + ", " + s.Altitude.ToString("0") + " m, " + s.Speed.ToString("0") + " m/s)");
             Check(s.DeltaVReady && s.Stages.Count > 0 && s.TotalDvActual > 100, "eng: flight delta-v by stage (" + s.Stages.Count + " stages, " + s.TotalDvActual.ToString("0") + " m/s actual)");

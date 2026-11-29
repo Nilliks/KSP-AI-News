@@ -87,67 +87,109 @@ namespace KerbalNews.KSP
                 try { s.Graphics = Profiler.GetAllocatedMemoryForGraphicsDriver(); } catch (Exception) { }
                 try { s.VideoCard = (long)SystemInfo.graphicsMemorySize * MB; } catch (Exception) { }
                 Craft(s);
+                double o0 = watch.Elapsed.TotalMilliseconds;
                 Owners();
+                worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds - o0);
             }
             catch (Exception e) { failed = true; Debug.LogWarning("[KerbalNews] Memory count: " + e.Message); }
             if (failed) { counting = false; yield break; }
 
-            t0 = watch.Elapsed.TotalMilliseconds;
-            try
-            {
-                foreach (var t in Resources.FindObjectsOfTypeAll<Texture>())
-                {
-                    if (t == null) continue;
-                    bool rt = t is RenderTexture;
-                    long bytes = Profiler.GetRuntimeMemorySizeLong(t);
-                    if (bytes <= 0) bytes = (long)t.width * t.height * 4;
-                    s.Add(rt ? "render textures" : "textures", OwnerOf(t, "unnamed " + t.width + "x" + t.height), bytes);
-                }
-            }
-            catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (pictures): " + e.Message); }
-            worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds - t0);
-            yield return null;
+            // Each kind: one call to list the objects (a single pause we cannot split), then the sizing in slices of a
+            // few milliseconds a frame so the game keeps running.
+            var timing = new System.Text.StringBuilder();
+            Texture[] textures = null; Mesh[] meshes = null; AudioClip[] clips = null; MonoBehaviour[] scripts = null;
 
             t0 = watch.Elapsed.TotalMilliseconds;
-            try
-            {
-                foreach (var m in Resources.FindObjectsOfTypeAll<Mesh>())
-                    if (m != null) s.Add("meshes", OwnerOf(m, "unnamed"), Profiler.GetRuntimeMemorySizeLong(m));
-            }
-            catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (shapes): " + e.Message); }
-            worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds - t0);
+            try { textures = Resources.FindObjectsOfTypeAll<Texture>(); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (pictures): " + e.Message); }
+            worst = Math.Max(worst, Note(timing, "list pictures", textures != null ? textures.Length : 0, watch.Elapsed.TotalMilliseconds - t0));
             yield return null;
-
-            t0 = watch.Elapsed.TotalMilliseconds;
-            try
-            {
-                foreach (var a in Resources.FindObjectsOfTypeAll<AudioClip>())
-                    if (a != null) s.Add("sounds", OwnerOf(a, "unnamed"), Profiler.GetRuntimeMemorySizeLong(a));
-            }
-            catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (sounds): " + e.Message); }
-            worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds - t0);
-            yield return null;
-
-            if (!skipScripts)
+            for (int i = 0; textures != null && i < textures.Length; )
             {
                 t0 = watch.Elapsed.TotalMilliseconds;
                 try
                 {
-                    foreach (var b in Resources.FindObjectsOfTypeAll<MonoBehaviour>())
+                    for (; i < textures.Length && watch.Elapsed.TotalMilliseconds - t0 < SliceMs; i++)
                     {
-                        if (b == null) continue;
-                        var type = b.GetType();
-                        string dll;
-                        if (!scriptDll.TryGetValue(type, out dll)) scriptDll[type] = dll = type.Assembly.GetName().Name;
-                        int n; s.Scripts.TryGetValue(dll, out n); s.Scripts[dll] = n + 1;
+                        var t = textures[i];
+                        if (t == null) continue;
+                        long bytes = Profiler.GetRuntimeMemorySizeLong(t);
+                        if (bytes <= 0) bytes = (long)t.width * t.height * 4;
+                        s.Add(t is RenderTexture ? "render textures" : "textures", OwnerOf(t, "unnamed " + t.width + "x" + t.height), bytes);
                     }
                 }
-                catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (scripts): " + e.Message); }
-                double took = watch.Elapsed.TotalMilliseconds - t0;
-                worst = Math.Max(worst, took);
-                // Counting script objects is the slow part on a big install; if it shows, leave it out from now on.
-                if (took > 250) skipScripts = true;
+                catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (pictures): " + e.Message); i++; }
+                worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds - t0);
+                yield return null;
             }
+            textures = null;
+
+            t0 = watch.Elapsed.TotalMilliseconds;
+            try { meshes = Resources.FindObjectsOfTypeAll<Mesh>(); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (shapes): " + e.Message); }
+            worst = Math.Max(worst, Note(timing, "list shapes", meshes != null ? meshes.Length : 0, watch.Elapsed.TotalMilliseconds - t0));
+            yield return null;
+            for (int i = 0; meshes != null && i < meshes.Length; )
+            {
+                t0 = watch.Elapsed.TotalMilliseconds;
+                try
+                {
+                    for (; i < meshes.Length && watch.Elapsed.TotalMilliseconds - t0 < SliceMs; i++)
+                        if (meshes[i] != null) s.Add("meshes", OwnerOf(meshes[i], "unnamed"), Profiler.GetRuntimeMemorySizeLong(meshes[i]));
+                }
+                catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (shapes): " + e.Message); i++; }
+                worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds - t0);
+                yield return null;
+            }
+            meshes = null;
+
+            t0 = watch.Elapsed.TotalMilliseconds;
+            try { clips = Resources.FindObjectsOfTypeAll<AudioClip>(); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (sounds): " + e.Message); }
+            worst = Math.Max(worst, Note(timing, "list sounds", clips != null ? clips.Length : 0, watch.Elapsed.TotalMilliseconds - t0));
+            yield return null;
+            for (int i = 0; clips != null && i < clips.Length; )
+            {
+                t0 = watch.Elapsed.TotalMilliseconds;
+                try
+                {
+                    for (; i < clips.Length && watch.Elapsed.TotalMilliseconds - t0 < SliceMs; i++)
+                        if (clips[i] != null) s.Add("sounds", OwnerOf(clips[i], "unnamed"), Profiler.GetRuntimeMemorySizeLong(clips[i]));
+                }
+                catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (sounds): " + e.Message); i++; }
+                worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds - t0);
+                yield return null;
+            }
+            clips = null;
+
+            if (!skipScripts)
+            {
+                t0 = watch.Elapsed.TotalMilliseconds;
+                try { scripts = Resources.FindObjectsOfTypeAll<MonoBehaviour>(); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (scripts): " + e.Message); }
+                double took = Note(timing, "list scripts", scripts != null ? scripts.Length : 0, watch.Elapsed.TotalMilliseconds - t0);
+                worst = Math.Max(worst, took);
+                // Listing every script object is one pause that cannot be split; if it shows, leave it out from now on.
+                if (took > 150) skipScripts = true;
+                yield return null;
+                for (int i = 0; scripts != null && i < scripts.Length; )
+                {
+                    t0 = watch.Elapsed.TotalMilliseconds;
+                    try
+                    {
+                        for (; i < scripts.Length && watch.Elapsed.TotalMilliseconds - t0 < SliceMs; i++)
+                        {
+                            var b = scripts[i];
+                            if (b == null) continue;
+                            var type = b.GetType();
+                            string dll;
+                            if (!scriptDll.TryGetValue(type, out dll)) scriptDll[type] = dll = type.Assembly.GetName().Name;
+                            int n; s.Scripts.TryGetValue(dll, out n); s.Scripts[dll] = n + 1;
+                        }
+                    }
+                    catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory count (scripts): " + e.Message); i++; }
+                    worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds - t0);
+                    yield return null;
+                }
+                scripts = null;
+            }
+            LastTiming = timing.ToString();
 
             try
             {
@@ -155,7 +197,7 @@ namespace KerbalNews.KSP
                 Censuses++;
                 LastReport.Clear();
                 var lines = MemoryLedger.Holders(s);
-                lines[0] += " Counted because: " + why + " (the count's longest pause was " + worst.ToString("0") + " ms).";
+                lines[0] += " Counted because: " + why + " (the count's longest pause was " + worst.ToString("0") + " ms: " + LastTiming + ").";
                 // Growth since the last count, and since this scene's first count when that is a different one.
                 lines.AddRange(MemoryLedger.Growth(last, s));
                 if (sceneBase != null && sceneBase != last)
@@ -170,6 +212,16 @@ namespace KerbalNews.KSP
             }
             catch (Exception e) { Debug.LogWarning("[KerbalNews] Memory report: " + e.Message); }
             counting = false;
+        }
+
+        const double SliceMs = 4;
+        /// <summary>What each listing call cost in the last count ("list pictures 31000 in 80 ms; ...").</summary>
+        public static string LastTiming { get; private set; }
+        static double Note(System.Text.StringBuilder sb, string what, int count, double ms)
+        {
+            if (sb.Length > 0) sb.Append("; ");
+            sb.Append(what).Append(' ').Append(count).Append(" in ").Append(ms.ToString("0")).Append(" ms");
+            return ms;
         }
 
         static string SceneName()
