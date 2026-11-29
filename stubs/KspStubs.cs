@@ -78,7 +78,7 @@ namespace UnityEngine
     }
     public static class ColorUtility { public static bool TryParseHtmlString(string s, out Color c) { c = new Color(); return true; } public static string ToHtmlStringRGB(Color c) { return ""; } }
     public enum TextureFormat { ARGB32, RGB24, RGBA32 }
-    public static class SystemInfo { public static bool supportsAsyncGPUReadback { get { return false; } } }
+    public static class SystemInfo { public static bool supportsAsyncGPUReadback { get { return false; } } public static int graphicsMemorySize { get { return 0; } } }
     public class Texture : Object { public int width, height; public TextureWrapMode wrapMode; public FilterMode filterMode; }
     public enum TextureWrapMode { Repeat, Clamp }
     public enum FilterMode { Point, Bilinear, Trilinear }

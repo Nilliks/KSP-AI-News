@@ -42,7 +42,10 @@ public static class MemoryLedgerTests
         string heap = string.Join("\n", MemoryLedger.Growth(e, f).ToArray());
         Assert(heap.Contains("C# data") && heap.Contains("SomeMod.dll +89900"), "heap growth points at the script pile-up: " + heap);
 
+        b.VideoCard = 8 * GB;
+        Assert(MemoryLedger.Holders(b).Any(l => l.Contains("The graphics card has 8.0 GB") && l.Contains("spills into system memory")), "more pictures than the card holds is called out");
+        b.VideoCard = 0;
         Assert(MemoryLedger.Growth(a, Sample(5, "flight", 10 * GB + 100 * MB)).Count == 0, "small changes say nothing");
-        Assert(MemoryLedger.Holders(b)[0].Contains("30.0 GB") && MemoryLedger.Holders(b)[1].Contains("Parallax render textures 13.7 GB (700)"), "the standing picture lists the biggest holders: " + string.Join(" / ", MemoryLedger.Holders(b).ToArray()));
+        Assert(MemoryLedger.Holders(b)[0].Contains("30.0 GB of system memory") && MemoryLedger.Holders(b)[1].Contains("Parallax render textures 13.7 GB (700)"), "the standing picture lists the biggest holders: " + string.Join(" / ", MemoryLedger.Holders(b).ToArray()));
     }
 }

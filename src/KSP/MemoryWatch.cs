@@ -12,13 +12,13 @@ namespace KerbalNews.KSP
     /// Watches the game's memory and, when it grows a lot, counts what is in it and says in the log who most likely owns
     /// the growth, whichever mod that is. Reading the total is nearly free and happens twice a minute. The count itself
     /// (every picture, shape, sound and script object) costs a short hitch, so it only runs once to set a baseline in
-    /// each scene and again when the total has grown by more than a gigabyte and a half, one kind of object per frame.
+    /// each session and again when the total has grown by more than two gigabytes, one kind of object per frame.
     /// </summary>
     public static class MemoryWatch
     {
         const long MB = 1024L * 1024, GB = 1024L * MB;
         const float TotalEvery = 30, LineEvery = 300, SettleSeconds = 60, CensusGap = 120;
-        const long GrowthForCensus = 3 * GB / 2;
+        const long GrowthForCensus = 2 * GB;
 
         static float nextTotal, lastLine, sceneSince, lastCensusAt = -1000;
         static GameScenes scene = (GameScenes)(-1);
@@ -48,11 +48,12 @@ namespace KerbalNews.KSP
             {
                 lastLine = now;
                 Debug.Log("[KerbalNews] Memory: the game holds " + MemoryLedger.Size(process) + " (" + MemoryLedger.Size(working) + " in active use), C# heap of all mods " + MemoryLedger.Size(Profiler.GetMonoHeapSizeLong())
-                    + (last != null ? ", " + MemoryLedger.Size(process - last.Process) + " more than at the last count (" + last.Clock + ")" : "") + ". Ours: " + ours + ".");
+                    + (last != null ? ", " + MemoryLedger.Size(Math.Abs(process - last.Process)) + (process >= last.Process ? " more" : " less") + " than at the last count (" + last.Clock + ")" : "") + ". Ours: " + ours + ".");
             }
             if (counting || host == null || process <= 0) return;
             if (now - sceneSince < SettleSeconds || now - lastCensusAt < CensusGap) return;
-            bool baseline = sceneBase == null;
+            // One baseline for the session (the count is a short hitch, so not one per scene); after that only growth triggers it.
+            bool baseline = last == null && scene != GameScenes.LOADING && scene != GameScenes.MAINMENU;
             bool grew = last != null && process - last.Process >= GrowthForCensus;
             if (baseline || grew) host.StartCoroutine(Census(grew ? "memory grew " + MemoryLedger.Size(process - last.Process) + " since " + last.Clock : "first count in this scene"));
         }
@@ -84,6 +85,7 @@ namespace KerbalNews.KSP
                 s.Unity = Profiler.GetTotalAllocatedMemoryLong(); s.UnityReserved = Profiler.GetTotalReservedMemoryLong();
                 s.Managed = Profiler.GetMonoUsedSizeLong(); s.ManagedHeap = Profiler.GetMonoHeapSizeLong();
                 try { s.Graphics = Profiler.GetAllocatedMemoryForGraphicsDriver(); } catch (Exception) { }
+                try { s.VideoCard = (long)SystemInfo.graphicsMemorySize * MB; } catch (Exception) { }
                 Craft(s);
                 Owners();
             }
@@ -179,6 +181,7 @@ namespace KerbalNews.KSP
                 case GameScenes.SPACECENTER: return "the space centre";
                 case GameScenes.TRACKSTATION: return "the tracking station";
                 case GameScenes.MAINMENU: return "the main menu";
+                case GameScenes.LOADING: return "the loading screen";
                 default: return HighLogic.LoadedScene.ToString().ToLowerInvariant();
             }
         }

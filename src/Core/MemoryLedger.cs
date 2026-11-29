@@ -15,6 +15,8 @@ namespace KerbalNews
         public string Clock = "", Scene = "";
         public long Process, WorkingSet, Unity, UnityReserved, Managed, ManagedHeap, Graphics;
         public int Vessels, Parts;
+        /// <summary>The graphics card's own memory, 0 when unknown.</summary>
+        public long VideoCard;
         public readonly Dictionary<string, MemGroup> Groups = new Dictionary<string, MemGroup>();
         /// <summary>Live script objects by the DLL they come from (a count, not a size).</summary>
         public readonly Dictionary<string, int> Scripts = new Dictionary<string, int>();
@@ -76,9 +78,13 @@ namespace KerbalNews
         public static List<string> Holders(MemSample s, int top = 8)
         {
             var lines = new List<string>();
-            lines.Add("Memory census at " + s.Clock + " (" + s.Scene + ", " + s.Vessels + " craft, " + s.Parts + " loaded parts): the game holds " + Size(s.Process) + " (" + Size(s.WorkingSet) + " in active use). "
-                + "Pictures " + Size(s.Of("textures")) + ", render targets " + Size(s.Of("render textures")) + ", 3D shapes " + Size(s.Of("meshes")) + ", sounds " + Size(s.Of("sounds"))
-                + ", C# heap of all mods " + Size(s.ManagedHeap) + ", graphics driver " + Size(s.Graphics) + ", outside the game engine " + Size(Outside(s)) + ".");
+            long video = s.Of("textures") + s.Of("render textures") + s.Of("meshes");
+            lines.Add("Memory census at " + s.Clock + " (" + s.Scene + ", " + s.Vessels + " craft, " + s.Parts + " loaded parts): the game holds " + Size(s.Process) + " of system memory. "
+                + "Loaded for the graphics card: pictures " + Size(s.Of("textures")) + ", render targets " + Size(s.Of("render textures")) + ", 3D shapes " + Size(s.Of("meshes"))
+                + " (these live mostly on the graphics card, so they do not add up to the system figure). Sounds " + Size(s.Of("sounds")) + ", C# heap of all mods " + Size(s.ManagedHeap)
+                + (s.Graphics > 0 ? ", graphics driver " + Size(s.Graphics) : "") + (Outside(s) > 0 ? ", outside the game engine " + Size(Outside(s)) : "") + ".");
+            if (s.VideoCard > 0 && video > s.VideoCard)
+                lines.Add("The graphics card has " + Size(s.VideoCard) + " but " + Size(video) + " of pictures and shapes are loaded for it. What does not fit spills into system memory and is swapped in and out, which costs speed and makes the game's memory climb as you visit new places.");
             var big = s.Groups.Values.OrderByDescending(g => g.Bytes).Take(top).Where(g => g.Bytes >= 50 * MB).ToList();
             if (big.Count > 0) lines.Add("Biggest holders: " + string.Join("; ", big.Select(g => g.Owner + " " + g.Kind + " " + Size(g.Bytes) + " (" + g.Count + ")").ToArray()) + ".");
             return lines;
@@ -97,7 +103,7 @@ namespace KerbalNews
             int mins = (int)Math.Max(1, Math.Round(now.Minutes - before.Minutes));
             bool sameScene = before.Scene == now.Scene;
             lines.Add("Memory grew " + Size(grew) + " in " + mins + " min, from " + Size(before.Process) + " at " + before.Clock + " (" + before.Scene + ") to " + Size(now.Process) + " at " + now.Clock + " (" + now.Scene + "). "
-                + (sameScene ? "The scene did not change, so this is something building up or loading as you play." : "Part of this is the " + now.Scene + " scene loading; what matters is whether it keeps growing after that.")
+                + (sameScene ? "The scene did not change, so this is something building up or loading as you play." : "Part of this is " + now.Scene + " loading; what matters is whether it keeps growing after that.")
                 + (now.Parts != before.Parts ? " Loaded parts went from " + before.Parts + " to " + now.Parts + "." : ""));
 
             // Where the growth sits, by kind.
