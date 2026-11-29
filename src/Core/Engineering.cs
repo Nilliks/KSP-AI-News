@@ -352,7 +352,9 @@ namespace KerbalNews
                 // The menu of changes and what each part can be told to do, when the director is asking for a change.
                 if (WorkOrders.Wanted(string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()), EngInFlight(snap.Scene)))
                 {
-                    sb.AppendLine(WorkOrders.Handbook(snap.Sheet, 5200, question)); sb.AppendLine(Programs.Handbook(snap.Sheet, EngProgramsOn(snap)));
+                    // "Can you set them to 0?": what "them" is was said a message or two ago, so the last few lines of the chat count too.
+                    string about = question + " " + string.Join(" ", State.EngChat.Skip(Math.Max(0, State.EngChat.Count - 4)).Select(m => m.Text).ToArray());
+                    sb.AppendLine(WorkOrders.Handbook(snap.Sheet, 5200, about)); sb.AppendLine(Programs.Handbook(snap.Sheet, EngProgramsOn(snap)));
                     string nodes = WorkNodes.Handbook(snap);
                     if (nodes != "") sb.AppendLine(nodes);
                     string asking = string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()).ToLowerInvariant();

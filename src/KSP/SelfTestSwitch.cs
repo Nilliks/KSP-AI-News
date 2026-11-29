@@ -214,6 +214,21 @@ namespace KerbalNews.KSP
             CraftSheet sheet = null;
             yield return LoadCraft(craft, x => sheet = x);
             if (sheet == null) { Check(false, tag + "Test Driller could not be read"); yield break; }
+            // The director's heat question: his radiators sit on the reactor's loop and must be counted there.
+            try
+            {
+                var heat = ModKnowledge.Heat(sheet);
+                foreach (var l in heat.Lines) Log("  switch heat: " + l.Text);
+                var rad = sheet.Parts.FirstOrDefault(p => p.Title.Contains("GR-25"));
+                var loopSet = rad != null ? rad.Settings.FirstOrDefault(x => x.Label.Contains("Loop")) : null;
+                if (rad != null)
+                {
+                    Check(!heat.Lines.Any(l => l.Text.Contains("no radiator")) && heat.Lines.Any(l => l.Text.StartsWith("On Loop") && l.Text.Contains("GR-25")), "switch heat: the GR-25 radiators are counted on the loop they are on (rating " + heat.Rating + ")");
+                    Check(loopSet != null, "switch heat: Loop ID is a setting the workshop can change on the radiators" + (loopSet != null ? " (\"" + loopSet.Label + "\": " + loopSet.Range + ", now " + loopSet.Value + ")" : " (settings: " + string.Join(", ", rad.Settings.Select(x => x.Label).ToArray()) + ")"));
+                }
+                else Log("  switch heat: no GR-25 radiator on this craft, heat check not judged");
+            }
+            catch (Exception e) { Check(false, "switch heat: threw " + e); }
             var drill = sheet.Parts.FirstOrDefault(p => p.Title.Contains("Drill-O-Matic Junior")) ?? sheet.Parts.FirstOrDefault(p => p.Settings.Any(s => s.Options.Any(o => o.Contains("Platinoid"))));
             if (drill == null) { Check(false, tag + "no drill on Test Driller (" + string.Join(", ", sheet.Parts.Select(p => p.Title).Distinct().Take(30).ToArray()) + ")"); yield break; }
             Log("  " + tag + drill.Title + " settings: " + string.Join("; ", drill.Settings.Select(s => s.Label + " (" + s.Range + ", now " + s.Value + ")").ToArray()));
