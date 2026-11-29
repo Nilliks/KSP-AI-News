@@ -324,7 +324,7 @@ namespace KerbalNews.Web
             m["reporter"] = a.Reporter;
             m["date"] = Date(a.PublishedUT);
             m["kind"] = a.Kind;
-            m["kindLabel"] = KindLabel(a.Kind);
+            m["kindLabel"] = a.Tags.Contains(NewsEngine.PhotoTag) ? "In pictures" : KindLabel(a.Kind);
             m["tier"] = Tier(a.Significance);
             m["unread"] = !a.Read;
             m["lead"] = paras.Count > 0 ? Clip(paras[0], 240) : "";

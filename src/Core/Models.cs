@@ -161,6 +161,8 @@ namespace KerbalNews
         /// <summary>Not saved: the Kmail this story brings, written in the same call as the coverage.</summary>
         public List<MailMsg> PlannedMail;
         public string DealId = "";
+        /// <summary>Gallery photos this story is about (a story on a released picture). They run with its articles.</summary>
+        public List<string> Shots = new List<string>();
         public double CreatedUT;
         public double PublishUT;
         public string Status = StoryStatus.Pending;
@@ -196,6 +198,7 @@ namespace KerbalNews
             if (ReleaseId != "") n.Add("release", ReleaseId);
             n.Add("fillerOutlet", FillerOutlet);
             if (Special != "") n.Add("special", Special);
+            foreach (var id in Shots) n.Add("photo", id);
             if (Kind == "tip") { n.Add("tipKind", TipKind); n.AddText("tipHeadline", TipHeadline); n.AddText("tipBody", TipBody); n.Add("deal", DealId); }
             n.Add("created", CreatedUT);
             n.Add("publish", PublishUT);
@@ -232,6 +235,7 @@ namespace KerbalNews
                 Significance = n.GetDouble("significance"),
                 Craft = CraftSnapshot.Load(n.GetNode("CRAFT")),
             };
+            foreach (var id in n.GetAll("photo")) s.Shots.Add(id);
             foreach (var en in n.GetNodes("EVENT")) s.Events.Add(NewsEvent.Load(en));
             return s;
         }
@@ -383,6 +387,14 @@ namespace KerbalNews
         public string Look = "";
         /// <summary>Not saved: looks tried this session.</summary>
         public int LookTries;
+        /// <summary>In the gallery's Trash: hidden from the press and every list, but restorable.</summary>
+        public bool Deleted;
+        public double DeletedUT;
+        /// <summary>
+        /// The trash was emptied. Only this stub stays, so a newspaper that printed the picture can still credit it and
+        /// an imported screenshot is not imported again. The file stays on disk only while something still shows it.
+        /// </summary>
+        public bool Purged;
         public List<Comment> Comments = new List<Comment>();
 
         public void Save(DataNode n)
@@ -391,12 +403,13 @@ namespace KerbalNews
             n.AddText("caption", Caption); n.Add("public", Public); n.Add("released", ReleasedUT);
             if (Source != "") { n.Add("source", Source); n.Add("kind", Kind); n.AddText("credit", Credit); }
             if (Look != "") n.AddText("look", Look);
+            if (Deleted) { n.Add("deleted", true); n.Add("deletedUT", DeletedUT); if (Purged) n.Add("purged", true); }
             foreach (var c in Comments) c.Save(n.AddNode("COMMENT"));
         }
 
         public static GalleryShot Load(DataNode n)
         {
-            var g = new GalleryShot { Id = n.Get("id", ""), File = n.Get("file", ""), UT = n.GetDouble("ut"), VesselId = n.Get("vessel", ""), VesselName = n.GetText("vesselName"), Body = n.Get("body", ""), Situation = n.Get("situation", ""), Caption = n.GetText("caption"), Public = n.GetBool("public"), ReleasedUT = n.GetDouble("released"), Source = n.Get("source", ""), Kind = n.Get("kind", ""), Credit = n.GetText("credit"), Look = n.GetText("look") };
+            var g = new GalleryShot { Id = n.Get("id", ""), File = n.Get("file", ""), UT = n.GetDouble("ut"), VesselId = n.Get("vessel", ""), VesselName = n.GetText("vesselName"), Body = n.Get("body", ""), Situation = n.Get("situation", ""), Caption = n.GetText("caption"), Public = n.GetBool("public"), ReleasedUT = n.GetDouble("released"), Source = n.Get("source", ""), Kind = n.Get("kind", ""), Credit = n.GetText("credit"), Look = n.GetText("look"), Deleted = n.GetBool("deleted"), DeletedUT = n.GetDouble("deletedUT"), Purged = n.GetBool("purged") };
             foreach (var cn in n.GetNodes("COMMENT")) g.Comments.Add(Comment.Load(cn));
             return g;
         }

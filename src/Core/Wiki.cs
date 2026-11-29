@@ -347,7 +347,7 @@ namespace KerbalNews
             }
             if (p.Kind == "craft")
             {
-                var looks = State.Gallery.Where(g => g.Look != "" && (g.Public || g.IsPress) && g.VesselName.Equals(p.Title, StringComparison.OrdinalIgnoreCase)).OrderByDescending(g => g.UT).Take(2).Select(g => g.Look).ToList();
+                var looks = State.Gallery.Where(g => !g.Deleted && g.Look != "" && (g.Public || g.IsPress) && g.VesselName.Equals(p.Title, StringComparison.OrdinalIgnoreCase)).OrderByDescending(g => g.UT).Take(2).Select(g => g.Look).ToList();
                 if (looks.Count > 0) sb.AppendLine("Published photos show: " + string.Join(" | ", looks.ToArray()) + " (you may describe its appearance in Design).");
             }
             if (p.Facts.Count > 0) { sb.AppendLine("What happened:"); foreach (var f in p.Facts.Skip(Math.Max(0, p.Facts.Count - 30))) sb.AppendLine("- " + f); }

@@ -4,15 +4,18 @@
 <div class="wrap">
   {{#result}}<p class="result">{{result}}</p>{{/result}}
   <h2>Released to the public</h2>
-  <div class="grid">{{#public}}<a class="tile" href="{{url}}"><img src="{{src}}" style="width: 100%; aspect-ratio: 16/9"><div class="cap">{{caption}}{{^caption}}{{vessel}}{{/caption}}</div><div class="meta">{{released}} &middot; {{comments}} comments</div></a>{{/public}}</div>
+  <div class="grid">{{#public}}<div class="tile"><a class="pic" href="{{url}}"><img src="{{src}}" style="width: 100%; aspect-ratio: 16/9"><div class="cap">{{caption}}{{^caption}}{{vessel}}{{/caption}}</div><div class="meta">{{released}} &middot; {{comments}} comments</div></a><div class="row">{{#ran}}<span class="used">{{ran}}</span>{{/ran}}{{#notRun}}<span class="meta">Not picked up yet</span>{{/notRun}}<span class="spacer"></span><a class="del" href="action:shot-delete/{{id}}">Delete</a></div></div>{{/public}}</div>
   {{^public}}<p class="muted">Nothing released yet.</p>{{/public}}
   <h2>Private</h2>
-  <div class="grid">{{#private}}<a class="tile" href="{{url}}"><img src="{{src}}" style="width: 100%; aspect-ratio: 16/9"><div class="cap"><span class="badge private">PRIVATE</span> {{vessel}}</div><div class="meta">{{date}}{{#body}} &middot; {{body}}{{/body}}{{#situation}} &middot; {{situation}}{{/situation}}</div></a>{{/private}}</div>
+  <div class="grid">{{#private}}<div class="tile"><a class="pic" href="{{url}}"><img src="{{src}}" style="width: 100%; aspect-ratio: 16/9"><div class="cap"><span class="badge private">PRIVATE</span> {{vessel}}</div><div class="meta">{{date}}{{#body}} &middot; {{body}}{{/body}}{{#situation}} &middot; {{situation}}{{/situation}}</div></a><div class="row"><span class="spacer"></span><a class="del" href="action:shot-delete/{{id}}">Delete</a></div></div>{{/private}}</div>
   {{^private}}<p class="muted">No private shots.</p>{{/private}}
   <h2>Seen by the press</h2>
-  <p class="muted">Long-lens shots outside photographers took of your launches. Newspapers and Snackboard use these.</p>
+  <p class="muted">Long-lens shots outside photographers took of your launches. Newspapers and Snackboard use these. They belong to the press, so they can't be deleted.</p>
   <div class="grid">{{#press}}<a class="tile" href="{{url}}"><img src="{{src}}" style="width: 100%; aspect-ratio: 16/9"><div class="cap">{{caption}}</div><div class="meta">{{date}} &middot; {{credit}}</div></a>{{/press}}</div>
   {{^press}}<p class="muted">No press photos yet. Photographers turn up for launches.</p>{{/press}}
+  {{#trashCount}}<div class="thead"><h2>Trash ({{trashCount}})</h2><a class="del" href="action:shots-empty-trash">Empty trash</a></div>
+  <div class="tnote">Emptying the trash deletes these pictures for good. A picture a newspaper already printed stays in that article.</div>
+  <div class="grid trash">{{#trash}}<div class="tile"><a class="pic" href="{{url}}"><img src="{{src}}" style="width: 100%; aspect-ratio: 16/9"><div class="cap">{{caption}}{{^caption}}{{vessel}}{{/caption}}</div><div class="meta">Deleted {{deletedOn}} &middot; was {{#wasPublic}}public{{/wasPublic}}{{^wasPublic}}private{{/wasPublic}}</div></a><div class="row"><span class="spacer"></span><a href="action:shot-restore/{{id}}">Restore</a></div></div>{{/trash}}</div>{{/trashCount}}
   {{#empty}}<div class="empty">Your gallery is empty. Press {{galleryKey}} to capture the screen.</div>{{/empty}}
 </div>
 </body></html>
