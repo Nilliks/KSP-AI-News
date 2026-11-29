@@ -60,6 +60,11 @@
     {{#day}}<div class="day">{{day}}</div>{{/day}}
     {{#player}}<div class="msg you">{{#lines}}<p>{{.}}</p>{{/lines}}</div>{{/player}}
     {{#crew}}<div class="mrow">{{#faces}}{{> face}}{{/faces}}<div class="msg them"><div class="by"><b>{{who}}</b>{{#whoSub}} · {{whoSub}}{{/whoSub}}</div>{{#lines}}<p>{{.}}</p>{{/lines}}</div></div>{{/crew}}
+    {{#aide}}<div class="mrow">{{#faces}}{{> face}}{{/faces}}<div class="msg them"><div class="by"><b>Petra</b> · Your assistant</div>{{#lines}}<p>{{.}}</p>{{/lines}}</div></div>{{/aide}}
+    {{#aideResult}}<div class="msg done">{{#lines}}<p>{{.}}</p>{{/lines}}</div>{{/aideResult}}
+    {{#proposal}}<div class="msg ask">{{#lines}}<p>{{.}}</p>{{/lines}}
+      {{#pending}}<div class="acts"><a class="yes" href="{{yesUrl}}">Approve</a><a class="no" href="{{noUrl}}">Cancel</a></div>{{/pending}}
+      {{^pending}}<p class="meta">{{stateText}}</p>{{/pending}}</div>{{/proposal}}
     {{#note}}<div class="sysnote">{{#lines}}<p>{{.}}</p>{{/lines}}</div>{{/note}}
   {{/messages}}
   {{#busy}}<div class="status">{{busyText}}</div>{{/busy}}
@@ -89,7 +94,12 @@
   <div class="meta">Older chats are folded into these notes, so memory stays short and cheap. An interviewer meets the same {{first}}: these memories go with them into press interviews, and what they say there comes back here.</div>
   {{/isKerbal}}
   {{#isGroup}}<div class="meta">{{groupNote}}</div>{{/isGroup}}
-  <div class="manage">{{#canHide}}<a class="small" href="{{hideUrl}}">Hide chat</a>{{/canHide}}{{^deleteAsk}}<a class="small" href="action:crew-deleteask">Delete chat</a>{{/deleteAsk}}</div>
+  {{#isPetra}}<div class="lbl">Petra</div>
+  <div class="kbox"><div class="r"><span>Funds</span><b>{{funds}}</b></div>
+    <div class="kl">Spending {{#confirm}}waits for your Approve{{/confirm}}{{^confirm}}happens without asking{{/confirm}}. Change it in <a href="settings.kb">Settings</a>.</div>
+    <div class="kl">This is the same conversation as on her <a href="agency.kb/assistant">Agency page</a>, where her standing orders are. Everything she does is in the <a href="agency.kb/ledger">paper trail</a>.</div></div>
+  <div class="meta">Add a kerbal to bring them into a chat with Petra.</div>{{/isPetra}}
+  <div class="manage">{{#canHide}}<a class="small" href="{{hideUrl}}">Hide chat</a>{{/canHide}}{{#canDelete}}{{^deleteAsk}}<a class="small" href="action:crew-deleteask">Delete chat</a>{{/deleteAsk}}{{/canDelete}}</div>
   {{#deleteAsk}}<div class="blocked">{{deleteNote}} <a class="small" href="{{deleteUrl}}">Yes, delete</a> <a class="small" href="action:crew-deleteask">Keep</a></div>{{/deleteAsk}}
 </div>
 {{/has}}

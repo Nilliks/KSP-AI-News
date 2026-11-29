@@ -451,6 +451,12 @@ namespace KerbalNews.KSP
                     yield return Visit(br, Sites.CrewHost + "/new");
                     Check(br.CurrentPage != null && br.CurrentPage.Html.Contains("crew-start/new") || br.CurrentPage != null && br.CurrentPage.Html.Contains("Pick who this chat is with"), "crew line (flight): the new chat form opens");
                     yield return Shot("flight-crewline-new");
+                    if (eng.Settings.AssistantOn)
+                    {
+                        yield return Visit(br, Sites.CrewPetraUrl);
+                        Check(br.CurrentPage != null && br.CurrentPage.Html.Contains("Your assistant") && br.CurrentPage.Html.Contains("crew-send/"), "crew line (flight): Petra's chat opens on the crew line");
+                        yield return Shot("flight-crewline-petra");
+                    }
                     br.SetWindowForTest(pos0, size0);
                 }
             }

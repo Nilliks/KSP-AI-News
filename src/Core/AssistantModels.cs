@@ -34,7 +34,7 @@ namespace KerbalNews
         public void Save(DataNode n)
         {
             n.Add("id", Id); n.Add("role", Role); n.AddText("text", Text); n.Add("ut", UT);
-            if (Actions != "") { n.AddText("actions", Actions); n.Add("state", State); }
+            if (Actions != "" || State != "") { n.AddText("actions", Actions); n.Add("state", State); }
         }
 
         public static AssistantMessage Load(DataNode n)

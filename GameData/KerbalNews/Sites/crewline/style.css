@@ -96,3 +96,8 @@ a { color: #1a4f8b; }
 .mrow { display: flex; gap: 8px; align-items: flex-start; margin-right: 50px; margin-bottom: 0px; }
 .person { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 13px; }
 .manage { display: flex; gap: 14px; margin-top: 8px; margin-bottom: 6px; }
+.av.pa { background: #1f7a6d; }
+.msg.done { background: #eef3e6; color: #2d4a1d; font-size: 14px; margin-right: 50px; }
+.msg.ask { background: #fff3cd; color: #4a3800; margin-right: 50px; }
+.yes { background: #2f7d32; color: #ffffff; padding: 6px 14px; font-weight: bold; text-decoration: none; }
+.no { background: #a3201c; color: #ffffff; padding: 6px 14px; font-weight: bold; text-decoration: none; }

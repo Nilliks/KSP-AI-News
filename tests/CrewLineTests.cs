@@ -293,14 +293,118 @@ public static class CrewLineTests
         var back = NewsState.Load(n);
         Assert(back.CrewMeta["g:" + key].Title == "Landing crew" && back.CrewMeta["g:" + key].Pinned && back.CrewMeta["g:" + key].Joined.ContainsKey("Bob Kerman") && back.CrewMeta["Bill Kerman"].SeenId != "", "chat names, pins and read marks are saved");
 
-        // Delete asks first, then erases the private chat and its notes.
+        // Delete asks first. It takes the chat off the screen; the kerbal keeps the notes and still has the talk in mind.
         s.Crew["Bill Kerman"].Notes.Add("Year 1, Day 3: wants new struts");
         sites.Render(Sites.CrewUrl("Bill Kerman"));
         sites.Handle("crew-deleteask", null);
         h = sites.Render(Sites.CrewUrl("Bill Kerman")).Html;
         Assert(h.Contains("Yes, delete") && s.Crew["Bill Kerman"].Chat.Count > 0, "delete asks before it erases");
         sites.Handle("crew-delete/Bill%20Kerman", null);
-        Assert(s.Crew["Bill Kerman"].Chat.Count == 0 && s.Crew["Bill Kerman"].Notes.Count == 0, "the chat and its notes are gone");
+        Assert(eng.ChatOf("Bill Kerman").Count == 0 && s.Crew["Bill Kerman"].Notes.Count == 1, "the chat is off the screen, the notes stay");
+        h = sites.Render(Sites.CrewUrl("Bill Kerman")).Html;
+        Assert(!h.Contains("Hello Bill") && h.Contains("still remembers it"), "the deleted lines are not shown");
+        eng.CrewSend("Bill Kerman", "What did I ask you earlier?", Day * 3);
+        Assert(lastBody.Contains("Hello Bill") && lastBody.Contains("wants new struts"), "Bill still has the deleted talk and his notes in mind");
+        n = new DataNode("K2"); s.Save(n);
+        Assert(NewsState.Load(n).Crew["Bill Kerman"].Chat.Count(x => x.State == "gone") >= 2, "the hidden lines are saved with the game");
+    }
+
+    public static void TestPetraIsOnTheCrewLineAndJoinsGroupChats()
+    {
+        var s = new NewsState();
+        int crewCalls = 0, petraCalls = 0;
+        string petraBody = "", crewBody = "";
+        var petraReplies = new Queue<string>();
+        string crewReply = "{\"replies\":[{\"name\":\"Jebediah Kerman\",\"text\":\"Tell them I landed it by hand.\"}],\"remember\":[],\"petra\":false}";
+        var t = new CoreTests.FakeTransport { Responder = r =>
+        {
+            if (r.Body.Contains("You voice a group of kerbals")) { crewCalls++; crewBody = r.Body; return Reply(crewReply); }
+            if (r.Body.Contains("personal assistant")) { petraCalls++; petraBody = r.Body; return Reply(petraReplies.Count > 0 ? petraReplies.Dequeue() : "{\"reply\":\"On it.\"}"); }
+            return CoreTests.AnthropicReply(r);
+        } };
+        var g = CoreTests.OnlineSettings();
+        g.AssistantOn = true; g.AssistantConfirm = true;
+        var eng = new NewsEngine(s, g, t, new SimpleClock(Day));
+        double funds = 500000;
+        eng.FundsAvailable = () => funds;
+        eng.ChangeFunds = (d, why) => funds += d;
+        eng.SeedDeals(3);
+        eng.Tick(0, 0, true);
+        eng.SyncCrew(new CrewProfile { Name = "Jebediah Kerman", Trait = "Pilot", Level = 3, Courage = 0.9, Stupidity = 0.5 });
+        eng.SyncCrew(new CrewProfile { Name = "Bill Kerman", Trait = "Engineer", Level = 2, Courage = 0.4, Stupidity = 0.7 });
+        var sites = SitesFor(eng, Day * 3);
+
+        // Petra is offered in the new chat form, and her chat on the crew line is the same one as on the Agency page.
+        string h = sites.Render(Sites.CrewHost + "/new").Html;
+        Assert(h.Contains("Staff") && h.Contains("crew-pick/" + Uri.EscapeDataString(NewsEngine.PetraId)) && h.Contains(">PK<"), "Petra can be picked for a new chat");
+        sites.Handle("crew-find/new", new Dictionary<string, string> { { "who", "petra" } });
+        var res = sites.Handle("crew-start/new", new Dictionary<string, string> { { "say", "How are we doing for money?" } });
+        Assert(res.Navigate == Sites.CrewPetraUrl && petraCalls == 1 && s.AssistantChat.Count == 2, "one pick opens her chat and asks her");
+        h = sites.Render(Sites.CrewPetraUrl).Html;
+        Assert(!h.Contains("{{") && h.Contains("On it.") && h.Contains("Petra Kerman") && h.Contains("agency.kb/ledger") && !h.Contains("crew-deleteask") && h.Contains("crew-send/" + Uri.EscapeDataString(NewsEngine.PetraId)), "her chat shows on the crew line, with no delete");
+        Assert(sites.Render("agency.kb/assistant").Html.Contains("How are we doing for money?"), "the Agency page shows the same conversation");
+
+        // From her chat: add Jeb. That starts a group chat with the two of them.
+        sites.Handle("crew-addmenu", null);
+        sites.Handle("crew-pick/Jebediah%20Kerman", null);
+        res = sites.Handle("crew-addgo/" + Uri.EscapeDataString(NewsEngine.PetraId), null);
+        string key = s.CrewRooms.Keys.Single();
+        Assert(res.Navigate == Sites.CrewGroupUrl(key) && eng.RoomHasPetra(key) && eng.GroupTitle(key) == "Jebediah, Petra", "a group with Jeb and Petra: " + eng.GroupTitle(key));
+        h = sites.Render(res.Navigate).Html;
+        Assert(!h.Contains("{{") && h.Contains("People (2)") && h.Contains("Use Petra's name") && h.Contains("crew-remove/" + Uri.EscapeDataString("g:" + key + "|" + NewsEngine.PetraId)), "the group page lists Petra and says how to bring her in");
+
+        // A message that is not for her: one call, the kerbal answers, Petra stays out.
+        petraCalls = 0;
+        sites.Handle("crew-send/" + Uri.EscapeDataString("g:" + key), new Dictionary<string, string> { { "say", "Jeb, how did the landing go?" } });
+        Assert(crewCalls == 1 && petraCalls == 0 && crewBody.Contains("Petra Kerman, the director's personal assistant, is also in this chat"), "kerbals answer, Petra is not called");
+
+        // Naming her: the kerbals answer first, then she acts with the room in view. Spending still waits for Approve.
+        petraReplies.Enqueue("{\"reply\":\"Jeb, I'll put your words in the release. Director, the donation needs your OK.\",\"actions\":[{\"cmd\":\"donate\",\"args\":{\"to\":\"Kerbin Children's Science Fund\",\"amount\":10000,\"public\":true}}]}");
+        sites.Handle("crew-send/" + Uri.EscapeDataString("g:" + key), new Dictionary<string, string> { { "say", "Great. Petra, donate 10,000 to the kids science fund in Jeb's name." } });
+        var chat = eng.GroupChat(key);
+        Assert(crewCalls == 2 && petraCalls == 1, "one call for the kerbals, one for Petra: " + crewCalls + "/" + petraCalls);
+        Assert(petraBody.Contains("THIS REQUEST COMES FROM A GROUP CHAT") && petraBody.Contains("Jebediah Kerman, pilot") && petraBody.Contains("Tell them I landed it by hand."), "Petra is told who is in the room and what was said");
+        Assert(chat.Any(m => m.Role == "aide" && m.Text.Contains("release")) && chat.Any(m => m.Role == "proposal" && m.State.StartsWith("ref:")), "her reply and her proposal are in the group chat");
+        Assert(funds == 500000 && s.AssistantChat.Any(m => m.Role == "proposal" && m.State == "pending") && s.AssistantChat.Any(m => m.Role == "player" && m.Text.Contains("In the group chat")), "nothing is spent yet, and her own log has the request");
+        h = sites.Render(Sites.CrewGroupUrl(key)).Html;
+        string pid = s.AssistantChat.Last(m => m.Role == "proposal").Id;
+        Assert(h.Contains("Needs your OK") && h.Contains("action:assistant-yes/" + pid) && h.Contains("Your assistant"), "Approve is offered in the group chat");
+        sites.Handle("assistant-yes/" + pid, null);
+        h = sites.Render(Sites.CrewGroupUrl(key)).Html;
+        Assert(funds < 500000 && h.Contains("Approved") && !h.Contains("action:assistant-yes/" + pid), "approving there spends the money and shows the outcome");
+
+        // The kerbals' call can pass a message on to her without her name in it.
+        petraCalls = 0;
+        crewReply = "{\"replies\":[{\"name\":\"Jebediah Kerman\",\"text\":\"Not my department.\"}],\"remember\":[],\"petra\":true}";
+        sites.Handle("crew-send/" + Uri.EscapeDataString("g:" + key), new Dictionary<string, string> { { "say", "Can someone book an interview with the Herald?" } });
+        Assert(petraCalls == 1, "a request that is her job reaches her");
+        Assert(crewBody.Contains("Petra (the director's assistant):"), "the kerbals see what Petra said earlier");
+
+        // Starting with her name: only she answers.
+        int before = crewCalls; petraCalls = 0;
+        sites.Handle("crew-send/" + Uri.EscapeDataString("g:" + key), new Dictionary<string, string> { { "say", "Petra, what did that cost us?" } });
+        Assert(crewCalls == before && petraCalls == 1, "a message addressed to Petra costs no kerbal call");
+
+        // Add her to an existing kerbal group; saved with the game; switched off she is silent and not offered.
+        string two = eng.CrewRoomCreate(new[] { "Jebediah Kerman", "Bill Kerman" });
+        sites.Render(Sites.CrewGroupUrl(two));
+        sites.Handle("crew-addmenu", null);
+        Assert(sites.Render(Sites.CrewGroupUrl(two)).Html.Contains("crew-pick/" + Uri.EscapeDataString(NewsEngine.PetraId)), "Petra is offered in the add panel");
+        sites.Handle("crew-pick/" + Uri.EscapeDataString(NewsEngine.PetraId), null);
+        sites.Handle("crew-addgo/" + Uri.EscapeDataString("g:" + two), null);
+        Assert(eng.RoomHasPetra(two) && eng.GroupChat(two).Any(m => m.Text.Contains("You added Petra")), "she joined the kerbals' group");
+        var n = new DataNode("K"); s.Save(n);
+        var back = NewsState.Load(n);
+        Assert(back.CrewRooms[two].Contains(NewsEngine.PetraId) && back.CrewGroups[key].Any(m => m.Role == "proposal" && m.State.StartsWith("ref:")), "Petra's place in the groups is saved");
+        g.AssistantOn = false; petraCalls = 0;
+        sites.Handle("crew-send/" + Uri.EscapeDataString("g:" + two), new Dictionary<string, string> { { "say", "Petra, anything new?" } });
+        Assert(petraCalls == 0 && !sites.Render(Sites.CrewHost + "/new").Html.Contains("Staff"), "with the assistant off she is silent and not offered");
+        g.AssistantOn = true;
+
+        // Deleting a group chat: it leaves the list, and each kerbal keeps a note of what was said.
+        int notes = s.Crew["Jebediah Kerman"].Notes.Count;
+        eng.CrewDeleteChat("g:" + key);
+        Assert(!s.CrewRooms.ContainsKey(key) && s.Crew["Jebediah Kerman"].Notes.Count == notes + 1 && s.Crew["Jebediah Kerman"].Notes.Last().Contains("in the group chat"), "Jeb remembers the deleted group chat");
     }
 
     public static void TestInterviewsShareTheKerbalsMemoryBothWays()

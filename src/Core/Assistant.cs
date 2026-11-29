@@ -37,24 +37,35 @@ namespace KerbalNews
             var m = new AssistantMessage { Id = State.NewId("m"), Role = role, Text = text ?? "", UT = ut };
             State.AssistantChat.Add(m);
             if (State.AssistantChat.Count > NewsState.MaxAssistantMessages * 2) State.AssistantChat.RemoveRange(0, State.AssistantChat.Count - NewsState.MaxAssistantMessages);
+            var hid = MetaPeek(PetraId);
+            if (hid != null) hid.Hidden = false;
+            // Asked from a Crew Line group chat: what she says and does shows there too.
+            if (assistantRoom != "" && role != "player") PetraMirror(m);
             RaiseCommunity();
             return m;
         }
 
-        /// <summary>The director writes to the assistant. The answer arrives later (one to four AI calls).</summary>
-        public bool AssistantSend(string text, double ut)
+        /// <summary>The Crew Line group chat the request being handled came from, or "".</summary>
+        public string AssistantRoom { get { return assistantRoom; } }
+        string assistantRoom = "";
+
+        /// <summary>The director writes to the assistant. The answer arrives later (one to four AI calls). From a Crew Line group chat, pass its key: she is told who is in the room and answers there.</summary>
+        public bool AssistantSend(string text, double ut, string room = "")
         {
             text = (text ?? "").Trim();
             if (text == "" || !Settings.AssistantOn) return false;
-            AssistantSay("player", ResponseParser.Clip(text, 2000), ut);
+            assistantRoom = room ?? "";
+            AssistantSay("player", (assistantRoom != "" ? "(In the group chat \"" + GroupTitle(assistantRoom) + "\") " : "") + ResponseParser.Clip(text, 2000), ut);
             if (InSide())
             {
                 AssistantSay("assistant", "You're flying a dropped stage with FMRS right now, and anything I did here would be undone when you jump back. Ask me again once you're back on the main flight.", ut);
+                assistantRoom = "";
                 return true;
             }
             if (!Settings.CanCallAi)
             {
                 AssistantOffline(text, ut);
+                assistantRoom = "";
                 return true;
             }
             int run = ++assistantRun;
@@ -76,6 +87,7 @@ namespace KerbalNews
                     AssistantBusy = false;
                     AssistantStatus = "";
                     AssistantSay("assistant", "Sorry, I couldn't get through just now (" + LastError + "). Try again in a moment.", ut);
+                    assistantRoom = "";
                     return;
                 }
                 var lookups = Json.Arr(Json.Get(root, "lookups")) ?? new List<object>();
@@ -99,6 +111,7 @@ namespace KerbalNews
                 if (reply != "") AssistantSay("assistant", reply, ut);
                 AssistantAct(actions, ut);
                 if (reply == "" && actions.Count == 0) AssistantSay("assistant", "Done.", ut);
+                assistantRoom = "";
             });
         }
 
@@ -138,7 +151,7 @@ namespace KerbalNews
             return true;
         }
 
-        public void AssistantClear() { State.AssistantChat.Clear(); assistantRun++; AssistantBusy = false; AssistantStatus = ""; }
+        public void AssistantClear() { State.AssistantChat.Clear(); assistantRun++; AssistantBusy = false; AssistantStatus = ""; assistantRoom = ""; }
 
         static bool RunsNow(string cmd) { return cmd == "schedule_appearance" || cmd == "cancel_appearance"; }
 
@@ -255,6 +268,8 @@ ACTIONS:
             if (inbox != "") sb.AppendLine(inbox);
             var open = State.Deals.Where(d => d.Status == "pending").ToList();
             if (open.Count > 0) sb.AppendLine("DEALS STILL OPEN: " + string.Join("; ", open.Select(d => d.Summary).ToArray()));
+            string venue = PetraVenueText();
+            if (venue != "") sb.Append(venue);
             sb.AppendLine("CONVERSATION (oldest first; the last line is the request to handle now):");
             foreach (var m in State.AssistantChat.Skip(Math.Max(0, State.AssistantChat.Count - 14)))
                 sb.AppendLine((m.Role == "player" ? "DIRECTOR: " : m.Role == "assistant" ? "YOU: " : m.Role == "proposal" ? "(waiting for the director's OK, " + m.State + ") " : "(result) ") + m.Text);
