@@ -233,8 +233,10 @@ public static class GameEvents
     public static EventData<ShipConstruct> onEditorShipModified = new EventData<ShipConstruct>();
     public static EventData<Part> onPartDie;
     public static EventData<int> onStageActivate;
-    public static EventData<EventReport> onCrash, onCrashSplashdown, onOverheat;
+    public static EventData<EventReport> onCrash, onCrashSplashdown, onOverheat, onJointBreak;
     public static EventData<PartJoint, float> onPartJointBreak;
+    public static EventData<Vessel, Vessel> onPartDeCoupleNewVesselComplete, onVesselsUndocking;
+    public static EventData<HostedFromToAction<Vessel, string>> onVesselRename;
     public static EventData<ProtoVessel, bool> onVesselRecovered;
     public static EventData<ProtoVessel, KSP.UI.Screens.MissionRecoveryDialog, float> onVesselRecoveryProcessing;
     public static EventData<ProtoVessel> onVesselTerminated;

@@ -251,6 +251,7 @@ namespace KerbalNews
                 case EventTypes.Landing: return (e.Crewed ? "Crew lands on " : vessel + " touches down on ") + body;
                 case EventTypes.Splashdown: return vessel + " splashes down" + (e.Crewed ? ", crew safe" : "");
                 case EventTypes.Docking: return vessel + " docks in orbit";
+                case EventTypes.Deployment: return e.Title != "" ? e.Title : vessel + " deploys its payload";
                 case EventTypes.Milestone: return agency + " celebrates its " + e.Detail + (e.VesselName != "" ? " with " + e.VesselName : "");
                 case EventTypes.ContractDone: return agency + " completes contract: " + e.Detail;
                 case EventTypes.ContractFailed: return agency + " misses contract deadline: " + e.Detail;

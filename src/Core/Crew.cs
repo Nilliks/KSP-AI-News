@@ -145,6 +145,7 @@ namespace KerbalNews
                     case EventTypes.Soi: gain += 3; break;
                     case EventTypes.Landing: gain += e.Body == "Kerbin" ? 1 : 9; break;
                     case EventTypes.Docking: gain += 2; break;
+                    case EventTypes.Deployment: gain += 1.5; break;
                     case EventTypes.Splashdown:
                     case EventTypes.Recovery: gain += 1.5; break;
                     case EventTypes.Failure: gain += 3; break; // surviving trouble makes a name too

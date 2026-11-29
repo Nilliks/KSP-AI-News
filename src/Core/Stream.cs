@@ -537,6 +537,7 @@ namespace KerbalNews
                 case EventTypes.Landing: return "touchdown on " + e.Body;
                 case EventTypes.Splashdown: return "splashdown";
                 case EventTypes.Docking: return "docking";
+                case EventTypes.Deployment: return "payload deployed: the vessel " + e.Detail;
                 case EventTypes.Failure: return "the vessel was destroyed (" + e.Detail + ")";
                 case EventTypes.CrewKilled: return "crew lost: " + string.Join(", ", e.Crew.ToArray());
                 case EventTypes.Milestone: return "milestone: " + e.Detail;
@@ -563,6 +564,7 @@ namespace KerbalNews
             if (m.Contains("touchdown") || m.Contains("splashdown")) return 3.5;
             if (m.Contains("orbit")) return 3;
             if (m.Contains("docking") || m.Contains("milestone")) return 2.5;
+            if (m.StartsWith("payload deployed")) return 3;
             if (m.Contains("sphere of influence")) return 2;
             if (m.Contains("stage")) return 1.2;
             return 1;

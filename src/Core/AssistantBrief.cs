@@ -108,6 +108,12 @@ namespace KerbalNews
                 // A break-up that ended in a recorded loss of the same craft is already listed above.
                 if (n.Kind == "lost")
                     lossLines.Add("- " + Clock.FormatDate(n.UT) + " (" + Ago(n.UT, ut) + "): \"" + n.Vessel + "\" was destroyed" + (n.Text != "" ? " " + n.Text : "") + ". [seen by flight operations; not a press story of its own]");
+                else if (n.Kind == "broke")
+                {
+                    if (ut - n.UT < recent)
+                        lossLines.Add("- " + Clock.FormatDate(n.UT) + " (" + Ago(n.UT, ut) + "): \"" + n.Vessel + "\" came apart: " + n.Count + (n.Count == 1 ? " piece" : " pieces") + " broke away"
+                            + (n.Text != "" ? ", including " + n.Text : "") + ". [flight recorder; a break-up, not a planned release]");
+                }
                 else if (ut - n.UT < recent)
                     lossLines.Add("- " + Clock.FormatDate(n.UT) + " (" + Ago(n.UT, ut) + "): \"" + n.Vessel + "\" had " + n.Count + (n.Count == 1 ? " part" : " parts") + " destroyed in flight"
                         + (n.Text != "" ? " (" + n.Text + (n.Count > 6 ? ", and more" : "") + ")" : "") + ". [flight recorder; the craft may be damaged or lost]");
@@ -137,15 +143,20 @@ namespace KerbalNews
                 sb.AppendLine("EARLIER THIS MONTH: " + string.Join(", ", rest.GroupBy(x => x.Key.Type).OrderByDescending(g => g.Count()).Select(g => g.Count() + " " + g.Key).ToArray()) + " (use the news lookup for details).");
 
             // 3. The craft the press follows, and what became of each.
-            var craft = State.Tracked.Values.Where(t => t.Craft != null).OrderByDescending(t => t.LaunchUT).Take(8).ToList();
+            // Craft released from a mother ship are listed under it, so a batch of satellites does not crowd out the rest.
+            var craft = State.Tracked.Values.Where(t => t.Craft != null && ParentNameOf(t) == "").OrderByDescending(t => t.LaunchUT).Take(8).ToList();
             if (craft.Count > 0)
-                sb.AppendLine("CRAFT (newest launch first): " + string.Join("; ", craft.Select(t => t.Craft.VesselName + " - " + CraftFate(t)).ToArray()) + ".");
+                sb.AppendLine("CRAFT (newest launch first): " + string.Join("; ", craft.Select(t => t.Craft.VesselName + FormerText(t) + " - " + CraftFate(t)).ToArray()) + ".");
+            string released = ReleasedCraftText();
+            if (released != "") sb.AppendLine("CRAFT RELEASED FROM A MOTHER SHIP (planned deployments; each one is its own craft now):\n" + released);
 
             string live = "";
             try { live = FlightNow() ?? ""; } catch (Exception) { }
             if (live != "") sb.AppendLine("IN FLIGHT RIGHT NOW: " + live);
             return sb.ToString().TrimEnd();
         }
+
+        static string FormerText(TrackedVessel t) { return t.Craft != null && t.Craft.FormerName != "" ? " (renamed; was \"" + t.Craft.FormerName + "\")" : ""; }
 
         /// <summary>One word on a tracked craft for the assistant: lost, recovered, or where it last was.</summary>
         string CraftFate(TrackedVessel t)

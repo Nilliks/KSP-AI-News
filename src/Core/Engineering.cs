@@ -329,6 +329,8 @@ namespace KerbalNews
                 sb.AppendLine("NO MISSION IS SET: the director has not said where this craft is going or what it will do there. If the question depends on that (landing, power far from the sun, delta-v, comms range, heat shield, supplies), ask first.");
             string inc = IncidentText();
             if (inc != "") sb.AppendLine("PAST INVESTIGATIONS:\n" + inc);
+            string released = ReleasedCraftText(3);
+            if (released != "") sb.AppendLine("CRAFT RELEASED IN FLIGHT (from flight operations; a released craft has its own probe core, power and control point, separate from its mother ship):\n" + released);
             string memory = EngMemoryText(snap, question);
             if (memory != "") sb.AppendLine(memory);
             sb.AppendLine();
