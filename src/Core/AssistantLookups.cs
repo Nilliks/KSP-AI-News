@@ -64,8 +64,8 @@ namespace KerbalNews
                     }
                     case "vessels":
                     {
-                        foreach (var t in State.Tracked.Values.OrderByDescending(t => t.LaunchUT).Take(15))
-                            sb.AppendLine(t.VesselId + " | " + (t.Craft != null ? t.Craft.VesselName : "?") + " | launched " + Clock.FormatDate(t.LaunchUT) + (State.IsSilent(t.VesselId) ? " | silent" : "") + (t.History.Count > 0 ? " | " + t.History.Last() : ""));
+                        foreach (var t in State.Tracked.Values.OrderByDescending(t => t.LaunchUT).Take(30))
+                            sb.AppendLine(t.VesselId + " | " + (t.Craft != null ? t.Craft.VesselName + FormerText(t) : "?") + (OriginText(t) != "" ? " | " + OriginText(t) : "") + " | launched " + Clock.FormatDate(t.LaunchUT) + " | " + CraftFate(t) + (State.IsSilent(t.VesselId) ? " | silent" : "") + (t.History.Count > 0 ? " | " + t.History.Last() : ""));
                         return sb.Length == 0 ? "No tracked vessels yet." : sb.ToString();
                     }
                     case "gallery":

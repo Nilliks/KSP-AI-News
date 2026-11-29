@@ -23,6 +23,8 @@ namespace KerbalNews
         public const string Livestream = "livestream";
         /// <summary>Something from the KSP Mining mod: ore brought home, a drill or smelter starting, a big sale. Detail holds the facts.</summary>
         public const string Mining = "mining";
+        /// <summary>A craft let go of one or more craft of their own (satellites off a carrier, a lander undocking). Detail holds the facts.</summary>
+        public const string Deployment = "deployment";
     }
 
     /// <summary>One thing that happened in the save, captured the moment it happened.</summary>
@@ -94,9 +96,12 @@ namespace KerbalNews
         public string LaunchSite = "";
         public string Description = "";
         public List<string> Crew = new List<string>();
+        /// <summary>The name this craft had before the director renamed it; empty if it never was.</summary>
+        public string FormerName = "";
 
         public void Save(DataNode n)
         {
+            if (FormerName != "") n.AddText("was", FormerName);
             n.AddText("name", VesselName);
             n.Add("type", VesselType);
             n.Add("parts", Parts);
@@ -117,6 +122,7 @@ namespace KerbalNews
             var s = new CraftSnapshot
             {
                 VesselName = n.GetText("name"),
+                FormerName = n.GetText("was"),
                 VesselType = n.Get("type", ""),
                 Parts = n.GetInt("parts"),
                 MassTons = n.GetDouble("mass"),
@@ -660,6 +666,15 @@ namespace KerbalNews
         public List<string> History = new List<string>(); // short public memory, e.g. "reached orbit"
         /// <summary>Dedup flags such as "orbit:Mun" so bouncing landings are reported once.</summary>
         public List<string> Flags = new List<string>();
+        /// <summary>The craft this one came off (a satellite released from its carrier), or empty. ParentName is the name at that time.</summary>
+        public string ParentId = "", ParentName = "";
+        /// <summary>What kind of craft it is in plain words ("relay satellite", "probe", "lander"); set for released and adopted craft.</summary>
+        public string Role = "";
+        /// <summary>When it was released (the time of its deployment event), or -1.</summary>
+        public double ReleasedUT = -1;
+        /// <summary>Where it was let go, ready to follow a verb: "into a 500 x 510 km orbit of Mun".</summary>
+        public string ReleasedWhere = "";
+        public string Name { get { return Craft != null && Craft.VesselName != "" ? Craft.VesselName : VesselId; } }
     }
 
     /// <summary>A named reporter's relationship with the agency: positive is goodwill, negative is a grudge.</summary>
@@ -748,6 +763,8 @@ namespace KerbalNews
         public List<Deal> Deals = new List<Deal>();
         /// <summary>Standing orders the director gave the assistant; it follows them in every request.</summary>
         public List<LoreEntry> Orders = new List<LoreEntry>();
+        /// <summary>What flight operations saw outside the news: untracked craft lost, parts destroyed in flight (see ProgramBrief).</summary>
+        public List<OpsNote> OpsNotes = new List<OpsNote>();
         /// <summary>Fame of every kerbal who has flown, by name.</summary>
         public Dictionary<string, CrewFame> Crew = new Dictionary<string, CrewFame>();
         /// <summary>Kerbopedia pages by slug.</summary>
@@ -890,6 +907,9 @@ namespace KerbalNews
                 tn.Add("launch", t.LaunchUT);
                 foreach (var h in t.History) tn.AddText("history", h);
                 foreach (var f in t.Flags) tn.AddText("flag", f);
+                if (t.ParentId != "" || t.ParentName != "") { tn.Add("parent", t.ParentId); tn.AddText("parentName", t.ParentName); }
+                if (t.Role != "") tn.AddText("role", t.Role);
+                if (t.ReleasedUT >= 0) { tn.Add("released", t.ReleasedUT); tn.AddText("where", t.ReleasedWhere); }
                 if (t.Craft != null) t.Craft.Save(tn.AddNode("CRAFT"));
             }
             var rep = n.AddNode("REPORTERS");
@@ -921,6 +941,7 @@ namespace KerbalNews
             foreach (var m in AssistantChat.Skip(Math.Max(0, AssistantChat.Count - MaxAssistantMessages))) m.Save(asn.AddNode("MSG"));
             var ord = n.AddNode("ORDERS");
             foreach (var o in Orders) { var on = ord.AddNode("ORDER"); on.Add("ut", o.UT); on.AddText("text", o.Text); }
+            if (OpsNotes.Count > 0) { var ops = n.AddNode("OPSNOTES"); foreach (var o in OpsNotes) o.Save(ops.AddNode("NOTE")); }
             var tvn = n.AddNode("KTV");
             foreach (var seg in Tv.Skip(Math.Max(0, Tv.Count - MaxTv))) seg.Save(tvn.AddNode("SEGMENT"));
             var eng = n.AddNode("ENGINEERING");
@@ -1006,6 +1027,8 @@ namespace KerbalNews
                     var t = new TrackedVessel { VesselId = tn.Get("id", ""), LaunchUT = tn.GetDouble("launch"), Craft = CraftSnapshot.Load(tn.GetNode("CRAFT")) };
                     foreach (var h in tn.GetAll("history")) t.History.Add(TextCodec.Decode(h));
                     foreach (var f in tn.GetAll("flag")) t.Flags.Add(TextCodec.Decode(f));
+                    t.ParentId = tn.Get("parent", ""); t.ParentName = tn.GetText("parentName"); t.Role = tn.GetText("role");
+                    t.ReleasedUT = tn.GetDouble("released", -1); t.ReleasedWhere = tn.GetText("where");
                     if (t.VesselId != "") s.Tracked[t.VesselId] = t;
                 }
             var rep = n.GetNode("REPORTERS");
@@ -1043,6 +1066,8 @@ namespace KerbalNews
             if (asn != null) foreach (var mn in asn.GetNodes("MSG")) s.AssistantChat.Add(AssistantMessage.Load(mn));
             var ord = n.GetNode("ORDERS");
             if (ord != null) foreach (var on in ord.GetNodes("ORDER")) s.Orders.Add(new LoreEntry { UT = on.GetDouble("ut"), Text = on.GetText("text") });
+            var opsNode = n.GetNode("OPSNOTES");
+            if (opsNode != null) foreach (var on in opsNode.GetNodes("NOTE")) s.OpsNotes.Add(OpsNote.Load(on));
             var tvNode = n.GetNode("KTV");
             if (tvNode != null) foreach (var sn2 in tvNode.GetNodes("SEGMENT")) s.Tv.Add(TvSegment.Load(sn2));
             var engNode = n.GetNode("ENGINEERING");

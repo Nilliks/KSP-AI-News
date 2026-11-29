@@ -32,6 +32,11 @@ namespace KerbalNews.KSP
             GameEvents.onPartCouple.Add(OnCouple);
             GameEvents.onCrewKilled.Add(OnCrewKilled);
             GameEvents.onVesselWillDestroy.Add(OnVesselWillDestroy);
+            GameEvents.onPartDie.Add(OnPartDie);
+            GameEvents.onJointBreak.Add(OnJointBreak);
+            GameEvents.onPartDeCoupleNewVesselComplete.Add(OnDecoupled);
+            GameEvents.onVesselsUndocking.Add(OnUndocked);
+            GameEvents.onVesselRename.Add(OnRename);
             GameEvents.onVesselRecovered.Add(OnRecovered);
             GameEvents.onVesselRecoveryProcessing.Add(OnRecoveryProcessing);
             GameEvents.onVesselTerminated.Add(OnTerminated);
@@ -54,6 +59,11 @@ namespace KerbalNews.KSP
             GameEvents.onPartCouple.Remove(OnCouple);
             GameEvents.onCrewKilled.Remove(OnCrewKilled);
             GameEvents.onVesselWillDestroy.Remove(OnVesselWillDestroy);
+            GameEvents.onPartDie.Remove(OnPartDie);
+            GameEvents.onJointBreak.Remove(OnJointBreak);
+            GameEvents.onPartDeCoupleNewVesselComplete.Remove(OnDecoupled);
+            GameEvents.onVesselsUndocking.Remove(OnUndocked);
+            GameEvents.onVesselRename.Remove(OnRename);
             GameEvents.onVesselRecovered.Remove(OnRecovered);
             GameEvents.onVesselRecoveryProcessing.Remove(OnRecoveryProcessing);
             GameEvents.onVesselTerminated.Remove(OnTerminated);
@@ -69,7 +79,156 @@ namespace KerbalNews.KSP
         }
 
         void OnSceneLoadRequested(GameScenes s) { sceneChanging = true; }
-        void OnSceneLoaded(GameScenes s) { sceneChanging = false; benignDestroy.Clear(); }
+        void OnSceneLoaded(GameScenes s) { sceneChanging = false; benignDestroy.Clear(); roughAt.Clear(); seenKids.Clear(); adoptAt = Time.realtimeSinceStartup + 6; }
+
+        // -------------------------------------------------------------- craft that come off a craft
+
+        /// <summary>Vessels that had a joint snap or a part blow up, and when: a piece that leaves then broke off, it was not released.</summary>
+        readonly Dictionary<Guid, float> roughAt = new Dictionary<Guid, float>();
+        readonly HashSet<uint> seenKids = new HashSet<uint>();
+        float adoptAt = -1;
+        const float RoughSeconds = 4;
+
+        void MarkRough(Vessel v) { if (v != null) roughAt[v.id] = Time.realtimeSinceStartup; }
+        bool Rough(Vessel v) { float when; return v != null && roughAt.TryGetValue(v.id, out when) && Time.realtimeSinceStartup - when < RoughSeconds; }
+
+        /// <summary>
+        /// A joint snapped under load. (Not onPartJointBreak: the game fires that one for every decoupler too, when it removes the joint.)
+        /// The game calls this just before it splits the vessel, so the piece that leaves next is known to have broken off.
+        /// </summary>
+        void OnJointBreak(EventReport r)
+        {
+            try { if (r != null && r.origin != null) MarkRough(r.origin.vessel); }
+            catch (Exception) { }
+        }
+
+        void OnDecoupled(Vessel oldVessel, Vessel newVessel) { OnSeparated(oldVessel, newVessel, false); }
+        void OnUndocked(Vessel oldVessel, Vessel newVessel) { OnSeparated(oldVessel, newVessel, true); }
+
+        /// <summary>
+        /// A decoupler fired, a docking port let go, or a joint broke, and the game made a new vessel of the piece that left.
+        /// The engine decides what it was: a released craft (tracked from now on, one deployment event for the batch),
+        /// a spent stage (nothing), or a break-up (a note for the director's staff).
+        /// </summary>
+        void OnSeparated(Vessel mother, Vessel kid, bool undocked)
+        {
+            Safe("separation", () =>
+            {
+                if (mother == null || kid == null || mother == kid || sceneChanging || !HighLogic.LoadedSceneIsFlight) return;
+                if (!seenKids.Add(kid.persistentId)) return;
+                if (!Newsworthy(mother)) return;   // a spent stage shedding pieces, a kerbal, a flag
+                if (ModCompat.VesselMoverBusy(Id(mother))) return;
+                var eng = engine();
+                bool violent = Rough(mother) || Rough(kid);
+                var c = Describe(kid, mother, undocked);
+                if (c.Kind != "debris" && !violent && eng.Tracked(Id(mother)) == null)
+                    eng.TrackLaunch(Id(mother), Snapshots.Craft(mother), UT);
+                var crew = new List<string>();
+                var aboard = mother.GetVesselCrew();
+                if (aboard != null) foreach (var k in aboard) if (k != null) crew.Add(k.name);
+                string made = eng.NoteSeparation(Id(mother), Names.Of(mother), mother.GetTotalMass(), c, violent, UT, crew);
+                if (made == "deployed" || made == "broke")
+                    Debug.Log("[KerbalNews] \"" + c.Name + "\" (" + c.Kind + ") " + (made == "broke" ? "broke away from" : undocked ? "undocked from" : "was released from") + " \"" + Names.Of(mother) + "\".");
+            });
+        }
+
+        /// <summary>The facts of a piece that just left its mother ship. It shares her orbit at that instant, so place and orbit are read from her.</summary>
+        static SeparatedCraft Describe(Vessel kid, Vessel mother, bool undocked)
+        {
+            var c = new SeparatedCraft { VesselId = Id(kid), Name = Names.Of(kid), VesselType = kid.vesselType.ToString(), Undocked = undocked };
+            try { c.MassTons = Math.Round(kid.GetTotalMass(), 2); } catch (Exception) { }
+            c.Command = HasCommand(kid);
+            c.Relay = HasRelay(kid);
+            var crew = kid.GetVesselCrew();
+            if (crew != null) foreach (var k in crew) if (k != null) c.Crew.Add(k.name);
+            var at = mother ?? kid;
+            c.Body = at.mainBody != null ? at.mainBody.bodyName : "";
+            c.Situation = at.situation.ToString();
+            c.AltKm = at.altitude / 1000.0;
+            if (at.orbit != null) { c.ApKm = at.orbit.ApA / 1000.0; c.PeKm = at.orbit.PeA / 1000.0; c.IncDeg = at.orbit.inclination; }
+            c.Craft = Snapshots.Craft(kid);
+            return c;
+        }
+
+        static bool HasCommand(Vessel v)
+        {
+            try { return v.parts != null && v.parts.Any(p => p != null && p.FindModuleImplementing<ModuleCommand>() != null); }
+            catch (Exception) { return v.vesselType != VesselType.Debris; }
+        }
+
+        /// <summary>An antenna that can pass on other craft's signals (stock CommNet's RELAY type; read by name so antenna mods count too).</summary>
+        static bool HasRelay(Vessel v)
+        {
+            try
+            {
+                if (v.parts == null) return false;
+                foreach (var p in v.parts)
+                {
+                    if (p == null || p.Modules == null) continue;
+                    foreach (object m in p.Modules)
+                    {
+                        if (m == null) continue;
+                        var f = m.GetType().GetField("antennaType", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                        if (f == null) continue;
+                        var val = f.GetValue(m);
+                        if (val != null && val.ToString() == "RELAY") return true;
+                    }
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
+
+        static string RoleOf(Vessel v)
+        {
+            int crew = 0;
+            try { crew = WorldScanner.CrewOf(v).Count; } catch (Exception) { }
+            return Deployments.KindOf(v.vesselType.ToString(), !v.loaded || HasCommand(v), v.loaded && HasRelay(v), crew);
+        }
+
+        /// <summary>The director renamed a craft or changed its type in the game: the news world follows from here on.</summary>
+        void OnRename(GameEvents.HostedFromToAction<Vessel, string> d)
+        {
+            Safe("rename", () =>
+            {
+                var v = d.host;
+                if (v == null || engine().Tracked(Id(v)) == null) return;
+                string name = Names.Of(v);
+                if (engine().RenameCraft(Id(v), name, v.vesselType.ToString(), RoleOf(v), UT))
+                    Debug.Log("[KerbalNews] Craft renamed: \"" + Names.Of(d.from ?? "") + "\" is now \"" + name + "\".");
+            });
+        }
+
+        /// <summary>Called a few times a second. Once per scene, a few seconds in: craft in the save that were never registered join the list.</summary>
+        public void Update()
+        {
+            if (adoptAt < 0 || Time.realtimeSinceStartup < adoptAt) return;
+            adoptAt = -1;
+            Safe("adopt craft", () =>
+            {
+                if (sceneChanging || FlightGlobals.Vessels == null) return;
+                if (HighLogic.LoadedScene != GameScenes.FLIGHT && HighLogic.LoadedScene != GameScenes.SPACECENTER && HighLogic.LoadedScene != GameScenes.TRACKSTATION) return;
+                var eng = engine();
+                int n = 0;
+                // Shorter names first, so "X" is on the list before "X Relay" looks for its mother ship.
+                foreach (var v in FlightGlobals.Vessels.Where(x => x != null).OrderBy(x => (x.vesselName ?? "").Length).ToList())
+                {
+                    if (!WorldScanner.Agency(v) || v.situation == Vessel.Situations.PRELAUNCH || eng.Tracked(Id(v)) != null) continue;
+                    if (ModCompat.VesselMoverBusy(Id(v))) continue;
+                    // Stranded kerbals waiting for a rescue contract are not the agency's craft.
+                    var crew = v.loaded ? v.GetVesselCrew() : (v.protoVessel != null ? v.protoVessel.GetVesselCrew() : null);
+                    if (crew != null && crew.Any(k => k != null && k.type == ProtoCrewMember.KerbalType.Unowned)) continue;
+                    CraftSnapshot craft;
+                    if (v.loaded && v.parts != null && v.parts.Count > 0) craft = Snapshots.Craft(v);
+                    else craft = new CraftSnapshot { VesselName = Names.Of(v), VesselType = v.vesselType.ToString(), Parts = v.protoVessel != null && v.protoVessel.protoPartSnapshots != null ? v.protoVessel.protoPartSnapshots.Count : 0 };
+                    if (craft.VesselName == "") continue;
+                    if (crew != null) craft.Crew = crew.Where(k => k != null).Select(k => k.name).ToList();
+                    double launched = v.launchTime > 0 && v.launchTime <= UT ? v.launchTime : UT;
+                    if (eng.AdoptCraft(Id(v), craft, launched, RoleOf(v))) n++;
+                }
+                if (n > 0) Debug.Log("[KerbalNews] " + n + " craft already in the save joined the tracked list.");
+            });
+        }
 
         void Safe(string what, Action a)
         {
@@ -303,9 +462,22 @@ namespace KerbalNews.KSP
                 float when;
                 if (benignDestroy.TryGetValue(v.id, out when) && Time.realtimeSinceStartup - when < 10) return;
                 var t = engine().Tracked(Id(v));
-                if (t == null) return;
+                if (t == null)
+                {
+                    // Not a craft the press follows (a payload that separated, say), so no story; but the director's staff saw it go.
+                    if (Newsworthy(v) && v.situation != Vessel.Situations.PRELAUNCH)
+                        engine().NoteCraftLost(Names.Of(v), (DescribeWhere(v) + (v.mainBody != null ? " at " + v.mainBody.bodyName : "")).Trim(), UT);
+                    return;
+                }
                 if (v.situation == Vessel.Situations.PRELAUNCH) return; // rolled out and scrapped
                 if (!Flag(t, "destroyed")) return;
+                // An uncrewed piece that was released and then lost while nobody was flying it (a carrier stage burning up, say)
+                // is no headline; the director's staff still hear of it.
+                if (t.ParentId != "" && v != FlightGlobals.ActiveVessel && v.GetCrewCount() == 0 && (t.Flags.Contains("carrier") || t.Craft == null || t.Craft.Crew.Count == 0))
+                {
+                    engine().NoteCraftLost(Names.Of(v), (DescribeWhere(v) + (v.mainBody != null ? " at " + v.mainBody.bodyName : "")).Trim(), UT);
+                    return;
+                }
                 var e = Make(EventTypes.Failure, v);
                 e.Crew.Clear();
                 if (t.Craft != null) e.Crew.AddRange(t.Craft.Crew); // the public knows who was aboard at launch
@@ -314,6 +486,50 @@ namespace KerbalNews.KSP
                 if (ore != "") e.Detail += " " + ore;
                 engine().Ingest(e);
             });
+        }
+
+        /// <summary>
+        /// Parts blowing up on a craft in flight, noted for the assistant at once: the "vessel destroyed" event only comes when
+        /// the last piece is gone, which can be minutes after a break-up. Dropped stages count only when they come apart in mid-air
+        /// (hitting the ground is what dropped stages do).
+        /// </summary>
+        void OnPartDie(Part p)
+        {
+            Safe("part destroyed", () =>
+            {
+                if (p == null || p.vessel == null || sceneChanging || !HighLogic.LoadedSceneIsFlight) return;
+                var v = p.vessel;
+                if (!v.loaded || v.packed) return;
+                MarkRough(v);
+                float when;
+                if (benignDestroy.TryGetValue(v.id, out when) && Time.realtimeSinceStartup - when < 10) return;
+                bool debris = v.vesselType == VesselType.Debris;
+                if (!debris && !Newsworthy(v)) return;
+                if (debris && v.radarAltitude < 300) return;
+                engine().NotePartLost(Names.Of(v), p.partInfo != null ? Names.Of(p.partInfo.title) : "", UT);
+            });
+        }
+
+        /// <summary>The craft being flown, in one line, for the assistant. Empty outside flight.</summary>
+        public static string FlightNowText(NewsEngine eng)
+        {
+            if (!HighLogic.LoadedSceneIsFlight || eng == null) return "";
+            var v = FlightGlobals.ActiveVessel;
+            if (v == null) return "";
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new System.Text.StringBuilder();
+            sb.Append("\"" + Names.Of(v) + "\"" + (v.vesselType == VesselType.Debris ? " (a piece of debris)" : "") + ", ");
+            string where = DescribeWhere(v);
+            sb.Append(where != "" ? where : v.situation.ToString().ToLowerInvariant().Replace('_', ' '));
+            if (v.mainBody != null) sb.Append(", " + v.mainBody.bodyName);
+            if (v.situation == Vessel.Situations.FLYING || v.situation == Vessel.Situations.SUB_ORBITAL)
+                sb.Append(", speed " + Math.Round(v.srfSpeed).ToString(inv) + " m/s, " + (v.verticalSpeed < -5 ? "falling at " + Math.Round(-v.verticalSpeed).ToString(inv) + " m/s" : v.verticalSpeed > 5 ? "climbing" : "level"));
+            var crew = v.GetVesselCrew();
+            sb.Append(crew != null && crew.Count > 0 ? ", crew aboard: " + string.Join(", ", crew.Select(c => c.name).ToArray()) : ", no crew aboard");
+            int parts = v.parts != null ? v.parts.Count : 0;
+            var t = eng.Tracked(Id(v));
+            sb.Append(", " + parts + " parts" + (t != null && t.Craft != null && t.Craft.Parts > parts ? " (" + t.Craft.Parts + " at launch; staging accounts for some of the difference)" : ""));
+            return sb.ToString() + ".";
         }
 
         static string DescribeWhere(Vessel v)

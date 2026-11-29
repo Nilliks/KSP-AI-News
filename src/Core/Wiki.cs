@@ -69,9 +69,12 @@ namespace KerbalNews
         public List<string> Notes = new List<string>();
         public List<WikiRevision> History = new List<WikiRevision>();
         public bool Requested;
+        /// <summary>Names this page went by before a rename; looking one up leads here.</summary>
+        public List<string> Former = new List<string>();
 
         public void Save(DataNode n)
         {
+            foreach (var x in Former) n.AddText("former", x);
             n.Add("slug", Slug); n.Add("kind", Kind); n.AddText("title", Title); n.AddText("lead", Lead);
             n.Add("written", WrittenUT); n.Add("created", CreatedUT); n.Add("updated", UpdatedUT); n.Add("pending", Pending); n.Add("requested", Requested);
             foreach (var s in Sections) { var sn = n.AddNode("SECTION"); sn.AddText("h", s.Heading); sn.AddText("t", s.Text); }
@@ -96,6 +99,7 @@ namespace KerbalNews
             foreach (var fn in n.GetNodes("FLIGHT")) p.Flights.Add(WikiFlight.Load(fn));
             p.Refs.AddRange(n.GetAll("ref"));
             foreach (var x in n.GetAll("note")) p.Notes.Add(TextCodec.Decode(x));
+            foreach (var x in n.GetAll("former")) p.Former.Add(TextCodec.Decode(x));
             foreach (var hn in n.GetNodes("REV")) p.History.Add(new WikiRevision { UT = hn.GetDouble("ut"), By = hn.GetText("by"), Note = hn.GetText("note") });
             return p;
         }
@@ -136,6 +140,7 @@ namespace KerbalNews
             if (State.Wiki.TryGetValue(WikiSlug(slugOrTitle), out p)) return p;
             string q = slugOrTitle.Trim();
             return State.Wiki.Values.FirstOrDefault(x => x.Title.Equals(q, StringComparison.OrdinalIgnoreCase))
+                ?? State.Wiki.Values.FirstOrDefault(x => x.Former.Any(f => f.Equals(q, StringComparison.OrdinalIgnoreCase) || WikiSlug(f) == q))
                 ?? (q.Length >= 3 ? State.Wiki.Values.Where(x => x.Title.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).OrderBy(x => x.Title.Length).FirstOrDefault() : null);
         }
 
@@ -182,6 +187,7 @@ namespace KerbalNews
                 case EventTypes.Landing: what = e.VesselName + " landed on " + body + (d != "" ? " (" + d + ")" : ""); break;
                 case EventTypes.Splashdown: what = e.VesselName + " splashed down on " + body; break;
                 case EventTypes.Docking: what = e.VesselName + " docked" + (d != "" ? " with " + d : ""); break;
+                case EventTypes.Deployment: what = e.VesselName + " " + (d.IndexOf(". ") > 0 ? d.Substring(0, d.IndexOf(". ")) : d.TrimEnd('.')); break;
                 case EventTypes.Failure: what = e.VesselName + " failed" + (d != "" ? ": " + d : ""); break;
                 case EventTypes.CrewKilled: what = (e.Crew.Count > 0 ? string.Join(", ", e.Crew.ToArray()) : "Crew") + " lost aboard " + e.VesselName; break;
                 case EventTypes.Recovery: what = e.VesselName + " was recovered" + (d != "" ? " (" + d + ")" : ""); break;
@@ -203,6 +209,7 @@ namespace KerbalNews
                 case EventTypes.Splashdown: outcome = "Splashed down"; return 3;
                 case EventTypes.Landing: outcome = body == "Kerbin" ? "Landed" : "Landed on " + body; return body == "Kerbin" ? 3 : 4;
                 case EventTypes.Docking: outcome = "Docked"; return 2;
+                case EventTypes.Deployment: outcome = "Deployed its payload"; return 2;
                 case EventTypes.Soi: outcome = "Reached " + body; return body == "Kerbin" ? 1 : 3;
                 case EventTypes.Orbit: outcome = body == "Kerbin" ? "Reached orbit" : "Orbited " + body; return body == "Kerbin" ? 2 : 3;
                 default: outcome = null; return 0;

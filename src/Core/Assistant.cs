@@ -158,7 +158,7 @@ namespace KerbalNews
 - forum {query?}: Snackboard threads with ids (t5).
 - finances {}: current funds and recent spending and income.
 - ledger {}: the full paper trail of your past deals, including secret ones and whether they leaked.
-- vessels {}: the agency's tracked craft and whether each is silent.
+- vessels {}: the agency's tracked craft: whether each was lost, recovered or is still flying, and whether it is silent.
 - gallery {}: photos with ids (g3), captions, public or private.
 - mood {}: public mood and the latest poll.
 - outlets {}: every outlet's id, name and character.
@@ -217,6 +217,8 @@ ACTIONS:
             sb.AppendLine("When asked for a briefing or summary, use lookups (news, mood, finances, forum) and answer in a few short paragraphs. Keep replies short and conversational otherwise.");
             sb.AppendLine("Write any press release, comment or post text yourself, in good in-universe style, unless the director gives exact wording. Stay consistent with the agency profile and lore.");
             sb.AppendLine("When the director gives a lasting instruction (\"from now on\", \"always\", \"never\", a spending limit), store it with add_order.");
+            sb.AppendLine("Every request comes with PROGRAM STATE RIGHT NOW: what flight operations knows this minute, including things the press has not reported yet. Read it before you write or do anything. You are inside the agency, so you know of a lost craft, a failed launch or a death the moment it happens, even if no article exists yet.");
+            sb.AppendLine("Anything you write for the public (press release, post, comment, statement, email) must fit those facts: never describe a lost craft as flying, a failed flight as a success, or a dead kerbal as alive, and do not announce plans that the loss has made impossible. If the director asks for a release or post and a loss or failure from the last few days is not in the press yet, treat it as the thing the public will ask about: either write it as an honest incident statement, or, when it is unclear whether the director wants the loss mentioned, ask one short question first and take no action. Always tell the director in your reply which recent loss you took into account. How much to disclose is the director's decision; your job is that they never publish something by accident that the facts contradict.");
             sb.AppendLine("Reporters remember how the agency treats them: exclusives and tips build goodwill, threats, bribe attempts, denials and snubs build grudges. Use the reporters lookup when choosing who to approach.");
             sb.AppendLine();
             sb.AppendLine(AssistantCommands);
@@ -243,10 +245,12 @@ ACTIONS:
             sb.AppendLine("AGENCY: " + AgencyName + (State.Profile.KeyPeople != "" ? ". Key people: " + State.Profile.KeyPeople : "") + ".");
             sb.AppendLine("FUNDS: " + FundsText() + ".");
             sb.AppendLine("PUBLIC MOOD: " + State.Mood.Describe());
+            sb.AppendLine("PROGRAM STATE RIGHT NOW (from flight operations; true whether or not the press has it):");
+            sb.AppendLine(ProgramBrief(ut));
             var recent = State.PublishedArticles(ut).Take(10).ToList();
             if (recent.Count > 0)
             {
-                sb.AppendLine("LATEST HEADLINES:");
+                sb.AppendLine("LATEST HEADLINES (what the public has read; this can lag behind the program state above):");
                 foreach (var a in recent) sb.AppendLine("- " + a.Id + " | " + Outlets.NameOf(a.Outlet) + " | " + Clock.FormatDate(a.PublishedUT) + " | " + a.Headline);
             }
             string inc = IncidentText();

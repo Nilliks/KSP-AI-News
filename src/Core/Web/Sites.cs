@@ -567,7 +567,7 @@ namespace KerbalNews.Web
             m["vessels"] = State.Tracked.Values.Where(t => t.VesselId != active && OnTelemetryList(t)).OrderByDescending(t => t.LaunchUT).Take(60).Select(t => (object)new Dictionary<string, object>
             {
                 { "id", t.VesselId }, { "name", t.Craft != null && t.Craft.VesselName != "" ? t.Craft.VesselName : t.VesselId },
-                { "launched", Date(t.LaunchUT) }, { "silent", State.IsSilent(t.VesselId) },
+                { "launched", Date(t.LaunchUT) }, { "silent", State.IsSilent(t.VesselId) }, { "origin", Engine.OriginText(t).Replace("\"", "") },
             }).ToList();
             return m;
         }

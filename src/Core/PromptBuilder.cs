@@ -177,6 +177,21 @@ namespace KerbalNews
             TrackedVessel tv;
             if (story.VesselId != "" && state.Tracked.TryGetValue(story.VesselId, out tv) && tv.History.Count > 0)
                 sb.AppendLine("Earlier, the public already heard about this vessel: " + string.Join("; ", tv.History.ToArray()) + ".");
+            if (!story.Silent && story.VesselId != "")
+            {
+                TrackedVessel self;
+                state.Tracked.TryGetValue(story.VesselId, out self);
+                if (self != null && (self.ParentId != "" || self.ParentName != ""))
+                {
+                    TrackedVessel mother;
+                    string parent = state.Tracked.TryGetValue(self.ParentId, out mother) ? mother.Name : self.ParentName;
+                    sb.AppendLine("WHERE THIS CRAFT CAME FROM: it is a " + (self.Role != "" ? self.Role : "craft") + " that was carried by and released from \"" + parent + "\"" + (self.ReleasedWhere != "" ? " " + self.ReleasedWhere : "")
+                        + (self.ReleasedUT >= 0 ? " on " + clock.FormatDate(self.ReleasedUT) : "") + ". It did not launch on its own rocket.");
+                }
+                var kids = state.Tracked.Values.Where(k => k.ParentId == story.VesselId).ToList();
+                if (kids.Count > 0)
+                    sb.AppendLine("CRAFT THIS VESSEL HAS RELEASED (each is now a separate craft): " + string.Join("; ", kids.Take(12).Select(k => "\"" + k.Name + "\" (" + (k.Role != "" ? k.Role : "craft") + (k.Flags.Contains("destroyed") ? ", since lost" : "") + ")").ToArray()) + (kids.Count > 12 ? "; and " + (kids.Count - 12) + " more" : "") + ".");
+            }
 
             sb.AppendLine();
             sb.AppendLine("PUBLIC MOOD: " + state.Mood.Describe());
@@ -464,6 +479,7 @@ namespace KerbalNews
                 case EventTypes.Landing: return v + " landed on" + at + crew + "." + DetailText(e);
                 case EventTypes.Splashdown: return v + " splashed down on" + at + crew + "." + DetailText(e);
                 case EventTypes.Docking: return v + " docked" + (e.Detail != "" ? " with \"" + e.Detail + "\"" : "") + (at != "" ? " in orbit of" + at : "") + ".";
+                case EventTypes.Deployment: return v + " " + e.Detail + " (A planned release of working craft, not staging debris and not a break-up.)";
                 case EventTypes.Failure: return v + " suffered a failure" + (at != "" ? " near" + at : "") + crew + "." + DetailText(e);
                 case EventTypes.CrewKilled: return "Kerbonaut " + string.Join(", ", e.Crew.ToArray()) + " was killed aboard " + v + (at != "" ? " near" + at : "") + "." + DetailText(e);
                 case EventTypes.Recovery: return v + " was recovered" + crew + "." + DetailText(e);
@@ -487,6 +503,7 @@ namespace KerbalNews
                 case EventTypes.Orbit: return "Amateur satellite trackers report a new object in orbit around Kerbin, presumably " + v + ". Its exact orbit and purpose are not public.";
                 case EventTypes.CrewKilled: return "The agency confirmed that kerbonaut " + string.Join(", ", e.Crew.ToArray()) + " was killed aboard " + v + ".";
                 case EventTypes.Recovery: return v + " was recovered by agency teams.";
+                case EventTypes.Deployment: return "Amateur satellite trackers report that the object believed to be " + v + " has become several: new objects now share its orbit around Kerbin. The agency has not said what they are.";
                 case EventTypes.Splashdown: return "A capsule believed to be from " + v + " was seen splashing down.";
                 case EventTypes.Landing: return "A craft believed to be " + v + " was seen landing.";
                 default: return Describe(e);
@@ -520,7 +537,7 @@ namespace KerbalNews
         public static string CraftText(CraftSnapshot c)
         {
             var sb = new StringBuilder();
-            sb.Append("Craft \"" + c.VesselName + "\": ");
+            sb.Append("Craft \"" + c.VesselName + "\"" + (c.FormerName != "" ? " (renamed by the agency; earlier coverage called it \"" + c.FormerName + "\")" : "") + ": ");
             if (c.Description != "") sb.Append(c.Description + " ");
             sb.AppendFormat(Inv, "Type {0}, {1} parts, {2:0.#} t at launch, about {3:0} m tall, {4} stages",
                 c.VesselType == "" ? "rocket" : c.VesselType, c.Parts, c.MassTons, c.HeightM, c.Stages);

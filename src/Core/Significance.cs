@@ -19,6 +19,7 @@ namespace KerbalNews
             { EventTypes.Landing, 40 },
             { EventTypes.Splashdown, 22 },
             { EventTypes.Docking, 30 },
+            { EventTypes.Deployment, 26 },
             { EventTypes.Failure, 48 },
             { EventTypes.CrewKilled, 92 },
             { EventTypes.Recovery, 12 },
@@ -68,6 +69,7 @@ namespace KerbalNews
                     return e.Type + ":" + e.Body + ":" + (e.Crewed ? "crewed" : "uncrewed");
                 case EventTypes.Milestone: return "milestone:" + e.Detail;
                 case EventTypes.Mining: return "mining:" + e.Situation;
+                case EventTypes.Deployment: return "deployment:" + e.Body;
                 default: return e.Type;
             }
         }

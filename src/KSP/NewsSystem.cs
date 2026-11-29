@@ -53,6 +53,7 @@ namespace KerbalNews.KSP
             Engine.SuppressEvent = e => e != null && e.VesselId != "" && ModCompat.VesselMoverBusy(e.VesselId);
             Engine.PostContract = KnnContract.Post;
             Engine.ContractsAvailable = KnnContract.Available;
+            Engine.FlightNow = () => EventCollector.FlightNowText(Engine);
             // Career money for the assistant's deals. Sandbox and science games have none.
             Engine.FundsAvailable = () => HighLogic.CurrentGame != null && HighLogic.CurrentGame.Mode == Game.Modes.CAREER && Funding.Instance != null ? Funding.Instance.Funds : double.NaN;
             Engine.ChangeFunds = (d, why) =>
@@ -285,6 +286,7 @@ namespace KerbalNews.KSP
                 nextTick = Time.realtimeSinceStartup + 0.25f;
                 bool warping = TimeWarp.CurrentRate > 1.01f;
                 Crumb.Run("engine tick", () => Engine.Tick(Planetarium.GetUniversalTime(), Time.realtimeSinceStartup, Settings.GenerateDuringWarp || !warping));
+                if (collector != null) Crumb.Run("craft watch", () => collector.Update());
                 Crumb.Run("mining link", () => MiningLink.Update(Engine, Planetarium.GetUniversalTime(), clock.DaySeconds));
                 if (Time.realtimeSinceStartup > nextCrewSync) { nextCrewSync = Time.realtimeSinceStartup + 15; Crumb.Run("crew sync", SyncRoster); }
                 // A few seconds of flight data for the engineering team, so a crash can be investigated afterwards.
@@ -518,6 +520,8 @@ namespace KerbalNews.KSP
             try
             {
                 var d = new DataNode(NodeName);
+                // A release seen seconds ago becomes its event now, so a save and reload cannot lose it.
+                try { NewsSystem.Instance.Engine.FlushDeployments(Planetarium.GetUniversalTime(), true); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Deployments not flushed: " + e.Message); }
                 NewsSystem.Instance.Engine.State.Save(d);
                 node.AddNode(ConfigBridge.ToConfig(d));
             }
