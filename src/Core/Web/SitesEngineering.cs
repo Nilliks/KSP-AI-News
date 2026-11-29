@@ -80,7 +80,7 @@ namespace KerbalNews.Web
                 { "flagged", open && o.Steps.Any(s => s.Ok && s.Flag) },
                 { "steps", o.Steps.Select((s, i) => (object)new Dictionary<string, object>
                 {
-                    { "n", i + 1 }, { "text", s.Text }, { "detail", s.Detail }, { "problem", s.Problem }, { "flag", s.Flag && s.Problem == "" }, { "skipped", s.Skip }, { "result", s.Result },
+                    { "n", i + 1 }, { "text", s.Text }, { "detail", s.Detail }, { "problem", s.Problem }, { "flag", s.Flag && s.Problem == "" }, { "skipped", s.Skip }, { "result", s.Result }, { "failed", s.Result.StartsWith("failed") },
                     { "code", s.Do == "script" && s.Arg("code") != "" ? s.Arg("code").Replace("\r", "").Split('\n').Take(60).Select(l => (object)(l.Length - l.TrimStart(' ', '\t').Length > 0 ? new string('\u00a0', (l.Length - l.TrimStart(' ', '\t').Length) * 2) + l.TrimStart(' ', '\t') : l == "" ? "\u00a0" : l)).ToList() : new List<object>() },
                     { "codeMore", s.Do == "script" && s.Arg("code").Split('\n').Length > 60 ? "(" + (s.Arg("code").Split('\n').Length - 60) + " more lines, in Ships/Script once applied)" : "" },
                     { "skipUrl", open && s.Problem == "" && o.Steps.Count > 1 ? "action:eng-order-skip/" + o.Id + "/" + i : "" }, { "skipLabel", s.Skip ? "Put back" : "Leave out" },

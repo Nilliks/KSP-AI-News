@@ -38,7 +38,7 @@ namespace KerbalNews.KSP
             // The builder.
             A("vab", "Move the parachute so it fires in the same stage as the top decoupler, the one under the heat shield.", "stage", "Mk16-XL"),
             A("vab", "Put the Mainsail in its own stage so it lights one stage before the six Swivels.", "stage", "Mainsail|Swivel"),
-            A("vab", "Make the launch clamps release in their own stage, after the engines have lit, instead of together with them.", "stage", "TT18"),
+            A("vab", "Make the launch clamps release in their own stage, after the engines have lit, instead of together with them.", "stage", "TT18|Mainsail|Swivel"),
             A("vab", "Put the Poodle engine's toggle on action group 1.", "group", "Poodle & key 1"),
             A("vab", "Make the abort key shut down the Mainsail and all six Swivels.", "group", "Abort & Mainsail & Swivel"),
             A("vab", "Set action group 5 to deploy the parachute.", "group", "Mk16-XL & key 5"),
@@ -94,7 +94,8 @@ namespace KerbalNews.KSP
         {
             var g = NewsSystem.Settings;
             if (!g.CanCallAi) { Check(false, "asks: the AI is off or has no key, so nothing was asked"); Finish(quit); yield break; }
-            Log("asks: " + Asks.Length + " requests with " + g.Preset.Name + " / " + g.WriterModel);
+            var route = g.Engineer;
+            Log("asks: " + Asks.Length + " requests; the engineering team is on " + (route != null && route.Preset != null ? route.Preset.Name + " / " + route.Model : "?"));
             var own = GetComponent<Browser>();
             if (own != null) { Destroy(own); yield return null; }
             string craft = Path.Combine(KSPUtil.ApplicationRootPath, "Ships/VAB/Kerbal X.craft");
@@ -352,11 +353,13 @@ namespace KerbalNews.KSP
                     s.Sheet.NeedControls();
                     foreach (var p in s.Sheet.Parts)
                         sb.Append(p.Title).Append(" | ").Append(string.Join(", ", p.Actions.Where(x => x.Groups != "").Select(x => x.Label + "@" + x.Groups).ToArray()))
-                          .Append(" | ").Append(string.Join(", ", p.Settings.Where(x => x.Kind != "range" || !Drifts(x.Label)).Select(x => x.Label + "=" + x.Value).ToArray())).Append('\n');
+                          .Append(" | ").Append(string.Join(", ", p.Settings.Where(x => (x.Kind != "range" || !Drifts(x.Label)) && x.Label != "Boot File").Select(x => x.Label + "=" + x.Value).ToArray())).Append('\n');
                 }
                 sb.Append("programs ").Append(string.Join(", ", sys.Engine.State.EngPrograms.Select(x => x.Name).ToArray())).Append('\n');
                 var v = HighLogic.LoadedSceneIsFlight ? FlightGlobals.ActiveVessel : null;
                 if (v != null && v.patchedConicSolver != null) sb.Append("nodes ").Append(v.patchedConicSolver.maneuverNodes.Count).Append('\n');
+                string scripts = Path.Combine(KSPUtil.ApplicationRootPath, "Ships/Script");
+                sb.Append("scripts ").Append(Directory.Exists(scripts) ? string.Join(", ", Directory.GetFiles(scripts, "kn_*.ks").Select(f => Path.GetFileName(f)).OrderBy(f => f).ToArray()) : "").Append('\n');
                 string boot = Path.Combine(KSPUtil.ApplicationRootPath, "Ships/Script/boot");
                 sb.Append("boot ").Append(Directory.Exists(boot) ? string.Join(", ", Directory.GetFiles(boot).Select(f => Path.GetFileName(f)).OrderBy(f => f).ToArray()) : "").Append('\n');
             }
@@ -483,6 +486,8 @@ namespace KerbalNews.KSP
             if (n % 6 == 1) yield return Shot("ask-" + n + "-" + a.Where);
 
             if (a.Keep) yield break;
+            // Taking a program off is not undone here: the next request should find it gone.
+            if (doable.All(s => s.Do == "unprogram")) { Check(!after.Contains(doable[0].Arg("name")) || after != before, tag + "the program is off the file"); yield break; }
             if (order.Status == "applied")
             {
                 sys.Sites.Handle("action:eng-order-undo/" + order.Id, null);

@@ -334,7 +334,8 @@ namespace KerbalNews.KSP
             foreach (var s in steps)
             {
                 var ended = s.Parts.Where(i => i >= 0 && i < parts.Count).Select(i => parts[i].inverseStage).Distinct().ToList();
-                var moved = s.Parts.Where(i => i >= 0 && i < parts.Count).Any(i => parts[i].inverseStage != before[i]) || s.Yes("new");
+                // Numbers alone do not say: moving a lone part out of stage 0 closes that stage up and it reads 0 again. What it fires with does.
+                var moved = s.Parts.Where(i => i >= 0 && i < parts.Count).Any(i => parts[i].inverseStage != before[i] || Mates(parts, before, i) != Mates(parts, null, i)) || s.Yes("new");
                 int to = s.Int("to");
                 if (ended.Count != 1) s.Result = "failed: the parts ended in stages " + string.Join(" and ", ended.Select(x => x.ToString()).ToArray());
                 else if (!moved) s.Result = "failed: the game kept the part in stage " + ended[0];
@@ -361,6 +362,15 @@ namespace KerbalNews.KSP
             Changed(editor);
             WorkLog.Write("selftest", "staging scrambled on purpose [" + how + "]: " + StagingLine(parts));
             return StagingLine(parts);
+        }
+
+        /// <summary>The staged parts that share part i's stage (by the numbers given, or as the game has them now).</summary>
+        static string Mates(List<Part> parts, int[] stages, int i)
+        {
+            var sb = new System.Text.StringBuilder();
+            int mine = stages != null ? stages[i] : parts[i].inverseStage;
+            for (int k = 0; k < parts.Count; k++) if (HasIcon(parts[k]) && (stages != null ? stages[k] : parts[k].inverseStage) == mine) sb.Append(k).Append(',');
+            return sb.ToString();
         }
 
         static void SetStage(Part p, int stage)

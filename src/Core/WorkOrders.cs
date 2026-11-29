@@ -26,7 +26,7 @@ namespace KerbalNews
         public string Value = "";
         public string Units = "";
 
-        public string Range { get { return Kind == "range" ? EngNum(Min) + " to " + EngNum(Max) + Units : Kind == "toggle" ? "on/off" : string.Join("|", Options.Take(8).ToArray()); } }
+        public string Range { get { return Kind == "range" ? EngNum(Min) + " to " + EngNum(Max) + Units : Kind == "toggle" ? (Options.Count == 2 ? "on = " + Options[1] + " / off = " + Options[0] : "on/off") : string.Join("|", Options.Take(8).ToArray()); } }
         public static string EngNum(double v) { return Math.Abs(v - Math.Round(v)) < 1e-6 ? Math.Round(v).ToString("0", CultureInfo.InvariantCulture) : v.ToString("0.##", CultureInfo.InvariantCulture); }
     }
 
@@ -209,13 +209,46 @@ namespace KerbalNews
                     else if (kv.Key.ToLowerInvariant() == "code") step.Args["code"] = v.Length > MaxScript + 1 ? v.Substring(0, MaxScript + 1) : v;   // a script is kept whole; too long is refused by the check
                     else step.Args[kv.Key.ToLowerInvariant()] = ResponseParser.Clip(v.Trim(), 200);
                 }
-                Check(step, sheet, programs, snap, catalog);
                 order.Steps.Add(step);
             }
+            CheckAll(order.Steps, sheet, programs, snap, catalog);
             return order.Steps.Count == 0 ? null : order;
         }
 
         /// <summary>Checks one step against the craft and writes its plain-words lines. Safe to call again on a fresh sheet.</summary>
+        /// <summary>What the earlier steps of the order being checked will have done: stages they add, and the orbit they leave.</summary>
+        public static int StagesAdded;
+        /// <summary>Altitude of the circular orbit an earlier circularize step leaves (-1: none; -2: an earlier burn changes the orbit some other way).</summary>
+        public static double CircularAt = -1;
+
+        /// <summary>Checks the steps in order, each against the craft as the steps before it will have left it.</summary>
+        public static void CheckAll(IEnumerable<WorkStep> steps, CraftSheet sheet, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null, Func<List<CraftPart>> catalog = null)
+        {
+            StagesAdded = 0; CircularAt = -1;
+            try
+            {
+                foreach (var step in steps.ToList())
+                {
+                    Check(step, sheet, programs, snap, catalog);
+                    if (!step.Ok) continue;
+                    if (step.Do == "stage" && step.Yes("new")) StagesAdded++;
+                    if (step.Do == "node" && snap != null)
+                    {
+                        if (step.Arg("type") == "circularize")
+                        {
+                            double alt;
+                            string at = step.Arg("at");
+                            if (at == "periapsis") CircularAt = snap.PeA;
+                            else if (at == "altitude" && double.TryParse(step.Arg("ataltitude"), NumberStyles.Float, CultureInfo.InvariantCulture, out alt)) CircularAt = alt;
+                            else CircularAt = snap.ApA;
+                        }
+                        else if (step.Arg("type") != "relays") CircularAt = -2;
+                    }
+                }
+            }
+            finally { StagesAdded = 0; CircularAt = -1; }
+        }
+
         public static void Check(WorkStep step, CraftSheet sheet, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null, Func<List<CraftPart>> catalog = null)
         {
             step.Problem = ""; step.Text = ""; step.Detail = ""; step.Flag = false; step.Parts.Clear();
@@ -242,7 +275,7 @@ namespace KerbalNews
             int to = step.Int("to");
             bool fresh = step.Yes("new");
             if (problem == "" && step.Arg("to") == "") problem = "no stage number was given";
-            int max = sheet.MaxStage;
+            int max = sheet.MaxStage + StagesAdded;
             if (problem == "" && (to < 0 || to > max + (fresh ? 1 : 0))) problem = "stage " + to + " does not exist (the craft has stages 0 to " + max + ")";
             if (problem == "" && !fresh && parts.All(i => sheet.Parts[i].Stage == to)) problem = Named(sheet, parts) + (parts.Count == 1 ? " is" : " are") + " already in stage " + to;
             if (parts.Count > 0)
@@ -491,7 +524,7 @@ namespace KerbalNews
                     else if (problem == "" && set.Kind == "toggle")
                     {
                         string v = Norm(value);
-                        if (OnWords.Contains(v)) shown = "on"; else if (OffWords.Contains(v)) shown = "off";
+                        if (OnWords.Contains(v) || set.Options.Count == 2 && Norm(set.Options[1]) == v) shown = "on"; else if (OffWords.Contains(v) || set.Options.Count == 2 && Norm(set.Options[0]) == v) shown = "off";
                         else problem = set.Label + " is a switch: say on or off, not \"" + value + "\"";
                         if (problem == "") step.Args["value"] = shown;
                     }
@@ -506,7 +539,7 @@ namespace KerbalNews
                     {
                         var now = parts.Select(i => FindSetting(sheet.Parts[i], set.Label).Value).Distinct().ToList();
                         if (!forProgram && now.Count == 1 && Norm(now[0]) == Norm(shown)) problem = set.Label + " on " + Named(sheet, parts) + " is already " + shown;
-                        step.Text = "Set " + set.Label + " on " + Named(sheet, parts) + " to " + shown + (set.Kind == "range" ? set.Units : "");
+                        step.Text = "Set " + set.Label + " on " + Named(sheet, parts) + " to " + shown + (set.Kind == "range" ? set.Units : set.Kind == "toggle" && set.Options.Count == 2 ? " (\"" + set.Options[shown == "on" ? 1 : 0] + "\")" : "");
                         step.Detail = "Now " + string.Join(" and ", now.Take(3).ToArray()) + (set.Kind == "range" ? set.Units + " (range " + set.Range + ")" : "") + ".";
                     }
                 }
@@ -519,7 +552,22 @@ namespace KerbalNews
         /// What the team needs to write a work order for this craft: the menu of changes, and every kind of part with
         /// where it sits and what it can be told to do. Only sent when the director's words ask for a change.
         /// </summary>
-        public static string Handbook(CraftSheet sheet, int maxChars = 5200)
+        static readonly string[] Clutter = { "same vessel", "autostrut", "scale children", "match node size", "show key prompts", "show stats", "part info", "rigid attachment", "aim camera", "reset camera" };
+        static bool IsClutter(string label) { string l = label.ToLowerInvariant(); return Clutter.Any(c => l.Contains(c)); }
+
+        /// <summary>How much of a part the director's words are about: its name, or one of its actions or settings.</summary>
+        static int Relevance(CraftPart p, List<string> words)
+        {
+            if (words.Count == 0) return 0;
+            string title = p.Title.ToLowerInvariant();
+            int n = words.Count(w => title.Contains(w)) * 3;
+            n += words.Count(w => p.Settings.Any(x => x.Label.ToLowerInvariant().Contains(w)) || p.Actions.Any(x => x.Label.ToLowerInvariant().Contains(w)));
+            if (p.Modules.Any(m => m.Kind == "chute") && words.Any(w => w.StartsWith("chute") || w.StartsWith("parachute"))) n += 3;
+            if (p.Modules.Any(m => m.Kind == "command") && words.Any(w => w == "pod" || w == "capsule" || w == "probe" || w == "cockpit")) n += 3;
+            return n;
+        }
+
+        public static string Handbook(CraftSheet sheet, int maxChars = 5200, string question = "")
         {
             if (sheet == null || sheet.Parts.Count == 0) return "";
             sheet.NeedControls();
@@ -531,15 +579,17 @@ namespace KerbalNews
             if (!sheet.Flying) sb.AppendLine("- {\"do\": \"swap\", \"part\": \"<part on the craft>\", \"with\": \"<exact name of an unlocked part>\"}: exchange a part for another of the same sort and size (engine for engine, tank for tank). Builder only. The new part takes the old one's place; its settings start at their defaults. Only propose parts you have been told are unlocked.");
             sb.AppendLine("A step covers every part with that name. To pick some of them add \"in\": <the stage they are in now> or \"on\": \"<name of the part they are attached to>\". At most " + MaxSteps + " steps. Only write steps for what the director asked; if what they want is not on this menu, say so plainly and leave \"order\" out. Never put an action on stage or abort unless the director said so.");
             sb.AppendLine("PARTS AND WHAT THEY CAN DO (name ×count, stage now, actions with the key each is on, then settings with their range and value now):");
-            foreach (var g in sheet.Parts.GroupBy(p => p.Title).OrderByDescending(g => g.Any(p => p.Modules.Any(m => m.Staged))).ThenBy(g => g.Key))
+            // The parts the director is talking about come first, so they are never the ones cut off; add-on clutter comes last.
+            var words = Norm(question).Split(new[] { ' ', ',', '.', '?', '!', ':', ';', '\'', '"', '(', ')' }, StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length >= 3 && w != "the" && w != "and" && w != "all" && w != "for" && w != "with").Select(w => w.EndsWith("s") && w.Length > 4 ? w.Substring(0, w.Length - 1) : w).Distinct().ToList();
+            foreach (var g in sheet.Parts.GroupBy(p => p.Title).OrderByDescending(g => Relevance(g.First(), words)).ThenByDescending(g => g.Any(p => p.Modules.Any(m => m.Staged))).ThenBy(g => g.Key))
             {
                 if (sb.Length > maxChars) { sb.AppendLine("(more parts on the craft sheet)"); break; }
                 var first = g.First();
                 bool staged = g.Any(p => p.Modules.Any(m => m.Staged));
                 if (!staged && first.Actions.Count == 0 && first.Settings.Count == 0) continue;
                 string stages = string.Join("/", g.Select(p => p.Stage).Distinct().OrderByDescending(x => x).Select(x => x.ToString()).ToArray());
-                string acts = string.Join(", ", first.Actions.GroupBy(a => a.Label).Select(a => a.Key + (a.First().Groups != "" ? " [" + a.First().Groups + "]" : "")).Take(8).ToArray());
-                string sets = string.Join(", ", first.Settings.Take(8).Select(x => x.Label + " (" + x.Range + ", now " + x.Value + ")").ToArray());
+                string acts = string.Join(", ", first.Actions.OrderBy(a => IsClutter(a.Label)).GroupBy(a => a.Label).Select(a => a.Key + (a.First().Groups != "" ? " [" + a.First().Groups + "]" : "")).Take(8).ToArray());
+                string sets = string.Join(", ", first.Settings.OrderBy(x => IsClutter(x.Label)).ThenByDescending(x => words.Any(w => x.Label.ToLowerInvariant().Contains(w))).Take(8).Select(x => x.Label + " (" + x.Range + ", now " + x.Value + ")").ToArray());
                 sb.AppendLine("- " + g.Key + (g.Count() > 1 ? " ×" + g.Count() : "") + (staged ? ", stage " + stages : "") + (acts != "" ? ": " + acts : "") + (sets != "" ? ". Settings: " + sets : ""));
             }
             return sb.ToString().TrimEnd();
@@ -552,10 +602,16 @@ namespace KerbalNews
             "program", "action group", "staging", "restage", "re-stage", "rearrange", "reorder", "move the", "put the", "assign", "set up", "set the", "swap", "replace", "change the", "make the", "bind", "wire", "work order",
             "toggle", "kos", "script", "automatic", "by itself", "whenever", "come on", "turn on", "turn off", "switch on", "switch off", "limiter", "thrust limit", "gimbal", "authority", "turn down", "turn up", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure",
         };
+        static readonly string[] Verbs = { "limit", "set", "lock", "unlock", "put", "move", "make", "turn", "switch", "program", "swap", "replace", "write", "delete", "remove", "add", "assign", "bind", "change", "fix", "reduce", "increase", "lower", "raise", "enable", "disable", "toggle", "deploy", "when", "if", "do", "have", "give", "take", "map", "stage", "restage", "arm", "warn", "show", "automate", "exchange", "tune", "adjust", "cap", "throttle" };
         /// <summary>Whether the director's words ask for a change to the craft (so the menu is worth its tokens).</summary>
         public static bool Wanted(string question, bool flying = false)
         {
             string q = Norm(question);
+            // An instruction ("Limit the Mainsail to 80%") is a request for a change even when none of the usual words are in it.
+            string firstWord = q.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+            if (firstWord == "please" || firstWord == "ok" || firstWord == "okay" || firstWord == "now") firstWord = q.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault() ?? "";
+            if (Verbs.Contains(firstWord)) return true;
+            if (Verbs.Any(v => q.Contains("can you " + v + " ") || q.Contains("could you " + v + " ") || q.Contains("please " + v + " ") || q.Contains("want you to " + v + " "))) return true;
             return ChangeWords.Any(w => q.Contains(w)) || flying && FlightWords.Any(w => q.Contains(w));
         }
 

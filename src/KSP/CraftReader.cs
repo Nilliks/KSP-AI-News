@@ -220,6 +220,9 @@ namespace KerbalNews.KSP
                 {
                     if (!(value is bool)) continue;
                     set.Kind = "toggle"; set.Value = (bool)value ? "on" : "off";
+                    // What the switch says in the game ("Locked" / "Free"), so nobody has to guess which way "on" is.
+                    string onText = Clean(Str(ui, "enabledText")), offText = Clean(Str(ui, "disabledText"));
+                    if (onText != "" && offText != "" && onText != offText && onText.Length < 24 && offText.Length < 24) { set.Options.Add(offText); set.Options.Add(onText); }
                 }
                 else if (kind == "UI_ChooseOption")
                 {

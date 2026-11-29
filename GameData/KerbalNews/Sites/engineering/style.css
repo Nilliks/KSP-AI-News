@@ -55,6 +55,7 @@ a { color: #8ab4ff; }
 .wot .wod { font-size: 12px; color: #8b9aa8; }
 .wot .wop { font-size: 12px; color: #ff7b72; }
 .wot .wor { font-size: 12px; color: #6fd08c; }
+.wot .wor.bad { color: #ff8a7a; }
 .wox { font-size: 12px; color: #8b9aa8; }
 .woa { display: flex; gap: 8px; align-items: center; padding: 8px 10px; flex-wrap: wrap; }
 .btn.go { background: #4fc3f7; color: #06202c; border: 1px solid #4fc3f7; padding: 6px 14px; font-size: 14px; }

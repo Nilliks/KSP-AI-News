@@ -164,8 +164,10 @@ namespace KerbalNews
                         if (count < 2 || count > 12) { step.Problem = "the number of satellites (\"count\", 2 to 12) is missing"; return; }
                         bool down = Norm(step.Arg("dive")) == "down" || Norm(step.Arg("dive")) == "low";
                         num = down ? count - 1 : count + 1; den = count;
-                        if (snap.Eccentricity > 0.02) { step.Problem = "the carrier's orbit is not circular yet (" + Km(snap.PeA) + " by " + Km(snap.ApA) + "): put a circularize step first, at the altitude the relays should sit at"; return; }
-                        detail = " " + RelayPlan(snap, count, down);
+                        double circ = WorkOrders.CircularAt;
+                        if (circ == -2) { step.Problem = "an earlier burn in this order changes the orbit, and it is not a circularize: put the circularize step directly before this one"; return; }
+                        if (circ < 0 && snap.Eccentricity > 0.02) { step.Problem = "the carrier's orbit is not circular yet (" + Km(snap.PeA) + " by " + Km(snap.ApA) + "): put a circularize step first, at the altitude the relays should sit at"; return; }
+                        detail = " " + RelayPlan(snap, count, down, circ >= 0 ? snap.BodyRadius + circ : 0);
                     }
                     if (num < 1 || den < 1 || num > 40 || den > 40 || num == den) { step.Problem = "a resonant orbit needs two different whole numbers, \"num\" and \"den\" (the new period is num/den of the current one)"; return; }
                     step.Args["num"] = num.ToString(); step.Args["den"] = den.ToString();
@@ -194,9 +196,9 @@ namespace KerbalNews
         /// Dropping N relays evenly round one orbit from one carrier: the carrier takes an orbit whose period is (N+1)/N (or
         /// (N-1)/N) of the relays', so each time it comes back to the release point it is one N-th of a lap from the last one.
         /// </summary>
-        public static string RelayPlan(EngSnapshot s, int count, bool down)
+        public static string RelayPlan(EngSnapshot s, int count, bool down, double radius = 0)
         {
-            double r = s.Sma > 0 ? s.Sma : s.BodyRadius + s.ApA, mu = s.BodyMu;
+            double r = radius > 0 ? radius : s.Sma > 0 ? s.Sma : s.BodyRadius + s.ApA, mu = s.BodyMu;
             if (r <= 0 || mu <= 0) return "";
             double f = (down ? count - 1.0 : count + 1.0) / count;
             double a = r * Math.Pow(f, 2.0 / 3.0);

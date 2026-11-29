@@ -351,7 +351,7 @@ namespace KerbalNews
                 // The menu of changes and what each part can be told to do, when the director is asking for a change.
                 if (WorkOrders.Wanted(string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()), EngInFlight(snap.Scene)))
                 {
-                    sb.AppendLine(WorkOrders.Handbook(snap.Sheet)); sb.AppendLine(Programs.Handbook(snap.Sheet, EngProgramsOn(snap)));
+                    sb.AppendLine(WorkOrders.Handbook(snap.Sheet, 5200, question)); sb.AppendLine(Programs.Handbook(snap.Sheet, EngProgramsOn(snap)));
                     string nodes = WorkNodes.Handbook(snap);
                     if (nodes != "") sb.AppendLine(nodes);
                     string asking = string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()).ToLowerInvariant();
@@ -850,7 +850,7 @@ namespace KerbalNews
                 EngLine("irma", "I did not apply that work order: the craft has changed since I wrote it (it had " + o.PartCount + " parts then). Ask again and I will write it for the craft as it is now.", ut);
                 return false;
             }
-            foreach (var s in o.Steps.Where(x => !x.Skip)) WorkOrders.Check(s, before.Sheet, EngProgramsOn(before), before, EngineeringCatalog);
+            WorkOrders.CheckAll(o.Steps.Where(x => !x.Skip), before.Sheet, EngProgramsOn(before), before, EngineeringCatalog);
             if (o.Doable == 0)
             {
                 o.Status = "stale";
@@ -900,7 +900,8 @@ namespace KerbalNews
             bool ok = false;
             // Steps that only put a rule on file are undone here; the rest is the workshop's to put back.
             bool onFile = EngOrderProgramsUndo(o);
-            if (o.Steps.Where(s => s.Ok && s.Result.StartsWith("done")).All(s => s.Do == "program" || s.Do == "unprogram")) ok = onFile;
+            // A step the workshop called failed can still have touched the craft, so it is asked to put back whatever it recorded.
+            if (o.Steps.Where(s => s.Ok).All(s => s.Do == "program" || s.Do == "unprogram")) ok = onFile;
             else try { ok = EngineeringUndo(o); } catch (Exception e) { LastError = "Work order undo: " + e.Message; }
             if (ok) o.Status = "undone";
             WorkLog.Order(o, ok ? "undone" : "UNDO FAILED");
