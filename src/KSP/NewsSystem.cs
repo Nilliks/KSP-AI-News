@@ -262,34 +262,12 @@ namespace KerbalNews.KSP
             try { UpdateInner(); } finally { Crumb.Exit(was); }
         }
 
-        float lastMemoryLine;
-        /// <summary>
-        /// Every five minutes: how much memory the game holds and how much of it is ours, so that after a crash or a
-        /// slowdown the log says whether this mod was the one growing.
-        /// </summary>
-        void MemoryLine()
-        {
-            try
-            {
-                string process = "";
-                try
-                {
-                    using (var p = System.Diagnostics.Process.GetCurrentProcess())
-                        process = "game process " + (p.PrivateMemorySize64 / (1024.0 * 1024 * 1024)).ToString("0.0") + " GB committed, " + (p.WorkingSet64 / (1024.0 * 1024 * 1024)).ToString("0.0") + " GB in use; ";
-                }
-                catch (Exception) { }
-                Debug.Log("[KerbalNews] Memory: " + process + "C# heap " + (GC.GetTotalMemory(false) / (1024 * 1024)) + " MB (all mods); ours: picture cache " + Browser.PictureCacheState
-                    + ", stream " + (StreamDriver.Frame != null ? "frame buffer on" : "off") + ", " + FrameGrab.State + ".");
-            }
-            catch (Exception) { }
-        }
-
         void UpdateInner()
         {
             transport.Poll();
             // The spending count changes with every call and every minute played; write it now and then, not each time.
             if (Settings != null && Settings.UsageDirty && Time.realtimeSinceStartup - lastUsageSave > 300) { lastUsageSave = Time.realtimeSinceStartup; SaveSettings(); }
-            if (Time.realtimeSinceStartup - lastMemoryLine > 300) { lastMemoryLine = Time.realtimeSinceStartup; MemoryLine(); }
+            try { MemoryWatch.Tick(this, "picture cache " + Browser.PictureCacheState + ", stream " + (StreamDriver.Frame != null ? "frame buffer on" : "off") + ", " + FrameGrab.State); } catch (Exception) { }
             if (!HasGame || !InGameScene || HighLogic.CurrentGame == null) return;
             if (GalleryKeyDown()) StartCoroutine(GalleryStore.Capture());
             // Pages start streams and countdowns with the engine's clock, so it must be current even before a stream is on.
