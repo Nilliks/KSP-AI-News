@@ -188,6 +188,10 @@ namespace KerbalNews.Web
                 case "eng-send": Engine.EngSend(Get(form, "ask"), Now()); break;
                 case "eng-ask": Engine.EngSend(arg, Now()); break;
                 case "eng-clear": Engine.EngClear(); break;
+                case "eng-order-apply": Engine.EngOrderApply(arg, Now()); break;
+                case "eng-order-cancel": Engine.EngOrderCancel(arg); break;
+                case "eng-order-undo": Engine.EngOrderUndo(arg, Now()); break;
+                case "eng-order-skip": { int cut = arg.LastIndexOf('/'); int i; if (cut > 0 && int.TryParse(arg.Substring(cut + 1), out i)) Engine.EngOrderSkip(arg.Substring(0, cut), i); break; }
                 case "eng-chat-new": Engine.EngNewChat(); EngChatsOpen = false; break;
                 case "eng-chats": EngChatsOpen = !EngChatsOpen; break;
                 case "eng-chat-open": if (Engine.EngOpenChat(arg)) EngChatsOpen = false; break;

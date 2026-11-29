@@ -40,6 +40,10 @@ namespace KerbalNews.KSP
             Engine.Transits = ut => HasGame ? TransitScanner.Scan(ut) : null;
             Engine.EngineeringData = EngineeringCapture.Snapshot;
             Engine.EngineeringCatalog = EngineeringExtras.Catalog;
+            WorkShop.Hook();
+            Engine.EngineeringApply = WorkShop.Apply;
+            Engine.EngineeringUndo = WorkShop.UndoOrder;
+            Engine.EngineeringGlow = WorkShop.Glow;
             Engine.EngineeringLocked = EngineeringExtras.Locked;
             Engine.EngineeringRelays = EngineeringExtras.Relays;
             Engine.EngineeringScience = EngineeringExtras.SciencePoints;
@@ -140,6 +144,7 @@ namespace KerbalNews.KSP
             if (Instance != this) return;
             collector.Unregister();
             if (blackBox != null) blackBox.Unregister();
+            WorkShop.Flush();
             GameEvents.onGameSceneLoadRequested.Remove(OnSceneRequested);
             System.Threading.Interlocked.Exchange(ref Crumb.Beat, 0);
             Instance = null;
@@ -148,6 +153,8 @@ namespace KerbalNews.KSP
         void OnSceneRequested(GameScenes s)
         {
             if (s == GameScenes.MAINMENU || s == GameScenes.SETTINGS || s == GameScenes.CREDITS) HasGame = false;
+            WorkLog.Write("scene", "leaving " + HighLogic.LoadedScene + " for " + s);
+            WorkShop.Flush();
             if (s == GameScenes.FLIGHT) MechJebProbe.NewFlight();   // MechJeb's log lines belong to one flight
         }
 
@@ -280,6 +287,7 @@ namespace KerbalNews.KSP
                 if (warmedScene == GameScenes.EDITOR || warmedScene == GameScenes.FLIGHT || warmedScene == GameScenes.SPACECENTER || warmedScene == GameScenes.TRACKSTATION) StartCoroutine(EngineeringExtras.Warm());
             }
             TickReplay();
+            WorkShop.Tick();
             if (HighLogic.LoadedSceneIsFlight && blackBox != null) Crumb.Run("black box", () => blackBox.Update());
             try
             {

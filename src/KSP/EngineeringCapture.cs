@@ -77,6 +77,9 @@ namespace KerbalNews.KSP
             catch (Exception e) { Debug.LogWarning("[KerbalNews] Editor hook: " + e.Message); }
         }
 
+        /// <summary>Forgets the cached craft sheet (the workshop has just changed the craft).</summary>
+        public static void Invalidate() { cached = null; }
+
         static CraftSheet Sheet(IList<Part> parts, Part root, bool flying, string key, bool dirty, float maxAge)
         {
             if (cached != null && cachedKey == key && !dirty && Time.realtimeSinceStartup - cached.BuiltAt < maxAge) return cached;

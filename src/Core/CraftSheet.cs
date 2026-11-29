@@ -74,6 +74,8 @@ namespace KerbalNews
         public int Crew;
         public List<CraftRes> Res = new List<CraftRes>();
         public List<CraftModule> Modules = new List<CraftModule>();
+        /// <summary>What the part can be told to do through an action group (read for work orders).</summary>
+        public List<CraftAction> Actions = new List<CraftAction>();
         /// <summary>The part's tooltip text per module, as the game shows it in the parts list.</summary>
         public List<string> Info = new List<string>();
 

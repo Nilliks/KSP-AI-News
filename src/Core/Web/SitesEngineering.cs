@@ -51,6 +51,32 @@ namespace KerbalNews.Web
         static readonly string[] OwnTabs = { "overview", "parts", "stages", "problems", "power", "compare", "swaps", "tech", "meeting", "notes", "saved" };
         /// <summary>Which drop-down is open ("" = none): a tab group ("tabs:Checks") or a mission choice ("dest", "goal", "trip", "margin", "level").</summary>
         public string EngMenu = "";
+        /// <summary>The work order under a chat message, as the page shows it; an empty list when the message has none.</summary>
+        List<object> OrderCard(AssistantMessage x)
+        {
+            var list = new List<object>();
+            if (!x.Actions.StartsWith("order:")) return list;
+            var o = State.EngOrders.FirstOrDefault(w => w.Id == x.Actions.Substring(6));
+            if (o == null) return list;
+            bool open = o.Status == "proposed";
+            int doable = o.Doable;
+            list.Add(new Dictionary<string, object>
+            {
+                { "id", o.Id }, { "title", o.Title != "" ? o.Title : "Work order" }, { "craft", o.Craft },
+                { "count", o.Steps.Count + (o.Steps.Count == 1 ? " change" : " changes") },
+                { "open", open && doable > 0 }, { "none", open && doable == 0 },
+                { "status", o.Status == "applied" ? "Applied" : o.Status == "undone" ? "Applied, then undone" : o.Status == "cancelled" ? "Cancelled" : o.Status == "stale" ? "Not applied: the craft changed" : "" },
+                { "applyLabel", doable == o.Steps.Count ? (doable == 1 ? "Apply" : "Apply all " + doable) : "Apply the " + doable + " that can be done" },
+                { "flagged", open && o.Steps.Any(s => s.Ok && s.Flag) },
+                { "steps", o.Steps.Select((s, i) => (object)new Dictionary<string, object>
+                {
+                    { "n", i + 1 }, { "text", s.Text }, { "detail", s.Detail }, { "problem", s.Problem }, { "flag", s.Flag && s.Problem == "" }, { "skipped", s.Skip }, { "result", s.Result },
+                    { "skipUrl", open && s.Problem == "" && o.Steps.Count > 1 ? "action:eng-order-skip/" + o.Id + "/" + i : "" }, { "skipLabel", s.Skip ? "Put back" : "Leave out" },
+                }).ToList() },
+            });
+            return list;
+        }
+
         /// <summary>Whether the list of earlier chats is showing.</summary>
         public bool EngChatsOpen;
         public string EngMeetView = "", EngNotesFilter = "all", EngNoteEdit = "";
@@ -463,6 +489,8 @@ namespace KerbalNews.Web
                     ? x.Actions.Substring(4).Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Select(o => (object)new Dictionary<string, object> { { "text", o }, { "url", "action:eng-ask/" + Uri.EscapeDataString(o) } }).ToList()
                     : new List<object>() },
                 { "lines", x.Text.Split('\n').Where(l => l.Trim() != "").Select(l => (object)l).ToList() },
+                { "order", OrderCard(x) }, { "hasOrder", OrderCard(x).Count > 0 },
+                { "undo", x.Actions.StartsWith("applied:") && State.EngOrders.Any(o => o.Id == x.Actions.Substring(8) && o.Status == "applied") ? "action:eng-order-undo/" + x.Actions.Substring(8) : "" },
             }).ToList();
             m["empty"] = State.EngChat.Count == 0;
             // Earlier chats, newest first; the open one leads the list so it is clear where you are.

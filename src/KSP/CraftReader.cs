@@ -133,6 +133,8 @@ namespace KerbalNews.KSP
                 }
             }
 
+            try { Actions(p, c); } catch { }
+
             // The tooltip the game shows for this part, one entry per module.
             var infos = Get(info, "moduleInfos") as IEnumerable;
             if (infos != null)
@@ -144,6 +146,29 @@ namespace KerbalNews.KSP
                     c.Info.Add(line.Length > 260 ? line.Substring(0, 260) + "..." : line);
                     if (c.Info.Count >= 8) break;
                 }
+        }
+
+        /// <summary>What the part can be told to do from an action group, and the groups each of those is in now.</summary>
+        static void Actions(Part p, CraftPart c)
+        {
+            AddActions(Get(p, "Actions") as IEnumerable, "", c);
+            if (p.Modules == null) return;
+            foreach (PartModule m in p.Modules)
+                if (m != null) AddActions(Get(m, "Actions") as IEnumerable, m.GetType().Name, c);
+        }
+
+        static void AddActions(IEnumerable list, string module, CraftPart c)
+        {
+            if (list == null) return;
+            foreach (var a in list)
+            {
+                if (a == null || c.Actions.Count >= 40) continue;
+                string label = Clean(Str(a, "guiName"));
+                if (label == "" || !Bool(a, "active")) continue;
+                object g = Get(a, "actionGroup");
+                string groups = g == null ? "" : g.ToString();
+                c.Actions.Add(new CraftAction { Module = module, Name = Str(a, "name"), Label = label, Groups = groups == "None" || groups == "0" ? "" : groups });
+            }
         }
 
         static CraftModule ReadModule(PartModule m, bool manyEngines)

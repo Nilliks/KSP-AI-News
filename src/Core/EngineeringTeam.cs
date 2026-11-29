@@ -282,7 +282,7 @@ namespace KerbalNews
         {
             switch (kind)
             {
-                case "preference": return "director's preference"; case "qa": return "asked and answered"; case "review": return "design review"; case "meeting": return "meeting";
+                case "preference": return "director's preference"; case "order": return "work order"; case "qa": return "asked and answered"; case "review": return "design review"; case "meeting": return "meeting";
                 case "plan": return "mission plan"; case "snapshot": return "snapshot"; case "flight": return "flight result"; case "investigation": return "investigation"; case "note": return "note";
                 default: return kind;
             }

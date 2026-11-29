@@ -779,6 +779,9 @@ namespace KerbalNews
         public List<Incident> Incidents = new List<Incident>();
         /// <summary>Saved versions of craft, for the engineering team's compare, and the margin the director wants on budgets (percent).</summary>
         public List<CraftSnap> EngSnaps = new List<CraftSnap>();
+        /// <summary>Work orders the team has written, oldest first: the work log.</summary>
+        public List<WorkOrder> EngOrders = new List<WorkOrder>();
+        public const int MaxEngOrders = 60;
         public int EngMargin = 10;
         /// <summary>Everything the engineering team keeps on file, its meetings, rockets that have reached orbit, what flights were expected to do, and how much explaining the director wants.</summary>
         public List<EngNote> EngNotes = new List<EngNote>();
@@ -932,6 +935,7 @@ namespace KerbalNews
             eng.AddText("mission", EngMission);
             foreach (var inc in Incidents) inc.Save(eng.AddNode("INCIDENT"));
             foreach (var sn in EngSnaps) sn.Save(eng.AddNode("SNAP"));
+            foreach (var wo in EngOrders.Skip(Math.Max(0, EngOrders.Count - MaxEngOrders))) wo.Save(eng.AddNode("WORKORDER"));
             eng.Add("margin", EngMargin);
             eng.Add("level", EngLevel);
             foreach (var x in EngNotes) x.Save(eng.AddNode("NOTE"));
@@ -1057,6 +1061,7 @@ namespace KerbalNews
                 s.EngMission = engNode.GetText("mission");
                 foreach (var inn in engNode.GetNodes("INCIDENT")) s.Incidents.Add(Incident.Load(inn));
                 foreach (var sn in engNode.GetNodes("SNAP")) s.EngSnaps.Add(CraftSnap.Load(sn));
+                foreach (var wn in engNode.GetNodes("WORKORDER")) s.EngOrders.Add(WorkOrder.Load(wn));
                 int margin;
                 if (int.TryParse(engNode.Get("margin", "10"), out margin) && margin >= 0 && margin <= 100) s.EngMargin = margin;
                 string level = engNode.Get("level", "normal");

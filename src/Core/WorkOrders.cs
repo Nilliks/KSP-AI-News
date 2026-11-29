@@ -1,0 +1,324 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+
+namespace KerbalNews
+{
+    /// <summary>Something a part can be told to do (a right-click action that can sit in an action group).</summary>
+    public class CraftAction
+    {
+        public string Module = "", Name = "", Label = "";
+        /// <summary>The action groups it is in now, by the game's names ("Light, Custom01"); empty when in none.</summary>
+        public string Groups = "";
+    }
+
+    /// <summary>One change on a work order. The team fills in Do and Args; everything else is worked out here from the real craft.</summary>
+    public class WorkStep
+    {
+        public string Do = "";
+        public Dictionary<string, string> Args = new Dictionary<string, string>();
+        /// <summary>The parts it touches, as indexes into the craft sheet it was checked against.</summary>
+        public List<int> Parts = new List<int>();
+        /// <summary>What it does in plain words, a smaller line of consequences, and why it cannot be done (empty when it can).</summary>
+        public string Text = "", Detail = "", Problem = "";
+        /// <summary>After Apply: what happened ("done", or what went wrong).</summary>
+        public string Result = "";
+        /// <summary>A change that can stage the craft or light an engine: shown marked.</summary>
+        public bool Flag;
+        public bool Skip;
+
+        public string Arg(string key, string def = "") { string v; return Args.TryGetValue(key, out v) && v != null ? v : def; }
+        public int Int(string key, int def = -1)
+        {
+            double d;
+            return double.TryParse(Arg(key), NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? (int)Math.Round(d) : def;
+        }
+        public bool Yes(string key) { string v = Arg(key).ToLowerInvariant(); return v == "true" || v == "yes" || v == "1"; }
+        public bool Ok { get { return Problem == "" && !Skip; } }
+
+        public void Save(DataNode n)
+        {
+            n.Add("do", Do); n.AddText("text", Text); n.AddText("detail", Detail); n.AddText("problem", Problem); n.AddText("result", Result);
+            n.Add("flag", Flag ? "1" : "0"); n.Add("skip", Skip ? "1" : "0");
+            n.Add("parts", string.Join(",", Parts.Select(p => p.ToString(CultureInfo.InvariantCulture)).ToArray()));
+            foreach (var kv in Args) { var a = n.AddNode("ARG"); a.Add("k", kv.Key); a.AddText("v", kv.Value); }
+        }
+
+        public static WorkStep Load(DataNode n)
+        {
+            var s = new WorkStep { Do = n.Get("do"), Text = n.GetText("text"), Detail = n.GetText("detail"), Problem = n.GetText("problem"), Result = n.GetText("result"), Flag = n.Get("flag") == "1", Skip = n.Get("skip") == "1" };
+            foreach (var p in (n.Get("parts") ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) { int i; if (int.TryParse(p, out i)) s.Parts.Add(i); }
+            foreach (var a in n.GetNodes("ARG")) s.Args[a.Get("k")] = a.GetText("v");
+            return s;
+        }
+    }
+
+    /// <summary>A list of changes to a craft that the team proposes and the director applies.</summary>
+    public class WorkOrder
+    {
+        public string Id = "", Craft = "", VesselId = "", Title = "", Scene = "";
+        /// <summary>proposed, applied, undone, cancelled, or stale (the craft changed before it was applied).</summary>
+        public string Status = "proposed";
+        public double UT, AppliedUT;
+        /// <summary>How many parts the craft had when the order was checked: an order is only applied to the craft it was written for.</summary>
+        public int PartCount;
+        public List<WorkStep> Steps = new List<WorkStep>();
+        /// <summary>One line on the craft before and after ("4,210 m/s in 5 stages"), filled in on Apply.</summary>
+        public string Before = "", After = "";
+        public List<string> Warnings = new List<string>();
+
+        public int Doable { get { return Steps.Count(s => s.Ok); } }
+
+        public void Save(DataNode n)
+        {
+            n.Add("id", Id); n.AddText("craft", Craft); n.Add("vessel", VesselId); n.AddText("title", Title); n.Add("scene", Scene); n.Add("status", Status);
+            n.Add("ut", UT); n.Add("applied", AppliedUT); n.Add("parts", PartCount); n.AddText("before", Before); n.AddText("after", After);
+            foreach (var w in Warnings) n.AddText("warn", w);
+            foreach (var s in Steps) s.Save(n.AddNode("STEP"));
+        }
+
+        public static WorkOrder Load(DataNode n)
+        {
+            var o = new WorkOrder
+            {
+                Id = n.Get("id"), Craft = n.GetText("craft"), VesselId = n.Get("vessel") ?? "", Title = n.GetText("title"), Scene = n.Get("scene") ?? "", Status = n.Get("status") ?? "proposed",
+                UT = n.GetDouble("ut"), AppliedUT = n.GetDouble("applied"), PartCount = (int)n.GetDouble("parts"), Before = n.GetText("before"), After = n.GetText("after"),
+            };
+            foreach (var w in n.GetAll("warn")) o.Warnings.Add(TextCodec.Decode(w));
+            foreach (var s in n.GetNodes("STEP")) o.Steps.Add(WorkStep.Load(s));
+            return o;
+        }
+    }
+
+    /// <summary>
+    /// Turns what the team asked for into checked changes. The team never touches the craft: it names parts and picks from
+    /// a fixed menu of changes, and everything here is tested against the craft sheet read from the game. A step that
+    /// cannot be done keeps its reason and is left out when the order is applied.
+    /// </summary>
+    public static class WorkOrders
+    {
+        public const int MaxSteps = 12;
+        public static readonly string[] Kinds = { "stage", "group" };
+
+        /// <summary>The game's action groups: its own name, what the director calls it, and the words the team may use for it.</summary>
+        static readonly string[][] Groups =
+        {
+            new[] { "Stage", "staging (Space)", "stage", "staging", "space" }, new[] { "Gear", "the Gear key (G)", "gear", "g", "landing gear" }, new[] { "Light", "the Lights key (U)", "light", "lights", "u" },
+            new[] { "RCS", "the RCS key (R)", "rcs", "r" }, new[] { "SAS", "the SAS key (T)", "sas", "t" }, new[] { "Brakes", "the Brakes key (B)", "brakes", "brake", "b" }, new[] { "Abort", "the Abort key (Backspace)", "abort", "backspace" },
+        };
+
+        /// <summary>The game's name for an action group from whatever the team wrote ("3", "AG3", "custom 3", "lights"), or "".</summary>
+        public static string GroupName(string said)
+        {
+            string s = (said ?? "").Trim().ToLowerInvariant().Replace("action group", "").Replace("group", "").Replace("custom", "").Replace("ag", "").Replace("key", "").Replace(" ", "");
+            int n;
+            if (int.TryParse(s, out n) && n >= 1 && n <= 10) return "Custom" + n.ToString("00");
+            string raw = (said ?? "").Trim().ToLowerInvariant();
+            foreach (var g in Groups) if (g.Skip(2).Contains(raw) || g[0].ToLowerInvariant() == raw) return g[0];
+            return "";
+        }
+
+        public static string GroupWords(string name)
+        {
+            if (name.StartsWith("Custom")) { int n; return int.TryParse(name.Substring(6), out n) ? "action group " + n + " (key " + (n == 10 ? 0 : n) + ")" : name; }
+            foreach (var g in Groups) if (g[0] == name) return g[1];
+            return name;
+        }
+
+        static string Norm(string s) { return (s ?? "").Trim().ToLowerInvariant(); }
+
+        /// <summary>The parts a step names: by title or internal name, narrowed by stage ("in") and by what they are attached to ("on").</summary>
+        public static List<int> Find(CraftSheet sheet, WorkStep step, out string problem)
+        {
+            problem = "";
+            string want = Norm(step.Arg("part"));
+            var found = new List<int>();
+            if (sheet == null || want == "") { problem = "no part was named"; return found; }
+            Func<Func<CraftPart, bool>, List<int>> pick = f => sheet.Parts.Select((p, i) => new { p, i }).Where(x => f(x.p)).Select(x => x.i).ToList();
+            found = pick(p => Norm(p.Title) == want || Norm(p.Name) == want);
+            if (found.Count == 0 && want.EndsWith("s")) { string one = want.Substring(0, want.Length - 1); found = pick(p => Norm(p.Title) == one); }
+            if (found.Count == 0) found = pick(p => Norm(p.Title).Contains(want) || Norm(p.Name).Contains(want));
+            if (found.Count == 0) { problem = "there is no part called \"" + step.Arg("part") + "\" on this craft"; return found; }
+            // More than one kind of part matching a loose name is a guess: make the team say which.
+            var titles = found.Select(i => sheet.Parts[i].Title).Distinct().ToList();
+            if (titles.Count > 1) { problem = "\"" + step.Arg("part") + "\" fits more than one part (" + string.Join(", ", titles.Take(4).ToArray()) + "): name one exactly"; return new List<int>(); }
+            int stage = step.Int("in");
+            if (step.Arg("in") != "")
+            {
+                var inStage = found.Where(i => sheet.Parts[i].Stage == stage).ToList();
+                if (inStage.Count == 0) { problem = "no " + titles[0] + " is in stage " + stage + " (they are in stage " + string.Join(", ", found.Select(i => sheet.Parts[i].Stage).Distinct().OrderBy(x => x).Select(x => x.ToString()).ToArray()) + ")"; return new List<int>(); }
+                found = inStage;
+            }
+            string on = Norm(step.Arg("on"));
+            if (on != "")
+            {
+                var onIt = found.Where(i => { int p = sheet.Parts[i].Parent; return p >= 0 && p < sheet.Parts.Count && Norm(sheet.Parts[p].Title).Contains(on); }).ToList();
+                if (onIt.Count == 0) { problem = "no " + titles[0] + " is attached to \"" + step.Arg("on") + "\""; return new List<int>(); }
+                found = onIt;
+            }
+            return found;
+        }
+
+        public static string Named(CraftSheet sheet, List<int> parts)
+        {
+            if (parts.Count == 0) return "nothing";
+            string title = sheet.Parts[parts[0]].Title;
+            return parts.Count == 1 ? title : parts.Count + "× " + title;
+        }
+
+        /// <summary>Reads the team's "order" object and checks every step against the craft. Null when there is nothing in it.</summary>
+        public static WorkOrder Parse(object json, CraftSheet sheet, string craft, string vesselId, string scene, double ut)
+        {
+            var o = Json.Obj(json);
+            if (o == null || sheet == null) return null;
+            var steps = Json.Arr(o.ContainsKey("steps") ? o["steps"] : null);
+            if (steps == null || steps.Count == 0) return null;
+            var order = new WorkOrder { Id = "w" + Guid.NewGuid().ToString("N").Substring(0, 8), Craft = craft ?? "", VesselId = vesselId ?? "", Scene = scene ?? "", UT = ut, PartCount = sheet.Parts.Count, Title = ResponseParser.Clip(Json.Str(o, "title", "").Trim(), 80) };
+            foreach (var raw in steps.Take(MaxSteps))
+            {
+                var so = Json.Obj(raw);
+                if (so == null) continue;
+                var step = new WorkStep();
+                foreach (var kv in so)
+                {
+                    if (kv.Value == null || kv.Value is Dictionary<string, object> || kv.Value is List<object>) continue;
+                    string v = kv.Value is bool ? ((bool)kv.Value ? "true" : "false") : Convert.ToString(kv.Value, CultureInfo.InvariantCulture);
+                    if (kv.Key == "do") step.Do = Norm(v); else step.Args[kv.Key.ToLowerInvariant()] = ResponseParser.Clip(v.Trim(), 200);
+                }
+                Check(step, sheet);
+                order.Steps.Add(step);
+            }
+            return order.Steps.Count == 0 ? null : order;
+        }
+
+        /// <summary>Checks one step against the craft and writes its plain-words lines. Safe to call again on a fresh sheet.</summary>
+        public static void Check(WorkStep step, CraftSheet sheet)
+        {
+            step.Problem = ""; step.Text = ""; step.Detail = ""; step.Flag = false; step.Parts.Clear();
+            switch (step.Do)
+            {
+                case "stage": CheckStage(step, sheet); break;
+                case "group": CheckGroup(step, sheet); break;
+                default: step.Problem = "\"" + step.Do + "\" is not a change the workshop can make"; break;
+            }
+            if (step.Text == "") step.Text = (step.Do == "" ? "Change" : char.ToUpperInvariant(step.Do[0]) + step.Do.Substring(1)) + (step.Arg("part") != "" ? " " + step.Arg("part") : "");
+        }
+
+        static void CheckStage(WorkStep step, CraftSheet sheet)
+        {
+            string problem;
+            var parts = Find(sheet, step, out problem);
+            int to = step.Int("to");
+            bool fresh = step.Yes("new");
+            if (problem == "" && step.Arg("to") == "") problem = "no stage number was given";
+            int max = sheet.MaxStage;
+            if (problem == "" && (to < 0 || to > max + (fresh ? 1 : 0))) problem = "stage " + to + " does not exist (the craft has stages 0 to " + max + ")";
+            if (problem == "" && !fresh && parts.All(i => sheet.Parts[i].Stage == to)) problem = Named(sheet, parts) + (parts.Count == 1 ? " is" : " are") + " already in stage " + to;
+            if (parts.Count > 0)
+            {
+                var from = parts.Select(i => sheet.Parts[i].Stage).Distinct().OrderBy(x => x).Select(x => x.ToString()).ToArray();
+                step.Text = "Move " + Named(sheet, parts) + " from stage " + string.Join(" and ", from) + " to " + (fresh ? "a new stage " : "stage ") + to;
+                if (fresh) step.Detail = "Everything now in stage " + to + " and above moves up by one. The highest stage fires first.";
+                else
+                {
+                    var with = sheet.Parts.Where((p, i) => p.Stage == to && !parts.Contains(i) && p.Modules.Any(m => m.Staged)).Select(p => p.Title).Distinct().Take(3).ToArray();
+                    step.Detail = with.Length > 0 ? "It will fire together with " + string.Join(", ", with) + "." : "Nothing else fires in stage " + to + ".";
+                }
+                // Moving a part that does nothing when staged is harmless but pointless: say so rather than refuse.
+                if (parts.All(i => !sheet.Parts[i].Modules.Any(m => m.Staged))) step.Detail += " Note: this part does nothing when staged.";
+            }
+            step.Parts = problem == "" ? parts : new List<int>();
+            step.Problem = problem;
+        }
+
+        static CraftAction FindAction(CraftPart p, string said)
+        {
+            string want = Norm(said);
+            if (want == "") return null;
+            return p.Actions.FirstOrDefault(a => Norm(a.Label) == want || Norm(a.Name) == want)
+                ?? p.Actions.FirstOrDefault(a => Norm(a.Label).Contains(want) || want.Contains(Norm(a.Label)) && a.Label.Length > 3);
+        }
+
+        static void CheckGroup(WorkStep step, CraftSheet sheet)
+        {
+            string problem;
+            var parts = Find(sheet, step, out problem);
+            string group = GroupName(step.Arg("group"));
+            bool remove = step.Yes("remove");
+            if (problem == "" && group == "") problem = "\"" + step.Arg("group") + "\" is not an action group (use 1 to 10, or gear, lights, brakes, rcs, sas, abort, stage)";
+            string label = step.Arg("action");
+            if (parts.Count > 0)
+            {
+                var first = sheet.Parts[parts[0]];
+                var act = FindAction(first, label);
+                if (act == null && problem == "")
+                    problem = first.Title + " has no action called \"" + label + "\"" + (first.Actions.Count > 0 ? " (it has: " + string.Join(", ", first.Actions.Select(a => a.Label).Distinct().Take(8).ToArray()) + ")" : " (it has no actions at all)");
+                if (act != null)
+                {
+                    label = act.Label;
+                    step.Args["action"] = act.Label; step.Args["actionname"] = act.Name; step.Args["module"] = act.Module;
+                    parts = parts.Where(i => FindAction(sheet.Parts[i], act.Label) != null).ToList();
+                    bool already = parts.All(i => { var a = FindAction(sheet.Parts[i], act.Label); return a.Groups.Split(',').Select(x => x.Trim()).Contains(group); });
+                    if (problem == "" && group != "" && !remove && already) problem = "\"" + label + "\" on " + Named(sheet, parts) + " is already in " + GroupWords(group);
+                    if (problem == "" && group != "" && remove && !parts.Any(i => FindAction(sheet.Parts[i], act.Label).Groups.Split(',').Select(x => x.Trim()).Contains(group))) problem = "\"" + label + "\" on " + Named(sheet, parts) + " is not in " + GroupWords(group);
+                }
+                step.Text = remove ? "Take \"" + label + "\" on " + Named(sheet, parts) + " off " + GroupWords(group == "" ? step.Arg("group") : group)
+                    : "Put \"" + label + "\" on " + Named(sheet, parts) + " on " + GroupWords(group == "" ? step.Arg("group") : group);
+                if (group != "" && !remove)
+                {
+                    var others = sheet.Parts.Where((p, i) => !parts.Contains(i)).SelectMany(p => p.Actions.Where(a => a.Groups.Split(',').Select(x => x.Trim()).Contains(group)).Select(a => a.Label + " on " + p.Title)).Distinct().Take(3).ToArray();
+                    step.Detail = others.Length > 0 ? "That key already does: " + string.Join("; ", others) + "." : "That key does nothing else on this craft.";
+                    if (group == "Stage" || group == "Abort") { step.Flag = true; step.Detail += " It will fire with " + (group == "Stage" ? "every staging" : "Abort") + "."; }
+                }
+            }
+            step.Parts = problem == "" ? parts : new List<int>();
+            step.Problem = problem;
+        }
+
+        /// <summary>
+        /// What the team needs to write a work order for this craft: the menu of changes, and every kind of part with
+        /// where it sits and what it can be told to do. Only sent when the director's words ask for a change.
+        /// </summary>
+        public static string Handbook(CraftSheet sheet, int maxChars = 3200)
+        {
+            if (sheet == null || sheet.Parts.Count == 0) return "";
+            var sb = new StringBuilder();
+            sb.AppendLine("WORK ORDERS. When the director asks the team to CHANGE the craft (not to advise), irma writes a work order: add \"order\": {\"title\": \"...\", \"steps\": [...]} to the JSON. The workshop checks each step against the real craft, shows the director the list, and makes the changes only when the director presses Apply, so write the reply as a proposal (\"Here is the work order\"), never as if it were already done. Name parts exactly as on the list below. Steps you can use:");
+            sb.AppendLine("- {\"do\": \"stage\", \"part\": \"<part name>\", \"to\": <stage number>, \"new\": true|false}: move those parts to that stage. \"new\": true makes a new stage at that number and pushes the ones there upward. Stage numbers are the game's: the highest fires first, stage 0 last.");
+            sb.AppendLine("- {\"do\": \"group\", \"part\": \"<part name>\", \"action\": \"<action name from the list>\", \"group\": \"1\"..\"10\" or gear|lights|brakes|rcs|sas|abort|stage, \"remove\": true|false}: put that action on an action group key, or take it off.");
+            sb.AppendLine("A step covers every part with that name. To pick some of them add \"in\": <the stage they are in now> or \"on\": \"<name of the part they are attached to>\". At most " + MaxSteps + " steps. Only write steps for what the director asked; if what they want is not on this menu, say so plainly and leave \"order\" out. Never put an action on stage or abort unless the director said so.");
+            sb.AppendLine("PARTS AND WHAT THEY CAN DO (name ×count, stage now, actions with the key each is on):");
+            foreach (var g in sheet.Parts.GroupBy(p => p.Title).OrderByDescending(g => g.Any(p => p.Modules.Any(m => m.Staged))).ThenBy(g => g.Key))
+            {
+                if (sb.Length > maxChars) { sb.AppendLine("(more parts on the craft sheet)"); break; }
+                var first = g.First();
+                bool staged = g.Any(p => p.Modules.Any(m => m.Staged));
+                if (!staged && first.Actions.Count == 0) continue;
+                string stages = string.Join("/", g.Select(p => p.Stage).Distinct().OrderByDescending(x => x).Select(x => x.ToString()).ToArray());
+                string acts = string.Join(", ", first.Actions.GroupBy(a => a.Label).Select(a => a.Key + (a.First().Groups != "" ? " [" + a.First().Groups + "]" : "")).Take(8).ToArray());
+                sb.AppendLine("- " + g.Key + (g.Count() > 1 ? " ×" + g.Count() : "") + (staged ? ", stage " + stages : "") + (acts != "" ? ": " + acts : ""));
+            }
+            return sb.ToString().TrimEnd();
+        }
+
+        static readonly string[] ChangeWords =
+        {
+            "program", "action group", "staging", "restage", "re-stage", "rearrange", "reorder", "move the", "put the", "assign", "set up", "set the", "swap", "replace", "change the", "make the", "bind", "wire", "work order",
+            "toggle", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure",
+        };
+        /// <summary>Whether the director's words ask for a change to the craft (so the menu is worth its tokens).</summary>
+        public static bool Wanted(string question)
+        {
+            string q = Norm(question);
+            return ChangeWords.Any(w => q.Contains(w));
+        }
+
+        /// <summary>The order as the team's own words would list it, for the chat history sent back to the model.</summary>
+        public static string Summary(WorkOrder o)
+        {
+            return "[work order, " + o.Status + ": " + string.Join("; ", o.Steps.Select(s => s.Text + (s.Problem != "" ? " (NOT POSSIBLE: " + s.Problem + ")" : s.Result != "" ? " (" + s.Result + ")" : "")).ToArray()) + "]";
+        }
+    }
+}

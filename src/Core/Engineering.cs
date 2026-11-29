@@ -348,6 +348,8 @@ namespace KerbalNews
                 }).ToList();
                 string checks = EngChecksText(checkList.Concat(send).ToList(), question);
                 if (checks != "") sb.AppendLine(checks);
+                // The menu of changes and what each part can be told to do, when the director is asking for a change.
+                if (WorkOrders.Wanted(string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()))) sb.AppendLine(WorkOrders.Handbook(snap.Sheet));
                 string books = ModKnowledge.BooksText(snap.Sheet);
                 if (books != "") sb.AppendLine(books);
             }
@@ -362,7 +364,11 @@ namespace KerbalNews
             sb.AppendLine();
             sb.AppendLine("The conversation so far (newest last):");
             foreach (var m in State.EngChat.Skip(Math.Max(0, State.EngChat.Count - 12)))
+            {
                 sb.AppendLine((m.Role == "player" ? "Director" : EngName(m.Role)) + ": " + m.Text);
+                var wo = m.Actions.StartsWith("order:") ? State.EngOrders.FirstOrDefault(o => o.Id == m.Actions.Substring(6)) : null;
+                if (wo != null) sb.AppendLine(WorkOrders.Summary(wo));
+            }
             return sb.ToString();
         }
 
@@ -580,6 +586,7 @@ namespace KerbalNews
                 if (root == null)
                 {
                     LastError = err ?? "No reply";
+                    WorkLog.Write("ask", "NO USABLE REPLY from the team (attempt " + (failures + 1) + "): " + (err ?? "no error text") + " | raw: " + ResponseParser.Clip(text ?? "", 800));
                     if (failures < 1 && !IsPermanent(res)) { EngStep(run, snap, ut, failures + 1); return; }
                     EngBusy = false;
                     EngLine("gene", "(We lost the connection to the team. Try again in a moment.)", ut);
@@ -615,6 +622,14 @@ namespace KerbalNews
                         string fact = (l == null ? "" : l.ToString()).Trim();
                         if (fact.Length >= 12) EngRemember("preference", "", ResponseParser.Clip(fact, 240), ut);
                     }
+                // A work order: checked against the craft here, shown as a card under the reply, applied only by the director.
+                var orderJson = Json.Obj(root) != null && Json.Obj(root).ContainsKey("order") ? Json.Obj(root)["order"] : null;
+                string asked = State.EngChat.Where(m => m.Role == "player").Select(m => m.Text).LastOrDefault() ?? "";
+                if (orderJson != null || WorkOrders.Wanted(asked))
+                    WorkLog.Write("ask", "director: \"" + asked + "\" | craft " + (snap == null ? "none" : snap.Vessel + " (" + snap.Scene + ", " + snap.Parts + " parts)") + " | model " + Settings.Engineer.Model
+                        + " | order in the reply: " + (orderJson == null ? "none" : Json.Write(orderJson)) + (orderJson == null ? " | replies: " + ResponseParser.Clip(text ?? "", 600) : ""));
+                if (orderJson != null && (snap == null || snap.Sheet == null)) WorkLog.Write("ask", "the order was dropped: no craft sheet to check it against");
+                if (orderJson != null && snap != null && snap.Sheet != null) EngOrderFile(WorkOrders.Parse(orderJson, snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut), ut);
                 // A clarifying question: its likely answers become one-click buttons under the last reply.
                 var ask = Json.Obj(root) != null && Json.Obj(root).ContainsKey("ask") ? Json.Obj(root)["ask"] : null;
                 if (ask != null && Json.Obj(ask) != null)
@@ -631,6 +646,137 @@ namespace KerbalNews
                     }
                 }
             });
+        }
+
+        // ------------------------------------------------------------ work orders
+
+        /// <summary>Carries out the doable steps of an order on the live craft and fills in each step's Result. Set by the game layer.</summary>
+        public Func<WorkOrder, bool> EngineeringApply = o => false;
+        /// <summary>Puts the craft back as it was before that order. False when the game layer no longer has the record.</summary>
+        public Func<WorkOrder, bool> EngineeringUndo = o => false;
+        /// <summary>Makes those parts glow on the craft (an empty list switches the glow off).</summary>
+        public Action<List<int>> EngineeringGlow = parts => { };
+
+        void EngOrderFile(WorkOrder order, double ut)
+        {
+            if (order == null) { WorkLog.Write("ask", "the order had no usable steps"); return; }
+            WorkLog.Order(order, "proposed");
+            // Only one order waits for an answer at a time: an older one still open is withdrawn.
+            foreach (var old in State.EngOrders.Where(o => o.Status == "proposed")) old.Status = "cancelled";
+            State.EngOrders.Add(order);
+            if (State.EngOrders.Count > NewsState.MaxEngOrders) State.EngOrders.RemoveRange(0, State.EngOrders.Count - NewsState.MaxEngOrders);
+            var last = State.EngChat.LastOrDefault();
+            if (last == null || last.Role == "player") last = EngLine("irma", "Here is the work order.", ut);
+            last.Actions = "order:" + order.Id;
+            try { EngineeringGlow(order.Steps.Where(s => s.Ok).SelectMany(s => s.Parts).Distinct().ToList()); } catch { }
+            RaiseCommunity();
+        }
+
+        /// <summary>Files an order written as JSON against the craft as it is now (the team's reply uses the same path). Null when there is no craft or no usable step.</summary>
+        public WorkOrder EngOrderPropose(string json, double ut)
+        {
+            EngSnapshot snap = null;
+            try { snap = EngineeringData(); } catch { }
+            if (snap == null || snap.Sheet == null) return null;
+            var order = WorkOrders.Parse(Json.Parse(json), snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut);
+            EngOrderFile(order, ut);
+            return order;
+        }
+
+        static bool EngInFlight(string scene) { return scene == "flight" || scene == "map"; }
+
+        static string EngOrderState(EngSnapshot s)
+        {
+            if (s == null) return "";
+            return (s.DeltaVReady && s.Stages.Count > 0 ? EngMath.N(s.TotalDvVac) + " m/s in " + s.Stages.Count + " stage" + (s.Stages.Count == 1 ? "" : "s") : s.Parts + " parts")
+                + (s.Sheet != null ? ", top stage " + s.Sheet.MaxStage : "");
+        }
+
+        /// <summary>Leaves a step out of the order (or puts it back) before it is applied.</summary>
+        public void EngOrderSkip(string id, int step)
+        {
+            var o = State.EngOrders.FirstOrDefault(x => x.Id == id);
+            if (o == null || o.Status != "proposed" || step < 0 || step >= o.Steps.Count) return;
+            o.Steps[step].Skip = !o.Steps[step].Skip;
+            WorkLog.Step(o, step);
+            try { EngineeringGlow(o.Steps.Where(s => s.Ok).SelectMany(s => s.Parts).Distinct().ToList()); } catch { }
+        }
+
+        public void EngOrderCancel(string id)
+        {
+            var o = State.EngOrders.FirstOrDefault(x => x.Id == id);
+            if (o == null || o.Status != "proposed") return;
+            o.Status = "cancelled";
+            WorkLog.Write("order " + o.Id, "cancelled by the director");
+            try { EngineeringGlow(new List<int>()); } catch { }
+        }
+
+        /// <summary>
+        /// The director pressed Apply. The order is checked once more against the craft as it is now (it may have been
+        /// edited since), carried out, and then read back so the team can say what really changed.
+        /// </summary>
+        public bool EngOrderApply(string id, double ut)
+        {
+            var o = State.EngOrders.FirstOrDefault(x => x.Id == id);
+            if (o == null || o.Status != "proposed") return false;
+            EngSnapshot before = null;
+            try { before = EngineeringData(); } catch { }
+            try { EngineeringGlow(new List<int>()); } catch { }
+            if (before == null || before.Sheet == null || before.Sheet.Parts.Count != o.PartCount || o.VesselId != "" && before.VesselId != o.VesselId || o.Scene != "" && EngInFlight(before.Scene) != EngInFlight(o.Scene))
+            {
+                o.Status = "stale";
+                WorkLog.Write("order " + o.Id, "APPLY REFUSED, craft changed: order was for " + o.PartCount + " parts / vessel " + o.VesselId + " / " + o.Scene + ", craft now " + (before == null ? "unreadable" : (before.Sheet == null ? "no sheet" : before.Sheet.Parts.Count + " parts") + " / vessel " + before.VesselId + " / " + before.Scene));
+                EngLine("irma", "I did not apply that work order: the craft has changed since I wrote it (it had " + o.PartCount + " parts then). Ask again and I will write it for the craft as it is now.", ut);
+                return false;
+            }
+            foreach (var s in o.Steps.Where(x => !x.Skip)) WorkOrders.Check(s, before.Sheet);
+            if (o.Doable == 0)
+            {
+                o.Status = "stale";
+                WorkLog.Order(o, "APPLY REFUSED, nothing doable on a re-check");
+                EngLine("irma", "None of that work order can be done on the craft as it is now: " + string.Join("; ", o.Steps.Where(s => s.Problem != "").Select(s => s.Problem).Distinct().Take(3).ToArray()) + ".", ut);
+                return false;
+            }
+            o.Before = EngOrderState(before);
+            bool ok = false;
+            WorkLog.Order(o, "applying (before: " + o.Before + ")");
+            try { ok = EngineeringApply(o); } catch (Exception e) { LastError = "Work order: " + e.Message; WorkLog.Write("order " + o.Id, "THE WORKSHOP THREW: " + e); }
+            o.Status = "applied"; o.AppliedUT = ut;
+            EngSnapshot after = null;
+            try { after = EngineeringData(); } catch { }
+            o.After = EngOrderState(after);
+            o.Warnings.Clear();
+            if (after != null && after.Sheet != null)
+            {
+                // Read back: a staging change is judged by the same check the team uses, on the craft as it now is.
+                if (o.Steps.Any(s => s.Ok && s.Do == "stage")) o.Warnings.AddRange(after.Sheet.StagingIssues(after.Stages).Take(4));
+            }
+            var done = o.Steps.Where(s => s.Ok && (s.Result == "done" || s.Result.StartsWith("done"))).ToList();
+            var failed = o.Steps.Where(s => s.Ok && !(s.Result == "done" || s.Result.StartsWith("done"))).ToList();
+            var sb = new StringBuilder();
+            sb.Append(done.Count == 0 ? "The workshop could not make any of the changes." : "Done: " + done.Count + " change" + (done.Count == 1 ? "" : "s") + " applied and checked on the craft.");
+            if (failed.Count > 0) sb.Append(" Not done: " + string.Join("; ", failed.Select(s => s.Text + " (" + (s.Result == "" ? "no answer from the workshop" : s.Result) + ")").ToArray()) + ".");
+            if (o.Before != "" && o.After != "" && o.Before != o.After) sb.Append(" Before: " + o.Before + ". Now: " + o.After + ".");
+            if (o.Warnings.Count > 0) sb.Append("\nCheck the staging: " + string.Join(" ", o.Warnings.ToArray()));
+            WorkLog.Order(o, "applied, workshop said " + (ok ? "ok" : "NOT ok") + " (after: " + o.After + ")");
+            foreach (var w in o.Warnings) WorkLog.Write("order " + o.Id, "  read-back warning: " + w);
+            var line = EngLine("irma", sb.ToString(), ut);
+            line.Actions = "applied:" + o.Id;
+            EngRemember("order", o.Craft, "Work order applied: " + string.Join("; ", done.Select(s => s.Text).ToArray()) + ".", ut);
+            RaiseCommunity();
+            return ok && done.Count > 0;
+        }
+
+        public bool EngOrderUndo(string id, double ut)
+        {
+            var o = State.EngOrders.FirstOrDefault(x => x.Id == id);
+            if (o == null || o.Status != "applied") return false;
+            bool ok = false;
+            try { ok = EngineeringUndo(o); } catch (Exception e) { LastError = "Work order undo: " + e.Message; }
+            if (ok) o.Status = "undone";
+            WorkLog.Order(o, ok ? "undone" : "UNDO FAILED");
+            EngLine("irma", ok ? "Undone: the craft is back as it was before that work order." : "I could not undo that work order: the record of how the craft was before is gone (the craft was reloaded or changed since). In the builder, Ctrl+Z still steps back.", ut);
+            return ok;
         }
 
         public void EngClear() { State.EngChat.Clear(); State.EngMission = ""; engRun++; EngBusy = false; }
