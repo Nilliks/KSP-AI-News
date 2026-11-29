@@ -63,6 +63,23 @@ public static class EngineeringChecksTests
         return c;
     }
 
+    public static void TestARadiatorAnotherModReplacedStillCoolsItsLoop()
+    {
+        // Kerbalism swaps System Heat's radiator module for its own plain module: same loop, same curve, different name and kind.
+        var s = new CraftSheet();
+        s.Parts.Add(Core());
+        s.Parts.Add(HeatMaker("MN-2 'Kerbopower' Fission Reactor", 50, 750, 0, "ProcessControllerSystemHeat", "other"));
+        for (int i = 0; i < 3; i++)
+            s.Parts.Add(Part("radiator-fixed-1", "GR-25 High Temperature Heat Radiator", 0.2, "HeatControl")
+                .With(new CraftModule { Name = "ModuleSystemHeat", Kind = "other" }.Text("moduleID", "default").Set("currentLoopID", 0))
+                .With(Mod("other", "SystemHeatRadiatorKerbalism").Text("temperatureCurve", "0:0;1000:25").Set("maxEnergyTransfer", 2500).Text("systemHeatModuleID", "default")));
+        s.Prepare();
+        var heat = ModKnowledge.Heat(s);
+        Assert(!heat.Lines.Any(l => l.Text.Contains("no radiator")) && heat.Lines.Any(l => l.Text.Contains("Loop 0: makes 50 kW") && l.Text.Contains("3 radiators shed 56")), "the replaced radiators are counted on the reactor's loop: " + heat.Text());
+        Assert(heat.Lines.Any(l => l.Text.StartsWith("On Loop 0 (read from the craft): MN-2 'Kerbopower' Fission Reactor, 3 × GR-25 High Temperature Heat Radiator")), "the report says which loop every part is on: " + heat.Text());
+        Assert(heat.Rating == "tight", "56 kW against 50 kW is tight: " + heat.Rating);
+    }
+
     public static void TestHeatLoopsAreJudgedBothWays()
     {
         // A reactor at 800 K making 600 kW with two radiators that shed about 147 kW each at 800 K: short.

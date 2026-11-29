@@ -282,6 +282,18 @@ namespace KerbalNews
             return m.N("kw");
         }
 
+        /// <summary>
+        /// A radiator that cools a heat loop. Other mods replace System Heat's own radiator module with theirs (Kerbalism's
+        /// SystemHeatRadiatorKerbalism is a plain module with the same curve), so it is known by its name or by its curve,
+        /// never only by what it derives from.
+        /// </summary>
+        public static bool IsLoopRadiator(CraftModule m)
+        {
+            if (m.Name == "ModuleSystemHeat") return false;
+            if (m.Is("ModuleSystemHeatRadiator") || m.Name.IndexOf("SystemHeatRadiator", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return (m.Kind == "radiator" || m.Name.IndexOf("Radiator", StringComparison.OrdinalIgnoreCase) >= 0) && m.T("temperatureCurve") != "";
+        }
+
         static int LoopOf(CraftPart p, CraftModule m)
         {
             string id = m.T("systemHeatModuleID"); if (id == "") id = m.T("HeatModuleID");
@@ -304,7 +316,7 @@ namespace KerbalNews
                 foreach (var m in p.Modules)
                 {
                     if (m.Name == "ModuleSystemHeat") continue;
-                    if (m.Is("ModuleSystemHeatRadiator") || m.Kind == "radiator" && m.T("temperatureCurve") != "") { loop(LoopOf(p, m)).Radiators.Add(new KeyValuePair<CraftPart, CraftModule>(p, m)); continue; }
+                    if (IsLoopRadiator(m)) { loop(LoopOf(p, m)).Radiators.Add(new KeyValuePair<CraftPart, CraftModule>(p, m)); continue; }
                     double kw = m.CurveMax("HeatGeneration");
                     if (kw <= 0) kw = m.Any("systemPower", "SystemPower", "HeatGeneration", "heatGeneration");
                     if (kw <= 0 || !m.Name.StartsWith("Module", StringComparison.Ordinal) && !m.Num.ContainsKey("systemPower") && !m.Num.ContainsKey("SystemPower")) continue;
@@ -320,6 +332,16 @@ namespace KerbalNews
                     if (limit > 0 && limit < l.Limit) { l.Limit = limit; l.LimitPart = p.Title; }
                 }
             if (loops.Count == 0) { r.Rating = "nothing makes heat"; r.Add("No part on this craft makes loop heat."); return r; }
+
+            // Where every loop part sits, so nobody has to guess which loop a part is on.
+            foreach (var g in sheet.Parts.Where(p => p.Modules.Any(x => x.Name == "ModuleSystemHeat")).GroupBy(p => (int)Math.Round(p.Modules.First(x => x.Name == "ModuleSystemHeat").Any("currentLoopID", "loopID", "LoopID"))).OrderBy(g => g.Key))
+                r.Add("On Loop " + g.Key + " (read from the craft): " + string.Join(", ", g.GroupBy(p => p.Title).Select(t => (t.Count() > 1 ? t.Count() + " × " : "") + t.Key).ToArray()) + ".");
+            // A part that says radiator in its name, sits on a loop and was not read as one: say so rather than call the loop uncooled.
+            var unread = sheet.Parts.Where(p => p.Title.IndexOf("radiator", StringComparison.OrdinalIgnoreCase) >= 0 && p.Modules.Any(x => x.Name == "ModuleSystemHeat") && !p.Modules.Any(IsLoopRadiator)).ToList();
+            if (unread.Count > 0)
+                r.Add("The check could not read how much heat these radiators shed, so the sums below leave them out: " + string.Join(", ", unread.GroupBy(p => p.Title).Select(t => (t.Count() > 1 ? t.Count() + " × " : "") + t.Key).ToArray()) + ". They ARE on the loop shown above; do not tell the director to change their Loop ID.");
+            int folded = sheet.Flying ? sheet.Parts.Count(p => p.Deployed == 0 && p.Modules.Any(IsLoopRadiator)) : 0;
+            if (folded > 0) r.Add(folded + " loop radiator" + (folded == 1 ? " is" : "s are") + " folded: a folded radiator sheds nothing until it is extended.", "", true);
 
             bool anyShort = false, anyTight = false, anyOver = false;
             foreach (var l in loops.Values.OrderBy(x => x.Id))
