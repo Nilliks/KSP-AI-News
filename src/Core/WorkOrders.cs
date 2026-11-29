@@ -588,6 +588,9 @@ namespace KerbalNews
                         if (!forProgram && now.Count == 1 && Norm(now[0]) == Norm(shown)) problem = set.Label + " on " + Named(sheet, parts) + " is already " + shown;
                         step.Text = "Set " + set.Label + " on " + Named(sheet, parts) + " to " + shown + (set.Kind == "range" ? set.Units : set.Kind == "toggle" && set.Options.Count == 2 ? " (\"" + set.Options[shown == "on" ? 1 : 0] + "\")" : "");
                         step.Detail = "Now " + string.Join(" and ", now.Take(3).ToArray()) + (set.Kind == "range" ? set.Units + " (range " + set.Range + ")" : "") + ".";
+                        if (set.Module == "@kerbalism") step.Detail += " Kerbalism reconfigures the part: what it does, holds, weighs and costs can change with the setup.";
+                        else if (set.Module == "@b9") step.Detail += " The part switch can change the part's tanks, mass, cost and looks.";
+                        else if (set.Label == "Variant") step.Detail += " A variant changes the part's looks, and for some parts its mass and where things attach.";
                     }
                 }
             }
@@ -639,7 +642,8 @@ namespace KerbalNews
                 string stages = string.Join("/", g.Select(p => p.Stage).Distinct().OrderByDescending(x => x).Select(x => x.ToString()).ToArray());
                 string acts = string.Join(", ", first.Actions.OrderBy(a => IsClutter(a.Label)).GroupBy(a => a.Label).Select(a => a.Key + (a.First().Groups != "" ? " [" + a.First().Groups + "]" : "")).Take(8).ToArray());
                 // A part the director named gets its whole list; the rest get the most useful few and the names of the others.
-                var ordered = first.Settings.OrderBy(x => IsClutter(x.Label)).ThenByDescending(x => x.Module.StartsWith("@")).ThenByDescending(x => words.Any(w => x.Label.ToLowerInvariant().Contains(w) || x.Options.Any(o => o.ToLowerInvariant().Contains(w)))).ToList();
+                // What the director named first, then what a part is switched to (a mod's chooser), then the ordinary settings, then the tanks, then clutter.
+                var ordered = first.Settings.OrderBy(x => IsClutter(x.Label) ? 4 : words.Any(w => x.Label.ToLowerInvariant().Contains(w) || x.Options.Any(o => o.ToLowerInvariant().Contains(w))) ? 0 : x.Module == "@resource" ? 3 : x.Module.StartsWith("@") ? 1 : 2).ToList();
                 int full = Relevance(first, words) > 0 ? 16 : 6;
                 string sets = string.Join(", ", ordered.Take(full).Select(x => x.Label + " (" + x.Range + ", now " + x.Value + ")").ToArray());
                 var rest = ordered.Skip(full).Where(x => !IsClutter(x.Label)).Select(x => x.Label).Take(14).ToArray();

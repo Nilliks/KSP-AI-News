@@ -123,27 +123,11 @@ namespace KerbalNews.KSP
                 {
                     int n = 0;
                     foreach (var p in Parts(v, a.Arg("part")))
-                        foreach (var host in WorkShop.Hosts(p, a.Arg("module")))
-                        {
-                            var field = WorkShop.FieldOf(host, a.Arg("field"));
-                            if (field == null) continue;
-                            object old = CraftReader.Call(field, "GetValue", host), want;
-                            string kind = a.Arg("kind"), value = a.Arg("value");
-                            if (kind == "range") want = double.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
-                            else if (kind == "toggle") want = value == "on";
-                            else
-                            {
-                                object ui = CraftReader.Get(field, "uiControlFlight");
-                                var options = CraftReader.Get(ui, "options") as string[]; var display = CraftReader.Get(ui, "display") as string[];
-                                var shown = display != null && options != null && display.Length == options.Length ? display : options;
-                                int at = shown == null ? -1 : Array.FindIndex(shown, x => CraftReader.Clean(x) == value);
-                                if (at < 0) continue;
-                                want = old is int ? (object)at : options[at];
-                            }
-                            WorkShop.WriteField(field, host, want, false);
-                            n++;
-                            break;
-                        }
+                    {
+                        string line; Action back;
+                        bool? held = WorkShop.WriteSetting(p, a.Arg("module"), a.Arg("field"), a.Arg("kind"), a.Arg("value"), false, out line, out back);
+                        if (held != null) { n++; WorkLog.Write("program", "  " + WorkShop.NameOf(p) + " " + line); }
+                    }
                     return n > 0 ? "done on " + n + " part(s)" : "failed: no " + a.Arg("part") + " with that setting is on the craft now";
                 }
                 case "throttle":

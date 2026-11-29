@@ -90,16 +90,9 @@ namespace KerbalNews.KSP
             A("orbit", "Write a kOS script that points the craft prograde and holds it there.", "open"),
         };
 
-        IEnumerator AsksRun(NewsSystem sys, bool quit)
+        /// <summary>A throwaway sandbox save, then the VAB in it. done(false) after a failed check when it could not be opened.</summary>
+        IEnumerator OpenTestVab(string tag, Action<bool> done)
         {
-            var g = NewsSystem.Settings;
-            if (!g.CanCallAi) { Check(false, "asks: the AI is off or has no key, so nothing was asked"); Finish(quit); yield break; }
-            var route = g.Engineer;
-            Log("asks: " + (askNone ? 0 : askOnly.Count > 0 ? askOnly.Count : Asks.Length) + " requests" + (scramble ? " and the unguided staging repairs" : "") + "; the engineering team is on " + (route != null && route.Preset != null ? route.Preset.Name + " / " + route.Model : "?"));
-            var own = GetComponent<Browser>();
-            if (own != null) { Destroy(own); yield return null; }
-            string craft = Path.Combine(KSPUtil.ApplicationRootPath, "Ships/VAB/Kerbal X.craft");
-            if (!File.Exists(craft)) { Check(false, "asks: stock craft missing at " + craft); Finish(quit); yield break; }
             bool started = false;
             try
             {
@@ -117,21 +110,33 @@ namespace KerbalNews.KSP
                 game.Start();
                 started = true;
             }
-            catch (Exception e) { Check(false, "asks: new test game: " + e); }
-            if (!started) { Finish(quit); yield break; }
+            catch (Exception e) { Check(false, tag + ": new test game: " + e); }
+            if (!started) { done(false); yield break; }
             float t0 = Time.realtimeSinceStartup;
             while (HighLogic.LoadedScene != GameScenes.SPACECENTER && Time.realtimeSinceStartup - t0 < 120) yield return new WaitForSeconds(1);
             yield return new WaitForSeconds(5);
-
-            // The builder, with Kerbal X.
-            bool ok = true;
             try { CallStatic("EditorDriver", "StartEditor", EditorFacility.VAB); }
-            catch (Exception e) { ok = false; Check(false, "asks: open the VAB: " + (e.InnerException ?? e).Message); }
+            catch (Exception e) { Check(false, tag + ": open the VAB: " + (e.InnerException ?? e).Message); done(false); yield break; }
+            t0 = Time.realtimeSinceStartup;
+            while ((HighLogic.LoadedScene != GameScenes.EDITOR || EditorLogic.fetch == null) && Time.realtimeSinceStartup - t0 < 90) yield return new WaitForSeconds(1);
+            yield return new WaitForSeconds(4);
+            done(HighLogic.LoadedScene == GameScenes.EDITOR && EditorLogic.fetch != null);
+        }
+
+        IEnumerator AsksRun(NewsSystem sys, bool quit)
+        {
+            var g = NewsSystem.Settings;
+            if (!g.CanCallAi) { Check(false, "asks: the AI is off or has no key, so nothing was asked"); Finish(quit); yield break; }
+            var route = g.Engineer;
+            Log("asks: " + (askNone ? 0 : askOnly.Count > 0 ? askOnly.Count : Asks.Length) + " requests" + (scramble ? " and the unguided staging repairs" : "") + "; the engineering team is on " + (route != null && route.Preset != null ? route.Preset.Name + " / " + route.Model : "?"));
+            var own = GetComponent<Browser>();
+            if (own != null) { Destroy(own); yield return null; }
+            string craft = Path.Combine(KSPUtil.ApplicationRootPath, "Ships/VAB/Kerbal X.craft");
+            if (!File.Exists(craft)) { Check(false, "asks: stock craft missing at " + craft); Finish(quit); yield break; }
+            bool ok = false;
+            yield return OpenTestVab("asks", x => ok = x);
             if (ok)
             {
-                t0 = Time.realtimeSinceStartup;
-                while ((HighLogic.LoadedScene != GameScenes.EDITOR || EditorLogic.fetch == null) && Time.realtimeSinceStartup - t0 < 90) yield return new WaitForSeconds(1);
-                yield return new WaitForSeconds(4);
                 try { CallStatic("EditorLogic", "LoadShipFromFile", craft); }
                 catch (Exception e) { Check(false, "asks: load Kerbal X in the VAB: " + (e.InnerException ?? e).Message); }
                 yield return new WaitForSeconds(6);
@@ -156,7 +161,7 @@ namespace KerbalNews.KSP
             catch (Exception e) { launched = false; Check(false, "asks: launch: " + e); }
             if (launched)
             {
-                t0 = Time.realtimeSinceStartup;
+                float t0 = Time.realtimeSinceStartup;
                 while (!(HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null) && Time.realtimeSinceStartup - t0 < 180) yield return new WaitForSeconds(1);
                 var v = FlightGlobals.ActiveVessel;
                 Check(v != null, "asks: Kerbal X on the pad");

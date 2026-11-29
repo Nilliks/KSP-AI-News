@@ -289,6 +289,7 @@ namespace KerbalNews.KSP
             {
                 case "group": return Group(s, parts, editor, undo);
                 case "set": return Setting(s, parts, editor, undo);
+                case "press": return Press(s, parts, editor);
                 case "node": return Node(s, undo);
                 case "script": return Script(s, parts, editor, undo);
                 default: return "the workshop does not know how to \"" + s.Do + "\" yet";
@@ -552,46 +553,104 @@ namespace KerbalNews.KSP
 
         internal static string Shown(object v) { return v == null ? "null" : v is float || v is double ? Convert.ToDouble(v).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) : v.ToString(); }
 
+        /// <summary>
+        /// Writes one setting on one part, whatever sort it is: a right-click slider, switch or list, or one of the
+        /// switchers whose module name starts with "@". Null when the part has no such setting, otherwise whether the
+        /// new value was kept. line is what goes in the log; undo puts the old value back.
+        /// </summary>
+        internal static bool? WriteSetting(Part p, string module, string name, string kind, string value, bool editor, out string line, out Action undo)
+        {
+            line = ""; undo = null;
+            if (module.StartsWith("@"))
+            {
+                string was, now;
+                string problem = Switchers.Write(p, module, name, value, editor, out was, out now, out undo);
+                if (problem == null) return null;
+                if (problem != "") { line = module + " " + name + ": " + problem; return false; }
+                bool kept = kind == "range" ? Math.Abs(double.Parse(now, System.Globalization.CultureInfo.InvariantCulture) - double.Parse(value, System.Globalization.CultureInfo.InvariantCulture)) <= 0.011 * Math.Max(1, Math.Abs(double.Parse(now, System.Globalization.CultureInfo.InvariantCulture))) : now == value;
+                line = module + " " + name + ": " + was + " -> " + now + (kept ? "" : " NOT KEPT (wanted " + value + ")");
+                return kept;
+            }
+            foreach (var h in Hosts(p, module))
+            {
+                var host = h;
+                var field = FieldOf(host, name);
+                if (field == null) continue;
+                object old = CraftReader.Call(field, "GetValue", host);
+                object want;
+                if (kind == "range") want = double.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                else if (kind == "toggle") want = value == "on";
+                else
+                {
+                    object ui = CraftReader.Get(field, editor ? "uiControlEditor" : "uiControlFlight");
+                    string[] raw;
+                    var shown = CraftReader.Choices(ui, host, out raw);
+                    int at = shown == null ? -1 : Array.IndexOf(shown, value);
+                    if (at < 0) { line = (module == "" ? "part" : module) + "." + name + " no longer offers \"" + value + "\""; return false; }
+                    want = old is string && raw != null ? (object)raw[at] : at;
+                }
+                WriteField(field, host, want, editor);
+                undo = () => WriteField(field, host, old, editor);
+                object read = CraftReader.Call(field, "GetValue", host);
+                bool held = kind == "range" ? Math.Abs(Convert.ToDouble(read) - (double)want) < 1e-3 * Math.Max(1, Math.Abs((double)want)) : read != null && read.Equals(Fit(want, read.GetType()));
+                line = (module == "" ? "part" : module) + "." + name + ": " + Shown(old) + " -> " + Shown(read) + (held ? "" : " NOT KEPT (wanted " + Shown(want) + ")");
+                return held;
+            }
+            return null;
+        }
+
         static string Setting(WorkStep s, List<Part> parts, bool editor, Undo undo)
         {
             string module = s.Arg("module"), name = s.Arg("field"), kind = s.Arg("kind"), value = s.Arg("value");
             int changed = 0, missing = 0;
+            string why = "";
             foreach (int i in s.Parts)
             {
                 if (i < 0 || i >= parts.Count) { missing++; continue; }
                 var p = parts[i];
-                bool any = false;
-                foreach (var h in Hosts(p, module))
-                {
-                    var host = h;
-                    var field = FieldOf(host, name);
-                    if (field == null) continue;
-                    any = true;
-                    object old = CraftReader.Call(field, "GetValue", host);
-                    object want;
-                    if (kind == "range") want = double.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
-                    else if (kind == "toggle") want = value == "on";
-                    else
-                    {
-                        object ui = CraftReader.Get(field, editor ? "uiControlEditor" : "uiControlFlight");
-                        var options = CraftReader.Get(ui, "options") as string[]; var display = CraftReader.Get(ui, "display") as string[];
-                        var shown = display != null && options != null && display.Length == options.Length ? display : options;
-                        int at = shown == null ? -1 : Array.FindIndex(shown, x => CraftReader.Clean(x) == value);
-                        if (at < 0) { WorkLog.Write("workshop", "  " + NameOf(p) + " no longer offers \"" + value + "\" for " + name); continue; }
-                        want = old is int ? (object)at : options[at];
-                    }
-                    WriteField(field, host, want, editor);
-                    undo.Steps.Add(() => WriteField(field, host, old, editor));
-                    object read = CraftReader.Call(field, "GetValue", host);
-                    bool held = kind == "range" ? Math.Abs(Convert.ToDouble(read) - (double)want) < 1e-3 * Math.Max(1, Math.Abs((double)want)) : read != null && read.Equals(Fit(want, read.GetType()));
-                    WorkLog.Write("workshop", "  " + NameOf(p) + " (part " + i + ") " + (module == "" ? "part" : module) + "." + name + ": " + Shown(old) + " -> " + Shown(read) + (held ? "" : " NOT KEPT (wanted " + Shown(want) + ")"));
-                    if (held) changed++;
-                    break;
-                }
-                if (!any) { missing++; WorkLog.Write("workshop", "  " + NameOf(p) + " (part " + i + ") has no setting " + module + "." + name); }
+                string line; Action back;
+                bool? held;
+                try { held = WriteSetting(p, module, name, kind, value, editor, out line, out back); }
+                catch (Exception e) { held = false; back = null; line = module + " " + name + " threw: " + e.Message; WorkLog.Write("workshop", "SETTING THREW on " + NameOf(p) + ": " + e); }
+                if (back != null) undo.Steps.Add(back);
+                if (held == null) { missing++; WorkLog.Write("workshop", "  " + NameOf(p) + " (part " + i + ") has no setting " + module + "." + name); continue; }
+                WorkLog.Write("workshop", "  " + NameOf(p) + " (part " + i + ") " + line);
+                if (held == true) changed++; else if (why == "") why = line;
             }
-            if (changed == 0) return "failed: no part kept the new value";
+            if (changed == 0) return "failed: no part kept the new value" + (why != "" ? " (" + why + ")" : "");
             return missing > 0 ? "done on " + changed + ", " + missing + " part(s) did not have the setting" : "done";
+        }
+
+        /// <summary>One press of a right-click button on each part of the step. The game runs whatever the button does; there is nothing to read back.</summary>
+        static string Press(WorkStep s, List<Part> parts, bool editor)
+        {
+            string module = s.Arg("module"), name = s.Arg("buttonname");
+            int pressed = 0, missing = 0;
+            string why = "";
+            foreach (int i in s.Parts)
+            {
+                if (i < 0 || i >= parts.Count) { missing++; continue; }
+                var p = parts[i];
+                object button = null;
+                foreach (var host in Hosts(p, module))
+                {
+                    var list = CraftReader.Get(host, "Events") as IEnumerable;
+                    if (list == null) continue;
+                    foreach (var e in list)
+                        if (e != null && CraftReader.Str(e, "name") == name && CraftReader.Bool(e, "active") && CraftReader.Bool(e, editor ? "guiActiveEditor" : "guiActive")) { button = e; break; }
+                    if (button != null) break;
+                }
+                if (button == null) { missing++; WorkLog.Write("workshop", "  " + NameOf(p) + " (part " + i + ") does not show the button " + module + "." + name + " now"); continue; }
+                try
+                {
+                    Invoke(button, button.GetType(), "Invoke");
+                    pressed++;
+                    WorkLog.Write("workshop", "  " + NameOf(p) + " (part " + i + ") pressed " + (module == "" ? "part" : module) + "." + name + " (\"" + CraftReader.Clean(Names.Of(CraftReader.Str(button, "guiName"))) + "\" after the press)");
+                }
+                catch (Exception e) { if (why == "") why = e.Message; WorkLog.Write("workshop", "  " + NameOf(p) + " (part " + i + ") the button threw: " + e); }
+            }
+            if (pressed == 0) return "failed: " + (why != "" ? "the button threw: " + why : "no part shows that button now");
+            return "done: pressed on " + pressed + (missing > 0 ? ", " + missing + " part(s) did not show the button" : "");
         }
 
         // ------------------------------------------------------------ maneuver nodes, through MechJeb's planner

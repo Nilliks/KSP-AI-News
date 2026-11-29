@@ -906,7 +906,8 @@ namespace KerbalNews
             else try { ok = EngineeringUndo(o); } catch (Exception e) { LastError = "Work order undo: " + e.Message; }
             if (ok) o.Status = "undone";
             WorkLog.Order(o, ok ? "undone" : "UNDO FAILED");
-            EngLine("irma", ok ? "Undone: the craft is back as it was before that work order." : "I could not undo that work order: the record of how the craft was before is gone (the craft was reloaded or changed since). In the builder, Ctrl+Z still steps back.", ut);
+            bool pressed = o.Steps.Any(s => s.Ok && s.Do == "press" && s.Result.StartsWith("done"));
+            EngLine("irma", ok ? (pressed ? "Undone, except the button press: a press cannot be taken back, so press the same or the opposite button if it needs reversing. Everything else on that work order is back as it was." : "Undone: the craft is back as it was before that work order.") : "I could not undo that work order: the record of how the craft was before is gone (the craft was reloaded or changed since). In the builder, Ctrl+Z still steps back.", ut);
             return ok;
         }
 

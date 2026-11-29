@@ -173,7 +173,7 @@ namespace KerbalNews.KSP
             foreach (var a in list)
             {
                 if (a == null || c.Actions.Count >= 40) continue;
-                string label = Clean(Str(a, "guiName"));
+                string label = Clean(Names.Of(Str(a, "guiName")));
                 if (label == "" || !Bool(a, "active")) continue;
                 object g = Get(a, "actionGroup");
                 string groups = g == null ? "" : g.ToString();
@@ -187,36 +187,121 @@ namespace KerbalNews.KSP
         static void Settings(Part p, CraftPart c, bool flying)
         {
             AddSettings(Get(p, "Fields") as IEnumerable, p, "", c, flying);
-            if (p.Modules == null) return;
-            foreach (PartModule m in p.Modules)
-                if (m != null) AddSettings(Get(m, "Fields") as IEnumerable, m, m.GetType().Name, c, flying);
+            if (p.Modules != null)
+                foreach (PartModule m in p.Modules)
+                    if (m != null) AddSettings(Get(m, "Fields") as IEnumerable, m, m.GetType().Name, c, flying);
+            // What sits behind a mod's own chooser window, and the tanks: read by name, written the same way.
+            try { Switchers.Read(p, c, flying); } catch (Exception e) { WorkLog.Write("workshop", "reading the switchers of " + c.Title + " threw " + e.Message); }
+            AddButtons(Get(p, "Events") as IEnumerable, "", c, flying);
+            if (p.Modules != null)
+                foreach (PartModule m in p.Modules)
+                    if (m != null) AddButtons(Get(m, "Events") as IEnumerable, m.GetType().Name, c, flying);
         }
 
+        /// <summary>Buttons that only open a mod's own window: what is behind them is offered as a setting instead.</summary>
+        static readonly string[] WindowButtons = { "ModuleB9PartSwitch.ShowSubtypesWindow", "Configure.ToggleWindow" };
+
+        /// <summary>The buttons in the part's right-click window that can be pressed where the craft is now.</summary>
+        static void AddButtons(IEnumerable list, string module, CraftPart c, bool flying)
+        {
+            if (list == null) return;
+            foreach (var e in list)
+            {
+                if (e == null || c.Buttons.Count >= MaxButtons) continue;
+                if (!Bool(e, "active") || !Bool(e, flying ? "guiActive" : "guiActiveEditor")) continue;
+                string name = Str(e, "name"), label = Clean(Names.Of(Str(e, "guiName")));
+                if (name == "" || label == "" || WindowButtons.Contains(module + "." + name)) continue;
+                if (c.Buttons.Any(x => x.Label == label)) continue;
+                c.Buttons.Add(new CraftAction { Module = module, Name = name, Label = label });
+            }
+        }
+
+        public const int MaxSettings = 60, MaxButtons = 30;
+
         static bool Finite(double v) { return !double.IsNaN(v) && !double.IsInfinity(v) && Math.Abs(v) < 1e9; }
+
+        /// <summary>Every kind of right-click control the workshop can read and write. A mod's own control counts as the game's control it is built on.</summary>
+        public static readonly string[] ControlKinds = { "UI_FloatRange", "UI_FloatEdit", "UI_Toggle", "UI_ChooseOption", "UI_Cycle", "UI_FieldFloatRange", "UI_ScaleEdit", "UI_VariantSelector" };
+
+        public static string UiKind(object ui)
+        {
+            if (ui == null) return "";
+            for (var t = ui.GetType(); t != null && t != typeof(object); t = t.BaseType)
+                if (ControlKinds.Contains(t.Name)) return t.Name;
+            return "";
+        }
+
+        /// <summary>The names a list control shows, in order. raw is what the field holds for each when it holds a word rather than a position.</summary>
+        internal static string[] Choices(object ui, object host, out string[] raw)
+        {
+            raw = null;
+            string kind = UiKind(ui);
+            if (kind == "UI_ChooseOption")
+            {
+                var options = Get(ui, "options") as string[]; var display = Get(ui, "display") as string[];
+                if (options == null) return null;
+                raw = options;
+                var shown = display != null && display.Length == options.Length ? display : options;
+                return shown.Select(x => Clean(Names.Of(x ?? ""))).ToArray();
+            }
+            if (kind == "UI_Cycle")
+            {
+                var names = Get(ui, "stateNames") as string[];
+                return names == null ? null : names.Select(x => Clean(Names.Of(x ?? ""))).ToArray();
+            }
+            if (kind == "UI_VariantSelector")
+            {
+                var list = Get(host, "variantList") as IEnumerable;
+                if (list == null) return null;
+                var names = new List<string>();
+                foreach (var v in list) { string d = Clean(Names.Of(Str(v, "DisplayName"))); names.Add(d != "" ? d : Str(v, "Name")); }
+                return names.ToArray();
+            }
+            return null;
+        }
+
+        /// <summary>The lowest and highest value a slider allows, whichever kind of slider it is.</summary>
+        internal static bool Limits(object ui, object host, out double min, out double max, out double step)
+        {
+            min = max = step = 0;
+            string kind = UiKind(ui);
+            if (kind == "UI_FloatRange" || kind == "UI_FloatEdit")
+            {
+                min = Num(ui, "minValue"); max = Num(ui, "maxValue");
+                step = kind == "UI_FloatRange" ? Num(ui, "stepIncrement") : 0;
+            }
+            else if (kind == "UI_FieldFloatRange")
+            {
+                // The limits live in two other fields of the same module.
+                min = Num(host, Str(ui, "minValue"), double.NaN); max = Num(host, Str(ui, "maxValue"), double.NaN);
+            }
+            else if (kind == "UI_ScaleEdit")
+            {
+                var at = Get(ui, "intervals") as float[];
+                if (at == null || at.Length < 2) return false;
+                min = at[0]; max = at[at.Length - 1];
+            }
+            else return false;
+            return Finite(min) && Finite(max) && max > min;
+        }
 
         static void AddSettings(IEnumerable fields, object host, string module, CraftPart c, bool flying)
         {
             if (fields == null) return;
             foreach (var f in fields)
             {
-                if (f == null || c.Settings.Count >= 24) continue;
+                if (f == null || c.Settings.Count >= MaxSettings) continue;
                 if (!Bool(f, flying ? "guiActive" : "guiActiveEditor")) continue;
                 object ui = Get(f, flying ? "uiControlFlight" : "uiControlEditor");
                 if (ui == null || !Bool(ui, "controlEnabled")) continue;
-                string kind = ui.GetType().Name, name = Str(f, "name");
-                string label = Clean(Str(f, "guiName"));
-                if (label == "") label = name;
-                if (name == "" || c.Settings.Any(x => x.Label == label)) continue;
+                string kind = UiKind(ui), name = Str(f, "name");
+                if (kind == "" || name == "") continue;
+                string label = Clean(Names.Of(Str(f, "guiName")));
+                if (label == "" || label == name) label = kind == "UI_VariantSelector" ? "Variant" : name;
+                if (c.Settings.Any(x => x.Label == label)) continue;
                 object value = Call(f, "GetValue", host);
                 var set = new CraftSetting { Module = module, Name = name, Label = label, Units = Clean(Str(f, "guiUnits")) };
-                if (kind == "UI_FloatRange" || kind == "UI_FloatEdit")
-                {
-                    set.Kind = "range"; set.Min = Num(ui, "minValue"); set.Max = Num(ui, "maxValue");
-                    set.Step = kind == "UI_FloatRange" ? Num(ui, "stepIncrement") : 0;
-                    if (!Finite(set.Min) || !Finite(set.Max) || set.Max <= set.Min) continue;
-                    set.Value = CraftSetting.EngNum(ToNum(value));
-                }
-                else if (kind == "UI_Toggle")
+                if (kind == "UI_Toggle")
                 {
                     if (!(value is bool)) continue;
                     set.Kind = "toggle"; set.Value = (bool)value ? "on" : "off";
@@ -224,16 +309,23 @@ namespace KerbalNews.KSP
                     string onText = Clean(Names.Of(Str(ui, "enabledText"))), offText = Clean(Names.Of(Str(ui, "disabledText")));
                     if (onText != "" && offText != "" && onText != offText && onText.Length < 24 && offText.Length < 24) { set.Options.Add(offText); set.Options.Add(onText); }
                 }
-                else if (kind == "UI_ChooseOption")
+                else if (kind == "UI_ChooseOption" || kind == "UI_Cycle" || kind == "UI_VariantSelector")
                 {
-                    var options = Get(ui, "options") as string[]; var display = Get(ui, "display") as string[];
-                    if (options == null || options.Length < 2 || options.Length > 24) continue;
-                    var shown = display != null && display.Length == options.Length ? display : options;
-                    set.Kind = "option"; set.Options.AddRange(shown.Select(Clean));
-                    int at = value is string ? Array.IndexOf(options, (string)value) : value is int ? (int)value : -1;
-                    set.Value = at >= 0 && at < shown.Length ? Clean(shown[at]) : value == null ? "" : value.ToString();
+                    string[] raw;
+                    var shown = Choices(ui, host, out raw);
+                    if (shown == null || shown.Length < 2 || shown.Length > 40) continue;
+                    set.Kind = "option"; set.Options.AddRange(shown);
+                    int at = -1;
+                    try { at = value is string ? (raw != null ? Array.IndexOf(raw, (string)value) : -1) : value == null ? -1 : Convert.ToInt32(value); } catch { }
+                    set.Value = at >= 0 && at < shown.Length ? shown[at] : value == null ? "" : value.ToString();
                 }
-                else continue;
+                else
+                {
+                    if (!Limits(ui, host, out set.Min, out set.Max, out set.Step)) continue;
+                    set.Kind = "range";
+                    set.Value = CraftSetting.EngNum(ToNum(value));
+                    if (set.Units == "") set.Units = Clean(Str(ui, "unit"));
+                }
                 c.Settings.Add(set);
             }
         }

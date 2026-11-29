@@ -99,6 +99,38 @@ public static class WorkOrderTests
         Assert(WorkOrders.Handbook(snap.Sheet).Contains("Settings: Thrust Limiter (0 to 100%, now 100), Gimbal (on/off, now off), Nozzle (Short|Vacuum bell, now Short)"), "the handbook lists the settings: " + WorkOrders.Handbook(snap.Sheet));
     }
 
+    public static void TestSwitchersAndButtonsAreOnTheMenu()
+    {
+        var snap = Rocket();
+        foreach (var p in snap.Sheet.Parts.Where(x => x.Title == "RT-10 Hammer"))
+        {
+            p.Settings.Add(new CraftSetting { Module = "ModuleEngines", Name = "thrustPercentage", Label = "Thrust Limiter", Kind = "range", Min = 0, Max = 100, Step = 0.5, Value = "100", Units = "%" });
+            p.Settings.Add(new CraftSetting { Module = "@resource", Name = "SolidFuel.amount", Label = "Solid Fuel amount", Kind = "range", Min = 0, Max = 375, Value = "375" });
+            p.Settings.Add(new CraftSetting { Module = "@resource", Name = "SolidFuel.flow", Label = "Solid Fuel flow", Kind = "toggle", Value = "on", Options = new List<string> { "Locked", "Flowing" } });
+            p.Settings.Add(new CraftSetting { Module = "@kerbalism", Name = "0:0", Label = "Drill setup", Kind = "option", Value = "Water Extraction", Options = new List<string> { "Water Extraction", "Ore Extraction", "Platinoid Regolith Extraction" } });
+            p.Buttons.Add(new CraftAction { Module = "ModuleEngines", Name = "Activate", Label = "Activate Engine" });
+            p.Buttons.Add(new CraftAction { Module = "ModuleDecouple", Name = "ToggleStaging", Label = "Disable Staging" });
+        }
+        Func<string, string, WorkStep> set = (setting, value) => { var st = new WorkStep { Do = "set" }; st.Args["part"] = "RT-10 Hammer"; st.Args["setting"] = setting; st.Args["value"] = value; WorkOrders.Check(st, snap.Sheet); return st; };
+        var a = set("drill setup", "platinoid regolith");
+        Assert(a.Ok && a.Arg("module") == "@kerbalism" && a.Arg("field") == "0:0" && a.Arg("value") == "Platinoid Regolith Extraction" && a.Text == "Set Drill setup on 2× RT-10 Hammer to Platinoid Regolith Extraction" && a.Detail.Contains("Kerbalism reconfigures"), "a Kerbalism setup is a setting like any other: " + a.Text + " / " + a.Detail + a.Problem);
+        Assert(set("drill", "Uraninite").Problem.Contains("can be Water Extraction, Ore Extraction, Platinoid Regolith Extraction"), "a setup the part does not offer is refused with what it does");
+        var b = set("solid fuel amount", "200");
+        Assert(b.Ok && b.Arg("module") == "@resource" && b.Arg("field") == "SolidFuel.amount" && b.Arg("value") == "200", "what a tank holds: " + b.Text + b.Problem);
+        var c = set("Solid Fuel flow", "locked");
+        Assert(c.Ok && c.Arg("value") == "off" && c.Text.Contains("(\"Locked\")"), "resource flow by the game's own word: " + c.Text + c.Problem);
+
+        Func<string, WorkStep> press = button => { var st = new WorkStep { Do = "press" }; st.Args["part"] = "RT-10 Hammer"; st.Args["button"] = button; WorkOrders.Check(st, snap.Sheet); return st; };
+        var d = press("disable staging");
+        Assert(d.Ok && !d.Flag && d.Parts.Count == 2 && d.Arg("buttonname") == "ToggleStaging" && d.Arg("module") == "ModuleDecouple" && d.Text == "Press \"Disable Staging\" on 2× RT-10 Hammer" && d.Detail.Contains("cannot take a button press back"), "a button press: " + d.Text + " / " + d.Detail + d.Problem);
+        Assert(press("Activate Engine").Flag, "a button that sets something off is marked");
+        Assert(press("Explode").Problem.Contains("has no button called \"Explode\"") && press("Explode").Problem.Contains("Activate Engine, Disable Staging"), "a button the part lacks is refused with what it has: " + press("Explode").Problem);
+
+        string book = WorkOrders.Handbook(snap.Sheet, 5200, "can you change the drill to extract Platinoid Regolith?");
+        Assert(book.Contains("\"do\": \"press\"") && book.Contains("Settings: Drill setup (Water Extraction|Ore Extraction|Platinoid Regolith Extraction, now Water Extraction), Thrust Limiter") && book.Contains("Buttons: Activate Engine, Disable Staging"), "the handbook puts the setup the director asked about first and lists the buttons: " + book);
+        Assert(WorkOrders.Wanted("can you change the drill to extract Platinoid Regolith?"), "the director's own drill request brings the menu");
+    }
+
     public static void TestAProgramTurnsTheLightsOnBelowThreeHundredFeet()
     {
         var st = new NewsState();
