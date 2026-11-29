@@ -373,10 +373,18 @@ namespace KerbalNews.Web
                         + (ap.Coaching.Count > 0 ? "You have told " + first + ": " + string.Join("; ", ap.Coaching.ToArray()) + "." : "Tell " + first + " here what to say and what to keep quiet about.") },
                     { "url", "" }, { "link", "" },
                 });
+            var excl = Engine.LiveExclusive(c.Name, Now());
+            if (excl != null)
+                press.Add(new Dictionary<string, object>
+                {
+                    { "title", "Paid exclusive." },
+                    { "text", Outlets.NameOf(excl.Org) + (excl.Status == "accepted" ? " pays √" + NewsEngine.Money(excl.Amount) + " once the interview has run." : " paid √" + NewsEngine.Money(excl.Amount) + ".") + " No other outlet may interview " + first + " until " + Date(excl.ExclusiveUntil) + "." },
+                    { "url", MailUrl(excl) }, { "link", "See the email" },
+                });
             foreach (var mail in State.Mail.Where(x => x.IsRoot && !x.Deleted && x.Ask == "interview" && x.Open && x.Kerbal == c.Name))
                 press.Add(new Dictionary<string, object>
                 {
-                    { "title", "Interview request." }, { "text", Outlets.NameOf(mail.Org) + " has asked to interview " + first + " about " + mail.Topic + ". Nothing happens unless you say yes." },
+                    { "title", mail.Amount > 0 ? "Cash offer for an exclusive." : "Interview request." }, { "text", Outlets.NameOf(mail.Org) + (mail.Amount > 0 ? " offers √" + NewsEngine.Money(mail.Amount) + " for an exclusive interview with " : " has asked to interview ") + first + " about " + mail.Topic + ". Nothing happens unless you say yes." },
                     { "url", MailUrl(mail) }, { "link", "Answer in Kmail" },
                 });
             m["press"] = press;

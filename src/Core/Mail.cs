@@ -31,6 +31,9 @@ namespace KerbalNews
         public bool Waiting;
         /// <summary>On the root mail: the director moved the conversation to Trash. It is kept (and saved) until the trash is emptied.</summary>
         public bool Deleted;
+        /// <summary>A paid exclusive interview (Ask "interview" with an Amount): the booked appearance, and how long no other outlet may have the kerbal.</summary>
+        public string Ref = "";
+        public double ExclusiveUntil = -1;
 
         public bool IsRoot { get { return Thread == "" || Thread == Id; } }
         public bool Open { get { return Status == "open" || Status == "awaiting"; } }
@@ -44,6 +47,7 @@ namespace KerbalNews
             n.Add("ask", Ask); n.AddText("kerbal", Kerbal); n.AddText("topic", Topic); n.Add("story", StoryId); n.Add("amount", Amount); n.Add("due", DueUT);
             n.Add("status", Status); n.AddText("outcome", Outcome); n.Add("waiting", Waiting);
             if (Deleted) n.Add("deleted", true);
+            if (Ref != "") { n.Add("ref", Ref); n.Add("exclUntil", ExclusiveUntil); }
         }
 
         public static MailMsg Load(DataNode n)
@@ -54,7 +58,7 @@ namespace KerbalNews
                 Org = n.Get("org", ""), Kind = n.Get("kind", "press"), Subject = n.GetText("subject"), Body = n.GetText("body"), UT = n.GetDouble("ut"),
                 Read = n.GetBool("read"), Outgoing = n.GetBool("out"), ByAssistant = n.GetBool("assistant"), Notified = n.GetBool("notified"),
                 Ask = n.Get("ask", ""), Kerbal = n.GetText("kerbal"), Topic = n.GetText("topic"), StoryId = n.Get("story", ""), Amount = n.GetDouble("amount"), DueUT = n.GetDouble("due", -1),
-                Status = n.Get("status", ""), Outcome = n.GetText("outcome"), Waiting = n.GetBool("waiting"), Deleted = n.GetBool("deleted"),
+                Status = n.Get("status", ""), Outcome = n.GetText("outcome"), Waiting = n.GetBool("waiting"), Deleted = n.GetBool("deleted"), Ref = n.Get("ref", ""), ExclusiveUntil = n.GetDouble("exclUntil", -1),
             };
         }
     }
@@ -238,6 +242,12 @@ namespace KerbalNews
             string title = story.Title;
             var outlets = Outlets.Enabled.Where(o => o.Id != "council").OrderBy(o => mailRng.Next()).ToList();
             var tried = new List<Func<MailMsg>>();
+            // A big first: outlets bid money for an exclusive with the kerbals who made it. Those come on top of the usual mail,
+            // and nobody else asks for a free interview with the same crew.
+            var paid = bad ? new List<MailMsg>() : PaidOffers(story, outlets, ut);
+            list.AddRange(paid);
+            outlets = outlets.Where(o => !paid.Any(p => p.Org == o.Id)).ToList();
+            if (paid.Count > 0) crew = crew.Where(c => !story.FirstCrew.Contains(c)).ToList();
             // The press always comes first.
             if (outlets.Count > 0)
             {
@@ -326,7 +336,9 @@ namespace KerbalNews
         {
             switch (m.Ask)
             {
-                case "interview": return "asks for an exclusive interview with " + m.Kerbal + " about " + m.Topic + "; reply by " + Clock.FormatDate(m.DueUT);
+                case "interview":
+                    if (m.Amount > 0) return "offers √" + Money(m.Amount) + " for an exclusive interview with " + m.Kerbal + " about " + m.Topic + ". The money is paid after the interview has run. Exclusive means no other outlet interviews " + FirstName(m.Kerbal) + " before it or for " + (int)ExclusiveDays + " days after; reply by " + Clock.FormatDate(m.DueUT);
+                    return "asks for an exclusive interview with " + m.Kerbal + " about " + m.Topic + "; reply by " + Clock.FormatDate(m.DueUT);
                 case "statement": return "asks for an official statement on " + m.Topic + "; their story runs on " + Clock.FormatDate(m.DueUT) + " either way";
                 case "sponsor": return "offers a sponsorship of √" + Money(m.Amount) + " (their logo on the next flight and in releases); offer stands until " + Clock.FormatDate(m.DueUT);
                 case "hearing": return "invites the director to testify at a Planetary Council hearing about " + m.Topic + " on " + Clock.FormatDate(m.DueUT);
@@ -394,7 +406,9 @@ namespace KerbalNews
             Func<string, string> R = rule => Phrases.Rule(rule, v, rng);
             switch (m.Ask)
             {
-                case "interview": m.Subject = "Interview request: " + m.Kerbal; m.Body = R("m_open_press") + "\n\n" + R("m_congrats") + " " + R("m_interview") + " " + R("m_reply_by") + sign; break;
+                case "interview":
+                    if (m.Amount > 0) { m.Subject = "√" + Money(m.Amount) + " for an exclusive with " + m.Kerbal; m.Body = R("m_open_press") + "\n\n" + R("m_congrats") + " " + R("m_interview_paid") + " " + R("m_reply_by") + sign; break; }
+                    m.Subject = "Interview request: " + m.Kerbal; m.Body = R("m_open_press") + "\n\n" + R("m_congrats") + " " + R("m_interview") + " " + R("m_reply_by") + sign; break;
                 case "statement": m.Subject = "Request for comment: " + m.Topic; m.Body = R("m_open_press") + "\n\n" + R("m_statement") + " " + R("m_statement_due") + sign; break;
                 case "sponsor": m.Subject = "Sponsorship proposal"; m.Body = R("m_open_press") + "\n\n" + R("m_sponsor") + " " + R("m_sponsor_due") + sign; break;
                 case "hearing": m.Subject = "Invitation to testify: " + m.Topic; m.Body = "Director,\n\n" + R("m_hearing") + sign; break;
@@ -423,6 +437,7 @@ namespace KerbalNews
             if (ut < nextMailTickUT) return;
             nextMailTickUT = ut + 0.1 * Day;
             foreach (var m in State.Mail.Where(x => x.IsRoot && x.Status == "open" && x.DueUT >= 0 && x.DueUT < ut && !x.Waiting).ToList()) MailExpire(m, ut);
+            TickPaidExclusives(ut);
             if (Settings.MailLevel <= 0 || !Settings.SiteOn("kmail") || InSide() || MailBusy) return;
             if (Settings.CanCallAi && !allowCalls) return;
             // Mail is never urgent: it waits behind the news and any other AI work.
@@ -472,7 +487,7 @@ namespace KerbalNews
             switch (m.Ask)
             {
                 case "interview":
-                    m.Outcome = "No reply, so " + Outlets.NameOf(m.Org) + " wrote that the agency did not respond.";
+                    m.Outcome = "No reply, so " + Outlets.NameOf(m.Org) + " wrote that the agency did not respond." + (m.Amount > 0 ? " The √" + Money(m.Amount) + " offer is gone." : "");
                     Tie(m.Org, m.From, -2, "got no answer to an interview request", ut);
                     Tip(m.Org, Outlets.NameOf(m.Org) + " asked " + agency + " for an interview with " + m.Kerbal + " about " + m.Topic + " and got no reply. Mention it, briefly and a little pointedly.", agency + " silent on " + m.Kerbal + " interview request", "", 18, ut + 0.8 * Day, "news");
                     break;
@@ -522,7 +537,7 @@ namespace KerbalNews
                     text = AcceptText(m, FindKerbal(kerbal).Name); break;
                 default: text = DeclineText(m); what = "decline"; break;
             }
-            return MailReply(m.Id, text, what, what == "other" ? kerbal : "", "", "", ut, byAssistant);
+            return MailReply(m.Id, text, what == "other" ? "accept" : what, what == "other" ? kerbal : "", "", "", ut, byAssistant);
         }
 
         string AcceptText(MailMsg m, string other)
@@ -593,7 +608,7 @@ namespace KerbalNews
                 if (m.Open && (d == "accept" || d == "decline" || d == "counter"))
                 {
                     double amt = root != null ? Json.Num(root, "amount", 0) : 0;
-                    if (d == "counter" && m.Ask == "sponsor" && amt > 0)
+                    if (d == "counter" && (m.Ask == "sponsor" || IsPaidOffer(m)) && amt > 0)
                     {
                         // A company meets a fair counter part way, and walks from a greedy one.
                         double ratio = amt / Math.Max(1, m.Amount);
@@ -647,9 +662,14 @@ namespace KerbalNews
                 {
                     var c = FindKerbal(who);
                     if (c == null || c.Dead) { m.Status = "accepted"; m.Outcome = "Accepted, but " + who + " can't be booked."; return m.Outcome; }
+                    int before = State.Appearances.Count;
                     string res = ScheduleAppearance(new Dictionary<string, object> { { "kerbal", c.Name }, { "kind", "interview" }, { "outlet", m.Org }, { "when", when != "" ? when : "tomorrow" }, { "topic", m.Topic } }, ut);
                     Tie(m.Org, m.From, 2, "got the interview with " + c.Name + " they asked for", ut);
-                    m.Status = "accepted"; m.Kerbal = c.Name; m.Outcome = res;
+                    bool same = c.Name == m.Kerbal;
+                    m.Status = "accepted"; m.Kerbal = c.Name;
+                    // A cash offer: the booking is tied to it, and the money waits until the interview has really run.
+                    if (m.Amount > 0) res += PaidAccepted(m, State.Appearances.Count > before ? State.Appearances[State.Appearances.Count - 1] : null, same, ut);
+                    m.Outcome = res;
                     return res;
                 }
                 case "statement":
@@ -846,7 +866,7 @@ namespace KerbalNews
         {
             switch (m.Status)
             {
-                case "open": return m.Waiting ? "waiting for their answer" : (m.Ask == "sponsor" ? "offer √" + Money(m.Amount) + ", " : "") + "reply by " + Clock.FormatDate(m.DueUT) + " (" + m.Ask + ")";
+                case "open": return m.Waiting ? "waiting for their answer" : (m.Ask == "sponsor" || IsPaidOffer(m) ? "offer √" + Money(m.Amount) + ", " : "") + "reply by " + Clock.FormatDate(m.DueUT) + " (" + m.Ask + ")";
                 case "awaiting": return "the director must approve √" + Money(m.Amount);
                 case "accepted": return "accepted" + (m.Outcome != "" ? ": " + m.Outcome : "");
                 case "declined": return "declined";

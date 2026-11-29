@@ -119,7 +119,8 @@ namespace KerbalNews
             ap.DealId = d.Id;
             State.Appearances.Add(ap);
             CrewLine(c, "note", "Scheduled: " + (kind == "interview" ? "interview with " + names : "press briefing for " + names) + " on " + Clock.FormatDate(at) + ", about " + topic + ". Talk to " + FirstName(c.Name) + " before then to say what they can and can't mention.", ut);
-            return "Booked " + c.Name + (kind == "interview" ? " for an interview with " + names : " to give a press briefing to " + names) + " on " + Clock.FormatDate(at) + ". You can brief " + FirstName(c.Name) + " in crew chat before then.";
+            string warn = ExclusiveWarning(c.Name, outlets, ut);
+            return "Booked " + c.Name + (kind == "interview" ? " for an interview with " + names : " to give a press briefing to " + names) + " on " + Clock.FormatDate(at) + ". You can brief " + FirstName(c.Name) + " in crew chat before then." + (warn != "" ? " Careful: " + warn : "");
         }
 
         string CancelAppearance(Dictionary<string, object> a, double ut)
@@ -127,6 +128,7 @@ namespace KerbalNews
             string key = Arg(a, "appearance", Arg(a, "kerbal"));
             var ap = State.Appearances.Where(x => x.Status == "scheduled").FirstOrDefault(x => x.Id == key || x.Kerbal.IndexOf(key, StringComparison.OrdinalIgnoreCase) >= 0);
             if (ap == null) return "There's no scheduled appearance like that.";
+            PaidInterviewOff(ap, true, ut);
             ap.Status = "cancelled";
             var d = State.Deals.FirstOrDefault(x => x.Id == ap.DealId);
             if (d != null) { d.Status = "refused"; d.Outcome = "Cancelled by the agency."; }
@@ -168,6 +170,7 @@ namespace KerbalNews
                 var d = State.Deals.FirstOrDefault(x => x.Id == ap.DealId);
                 if (c == null || c.Dead)
                 {
+                    PaidInterviewOff(ap, false, ut);
                     ap.Status = "cancelled";
                     if (d != null) { d.Status = "refused"; d.Outcome = "Called off: " + ap.Kerbal + " could not attend."; }
                     continue;
@@ -203,7 +206,8 @@ namespace KerbalNews
                 c.Fame = Math.Min(100, c.Fame + (ap.Kind == "briefing" ? 3 : 2));
                 c.PeakFame = Math.Max(c.PeakFame, c.Fame);
                 CrewLine(c, "note", (ap.Kind == "interview" ? "The interview" : "The briefing") + " happened. " + ap.Outcome, ut);
-                AssistantSay("result", "Update: " + c.Name + "'s " + ap.Kind + " took place. " + ap.Outcome, ut);
+                AssistantSay("result", "Update: " + c.Name + "'s " + ap.Kind + " took place. " + ap.Outcome + (PaidMailFor(ap) != null ? " The fee is paid once the article is out." : ""), ut);
+                CheckExclusives(ap, ut);
             }
         }
     }

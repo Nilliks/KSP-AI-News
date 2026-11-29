@@ -705,6 +705,8 @@ namespace KerbalNews
             CrewFame c;
             if (!State.Crew.TryGetValue(ap.Kerbal, out c)) return;
             ap.ArticleId = a.Id;
+            // The article is the proof the interview took place: a paid exclusive is settled now.
+            PayExclusive(ap, Math.Max(a.PublishedUT, ap.AtUT), a.Headline);
             var quotes = QuoteRx.Matches(a.Body ?? "").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value.Trim()).Where(q => q.Contains(" ")).Take(3).ToList();
             string line = Clock.FormatDate(ap.AtUT) + ": " + (ap.Kind == "interview" ? "interview with " + Outlets.NameOf(a.Outlet) : "press briefing") + " about " + ResponseParser.Clip(ap.Topic, 80)
                 + ". It ran as \"" + a.Headline + "\"." + (quotes.Count > 0 ? " You were quoted: " + string.Join(" / ", quotes.Select(q => "'" + ResponseParser.Clip(q, 200) + "'").ToArray()) : "")
