@@ -1543,6 +1543,8 @@ namespace KerbalNews.KSP
         static int useClock;
         static long cachedBytes;
         const long ImageBudgetBytes = 96L * 1024 * 1024;
+        /// <summary>What the picture cache holds, for the memory line in the log.</summary>
+        public static string PictureCacheState { get { return textures.Count + " pictures, " + (cachedBytes / (1024 * 1024)) + " MB"; } }
         const int ImageBudgetCount = 120;
         /// <summary>Decoded pictures held right now, and how many have been freed since the game started (for the self-test and the log).</summary>
         public static int ImagesCached { get { return textures.Count; } }
