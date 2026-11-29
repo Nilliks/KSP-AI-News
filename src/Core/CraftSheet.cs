@@ -160,6 +160,8 @@ namespace KerbalNews
         public int Root;
         /// <summary>The part the craft is being controlled from right now (flight only); -1 when not known.</summary>
         public int ControlPart = -1;
+        /// <summary>The root part as the craft was built. <see cref="Root"/> moves to the part the staging tree is anchored on.</summary>
+        public int BuiltRoot = -1;
         /// <summary>Real time (seconds) the sheet was read, for the "updated N s ago" note.</summary>
         public double BuiltAt;
         public bool Flying;
@@ -210,6 +212,7 @@ namespace KerbalNews
             for (int i = 0; i < n; i++) adj[i] = new List<int>();
             for (int i = 0; i < n; i++) { int p = Parts[i].Parent; if (p >= 0 && p < n && p != i) { adj[i].Add(p); adj[p].Add(i); } }
             if (Root < 0 || Root >= n) Root = 0;
+            if (BuiltRoot < 0 || BuiltRoot >= n) BuiltRoot = Root;
             int anchor = Root;
             if (!Parts[Root].Has("command"))
             {
@@ -616,7 +619,12 @@ namespace KerbalNews
             // An engine lit with the stage below still bolted on: its exhaust hits whatever is attached under it.
             foreach (var e in engines)
             {
-                var under = e.Children.Select(i => Parts[i]).Where(c => !c.Surface && (c.DropStage < e.Stage) && (IsDecoupler(c) || c.Children.Count > 0 || c.DryMass + c.ResMass > 0.2)).ToList();
+                // Only what sits on the exhaust side counts: a nose cone or tank stacked on top of a booster is not in its plume.
+                var em = e.Of("engine").FirstOrDefault(m => m.N("aimed") > 0);
+                Func<CraftPart, bool> inPlume = c => em == null || !e.HasPos || !c.HasPos
+                    ? IsDecoupler(c) || c.Children.Count > 0
+                    : (c.X - e.X) * em.N("dx") + (c.Y - e.Y) * em.N("dy") + (c.Z - e.Z) * em.N("dz") > 0.05;
+                var under = e.Children.Select(i => Parts[i]).Where(c => !c.Surface && (c.DropStage < e.Stage) && (IsDecoupler(c) || c.Children.Count > 0 || c.DryMass + c.ResMass > 0.2) && inPlume(c)).ToList();
                 if (under.Count == 0) continue;
                 var c0 = under[0];
                 r.Add("! " + e.Title + " ignites in stage " + e.Stage + " but the " + c0.Title + " under it " + (c0.DropStage >= 0 ? "is not dropped until stage " + c0.DropStage : "is never dropped") + ", so it fires into the stage below.");
@@ -676,6 +684,43 @@ namespace KerbalNews
             return r;
         }
 
+        /// <summary>
+        /// Craft that are let go and then fly on their own (satellites on a carrier, landers, probes): each group of parts
+        /// dropped together that has its own pod or core. Identical ones fold into one line, so the team sees "11 identical
+        /// satellites, each with one antenna" instead of reading the totals as spares.
+        /// </summary>
+        public List<string> Released()
+        {
+            var r = new List<string>();
+            var seen = new HashSet<int>();
+            var found = new List<List<CraftPart>>();
+            var adj = Parts.Select(p => new List<int>()).ToList();
+            foreach (var p in Parts) if (p.Parent >= 0 && p.Parent < Parts.Count && p.Parent != p.Index) { adj[p.Index].Add(p.Parent); adj[p.Parent].Add(p.Index); }
+            // The craft falls into pieces at its decouplers: each piece with a pod or core of its own is a vehicle.
+            foreach (var start in Parts.Where(p => !IsDecoupler(p)))
+            {
+                if (seen.Contains(start.Index)) continue;
+                var group = new List<CraftPart>();
+                var todo = new Stack<CraftPart>();
+                todo.Push(start); seen.Add(start.Index);
+                while (todo.Count > 0)
+                {
+                    var p = todo.Pop(); group.Add(p);
+                    foreach (var n in adj[p.Index].Select(i => Parts[i])) if (!IsDecoupler(n) && seen.Add(n.Index)) todo.Push(n);
+                }
+                if (group.Any(p => p.Has("command"))) found.Add(group);
+            }
+            foreach (var g in found.GroupBy(f => string.Join(",", f.Select(p => p.Name).OrderBy(x => x).ToArray())).Where(g => g.Count() > 1).OrderByDescending(g => g.Count()))
+            {
+                var one = g.First();
+                string what = string.Join(", ", one.GroupBy(p => p.Title).OrderByDescending(x => x.Sum(p => p.Mass)).Take(8).Select(x => (x.Count() > 1 ? x.Count() + " × " : "") + x.Key).ToArray());
+                r.Add(g.Count() + " identical craft, each with its own pod or core, that fly on their own once let go (judge ONE of them, never the total across all " + g.Count() + "). Each: "
+                    + one.Count + " parts, " + N(one.Sum(p => p.Mass), "0.00") + " t, with " + what + ".");
+            }
+            if (r.Count > 0) r.Insert(0, "CRAFT WITHIN THE CRAFT (identical vehicles carried together, such as satellites on one launcher):");
+            return r;
+        }
+
         // ---------------------------------------------------------------- missing parts
 
         /// <summary>Things the craft lacks, beyond the basic review. Lines starting with "!" are problems.</summary>
@@ -718,6 +763,7 @@ namespace KerbalNews
                 if (carried.Count > 0) sb.Append(". Drops " + carried.Count + " part" + (carried.Count == 1 ? "" : "s") + ", " + N(carried.Sum(p => p.DryMass + p.ResMass), "0.0#") + " t");
                 sb.AppendLine(".");
             }
+            foreach (var line in Released()) sb.AppendLine(line);
             var everywhere = Everywhere();
             var asked = Mentioned(question).Take(4).ToList();
             if (everywhere.Count > 0) sb.AppendLine("Modules that sit on most parts and are left off the lines below: " + string.Join(", ", everywhere.ToArray()) + ".");

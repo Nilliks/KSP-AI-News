@@ -203,6 +203,51 @@ public static class EngineeringSheetTests
         Assert(CraftChecks.ControlPoint(rover).Count == 0, "with no engine direction known, nothing is judged");
     }
 
+    public static void TestTheTeamReadsACarrierOfSatellitesRight()
+    {
+        // A booster whose root is a reaction wheel, carrying two identical satellites, each steered by a MechJeb case on its side.
+        var s = new CraftSheet();
+        var wheel = Part("asasmodule1-2", "Advanced Reaction Wheel Module, Large", -1, -1, "stock", 0.2); wheel.Modules.Add(Mod("wheel"));
+        var tank = Part("fuelTank_long", "FL-T800 Fuel Tank", -1, 0, "stock", 0.5); tank.Res.Add(new CraftRes { Name = "LiquidFuel", Amount = 360, Max = 360 }); tank.Res.Add(new CraftRes { Name = "Oxidizer", Amount = 440, Max = 440 });
+        var engine = Part("liquidEngine2", "LV-T45 \"Swivel\" Liquid Fuel Engine", 1, 1, "stock", 1.5);
+        var em = Mod("engine", true); em.Num["thrust"] = 215; em.Num["aimed"] = 1; em.Num["dy"] = -1; em.Txt["props"] = "LiquidFuel, Oxidizer"; engine.Modules.Add(em);
+        engine.HasPos = true; engine.Y = -3;
+        var cone = Part("noseCone", "Protective Rocket Nose Cone Mk7", -1, 2, "stock", 0.3); cone.HasPos = true; cone.Y = -1;   // a child of the engine in the tree, but stacked above it
+        s.Parts.AddRange(new[] { wheel, tank, engine, cone });
+        for (int i = 0; i < 2; i++)
+        {
+            int at = s.Parts.Count;
+            var dec = Part("Decoupler_1", "TD-12 Decoupler", 0, 0, "stock", 0.04); dec.Modules.Add(Mod("decoupler", true));
+            var bus = Part("probeStackSmall", "Satellite Bus", -1, at, "stock", 0.3);
+            var mj = Part("mumech.MJ2.AR202", "MechJeb 2 (AR202 case)", -1, at + 1, "MechJeb2", 0.01);
+            mj.Modules.Add(Mod("command")); mj.Modules.Add(new CraftModule { Name = "MechJebCore", Kind = "other" }); mj.HasAim = true; mj.Ux = i == 0 ? -1 : 1; mj.Surface = true;
+            var dish = Part("RelayAntenna15", "RA-15 Relay Antenna", -1, at + 1, "stock", 0.3); dish.Modules.Add(Mod("antenna"));
+            s.Parts.AddRange(new[] { dec, bus, mj, dish });
+        }
+        var boosterMj = Part("mumech.MJ2.AR202", "MechJeb 2 (AR202 case)", -1, 1, "MechJeb2", 0.01);
+        boosterMj.Modules.Add(Mod("command")); boosterMj.Modules.Add(new CraftModule { Name = "MechJebCore", Kind = "other" }); boosterMj.HasAim = true; boosterMj.Uy = 1; boosterMj.Surface = true;
+        s.Parts.Add(boosterMj);
+        s.Prepare();
+
+        var staging = s.StagingIssues(null);
+        Assert(!staging.Any(x => x.Contains("fires into")), "a nose cone stacked on top of an engine is not in its exhaust: " + string.Join(" / ", staging.ToArray()));
+        cone.Y = -5;
+        Assert(s.StagingIssues(null).Any(x => x.Contains("fires into")), "the same part under the engine still is");
+        cone.Y = -1;
+
+        var cp = CraftChecks.ControlPoint(s);
+        Assert(cp.Count > 0 && cp[0].Bad && cp[0].Text.Contains("first pod or core that was placed") && cp[0].Text.Contains("90°") && cp[0].Text.Contains("Control From Here"), "with a root that cannot control, the first core placed takes control, and a sideways one is a problem: " + (cp.Count > 0 ? cp[0].Text : "nothing"));
+        var bal = CraftChecks.Balance(new CheckContext { Sheet = s, Editor = true });
+        Assert(bal.Bad && bal.Rating == "problem", "and the Balance check is a problem because of it: " + bal.Rating);
+
+        var rel = s.Released();
+        Assert(rel.Count == 2 && rel[1].Contains("2 identical craft") && rel[1].Contains("judge ONE") && rel[1].Contains("RA-15 Relay Antenna") && rel[1].Contains("MechJeb"), "identical satellites are described once, as separate craft: " + string.Join(" / ", rel.ToArray()));
+        Assert(s.Text(null, "").Contains("CRAFT WITHIN THE CRAFT"), "and that is on the sheet the team reads");
+
+        var crew = CraftChecks.Crew(new CheckContext { Sheet = s, Editor = true });
+        Assert(!crew.Bad && crew.Lines.Any(l => l.Text.Contains("MechJeb is aboard")), "MechJeb counts as attitude hold, so no SAS core is asked for: " + string.Join(" / ", crew.Lines.Select(l => l.Text).ToArray()));
+    }
+
     public static void TestStagingMistakesAreCaught()
     {
         var dv = new List<EngStage> { new EngStage { Stage = 2, DvVac = 1900, TwrAsl = 1.5 }, new EngStage { Stage = 1, DvVac = 2100, TwrVac = 1.1 } };

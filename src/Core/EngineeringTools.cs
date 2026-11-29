@@ -446,7 +446,8 @@ namespace KerbalNews
             l.Add(Clock.FormatDate(ut) + " T" + EngMath.N(ut, "0") + ": " + s.Situation + ", altitude " + EngMath.Dist(s.Altitude) + ", speed " + EngMath.N(s.Speed) + " m/s"
                 + (s.VerticalSpeed != 0 ? ", vertical " + EngMath.N(s.VerticalSpeed) + " m/s" : "") + (s.GForce > 0 ? ", " + EngMath.N(s.GForce, "0.0") + " g" : "")
                 + (s.Throttle >= 0 ? ", throttle " + EngMath.N(s.Throttle * 100) + "%" : "") + ", stage " + s.CurrentStage + ", " + s.Parts + " parts, " + EngMath.N(s.TotalDvActual) + " m/s left"
-                + (cur != null && cur.TwrActual > 0 ? ", TWR " + EngMath.N(cur.TwrActual, "0.00") : "") + (s.HasOrbit ? ", Ap " + EngMath.Dist(s.ApA) + " Pe " + EngMath.Dist(s.PeA) : ""));
+                + (cur != null && cur.TwrActual > 0 ? ", TWR " + EngMath.N(cur.TwrActual, "0.00") : "") + (s.HasOrbit ? ", Ap " + EngMath.Dist(s.ApA) + " Pe " + EngMath.Dist(s.PeA) + ", inclination " + EngMath.N(s.Inclination, "0.0") + "°" : "")
+                + (s.ControlWarning != "" ? ". CONTROL POINT: " + s.ControlWarning : ""));
             if (l.Count > 10) l.RemoveAt(0);
             if (s.Parts > 0) engCraft[s.VesselId] = s.Vessel + ": " + s.Parts + " parts, " + EngMath.N(s.Mass, "0.0") + " t, " + EngMath.N(s.TotalDvVac) + " m/s total (vacuum) at last check.";
         }
@@ -499,6 +500,7 @@ namespace KerbalNews
             sb.AppendLine("RULES:");
             sb.AppendLine("- Use ONLY the recorded data below. Never invent a mechanical failure, a part, a reading or a cause the data does not show. If the data cannot explain something, say it is unknown.");
             sb.AppendLine("- Control inputs are recorded. If the controls were deflected hard (pitch, yaw or roll near +1 or -1) shortly before the crash, report that plainly as the first finding, in the data's own terms: for example \"we recorded a full right yaw input for the last six seconds, with SAS off, and the craft turned into the ground; we can't tell from the data why the input was made\". The pilot or autopilot may be the cause; say so without blaming named crew.");
+            sb.AppendLine("- If the flight data has a CONTROL POINT note, the craft was being steered from a part that does not face along the thrust. That alone explains a rocket that flies the wrong way or cannot be held on course with the controls neutral: report it as the first finding and the most probable cause, and make Control From Here on a part that faces along the rocket (or re-rooting the craft to such a part) the first fix. A launch from the equator that ends up at a high or retrograde inclination with no pilot input points the same way.");
             sb.AppendLine("- Separate what the data shows (certain) from what probably happened (likely). Mention a structural, aerodynamic, fuel or heat cause only if the samples or events show it (joints breaking, overheating, thrust gone, flipping with the controls neutral, and so on).");
             sb.AppendLine("- Speak like engineers in a briefing: short, plain sentences with the actual numbers.");
             var mods = EngModHints(Settings.Mods);

@@ -397,7 +397,18 @@ namespace KerbalNews
             if (sheet == null || sheet.Parts.Count == 0) return r;
             var cores = sheet.Parts.Where(p => p.HasAim && p.Has("command")).ToList();
             CraftPart at = sheet.ControlPart >= 0 && sheet.ControlPart < sheet.Parts.Count ? sheet.Parts[sheet.ControlPart] : null;
-            if (at == null && !sheet.Flying && sheet.Root >= 0 && sheet.Root < sheet.Parts.Count && sheet.Parts[sheet.Root].HasAim && sheet.Parts[sheet.Root].Has("command")) at = sheet.Parts[sheet.Root];
+            // On the pad the game takes control from the root part when it is a pod or core, and otherwise from the first
+            // pod or core in the order the parts were placed.
+            bool fromRoot = false;
+            if (at == null && !sheet.Flying)
+            {
+                int ri = sheet.BuiltRoot >= 0 ? sheet.BuiltRoot : sheet.Root;
+                var root = ri >= 0 && ri < sheet.Parts.Count ? sheet.Parts[ri] : null;
+                if (root != null && root.Has("command")) { at = root; fromRoot = true; }
+                else at = sheet.Parts.FirstOrDefault(p => p.Has("command"));
+                if (at != null && !at.HasAim) at = null;
+            }
+            string starts = fromRoot ? "Control starts at launch from the root part, " : "Control starts at launch from the first pod or core that was placed (the root part is not one), ";
             if (at != null && !cores.Contains(at) && at.HasAim) cores.Add(at);
             if (cores.Count == 0 || cores.All(p => Tilt(sheet, p) < 0)) return r;
             var straight = cores.Where(p => p != at && Tilt(sheet, p) >= 0 && Tilt(sheet, p) <= 10).OrderBy(p => p.DropStage).FirstOrDefault();
@@ -414,10 +425,10 @@ namespace KerbalNews
                     if (sheet.Flying)
                         r.Add(new SheetLine("The craft is being controlled from " + at.Title + ", which faces " + off(t) + ". " + steer + ", so they steer the craft the wrong way. To fix it, " + fix + ".", "wrong control point", true));
                     else
-                        r.Add(new SheetLine("Control starts at launch from the root part, " + at.Title + ", which faces " + off(t) + ". " + steer + ", so the rocket will be steered the wrong way. Make " + (straight != null ? straight.Title : "a pod or core that faces along the rocket") + " the root part (Re-Root tool), turn " + at.Title + " to face along the rocket, or after launch " + fix + ".", "wrong control point", true));
+                        r.Add(new SheetLine(starts + at.Title + ", which faces " + off(t) + ". " + steer + ", so the rocket will be steered the wrong way. On the pad, before lighting the engines or starting an autopilot, " + fix + ". To fix it for good, make " + (straight != null ? straight.Title : "a pod or core that faces along the rocket") + " the root part (Re-Root tool).", "wrong control point", true));
                 }
                 else if (t >= 0)
-                    r.Add(new SheetLine((sheet.Flying ? "Controlled from " : "Control starts at launch from the root part, ") + at.Title + ", which faces along the thrust.", "lined up"));
+                    r.Add(new SheetLine((sheet.Flying ? "Controlled from " : starts) + at.Title + ", which faces along the thrust.", "lined up"));
             }
             var others = cores.Where(p => p != at && Tilt(sheet, p) > TiltLimit).ToList();
             foreach (var g in others.GroupBy(p => p.Title))
@@ -696,8 +707,10 @@ namespace KerbalNews
             {
                 int level = (int)probes.SelectMany(p => p.Of("sas")).Select(m => m.N("level")).DefaultIfEmpty(-1).Max();
                 if (level >= 0) r.Add("Without a pilot, the best probe core (" + probes.OrderByDescending(p => p.Of("sas").Select(m => m.N("level")).DefaultIfEmpty(-1).Max()).First().Title + ") " + SasLevels[Math.Min(3, level)] + ".", "SAS level " + level);
-                else r.Add("The probe core has no SAS of its own: without a pilot the craft will not hold a heading.", "", pods.Count == 0);
-                bad |= level < 0 && pods.Count == 0;
+                bool mj = sheet.Parts.Any(p => p.Modules.Any(m => m.Name.StartsWith("MechJeb")));
+                if (level < 0 && mj) r.Add("MechJeb is aboard: its Smart A.S.S. holds any heading without a pilot or an SAS core, so no probe core is needed for attitude hold.", "MechJeb holds attitude");
+                else if (level < 0) r.Add("The probe core has no SAS of its own: without a pilot the craft will not hold a heading.", "", pods.Count == 0);
+                bad |= level < 0 && pods.Count == 0 && !mj;
             }
             if (crew <= 0) { r.Rating = bad ? "problem" : "uncrewed"; return r; }
 

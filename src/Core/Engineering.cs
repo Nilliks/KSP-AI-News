@@ -37,6 +37,20 @@ namespace KerbalNews
         public bool HasOrbit;
         public double ApA, PeA, Inclination, Eccentricity, Period, Sma, Altitude, Speed;   // m, m, deg, -, s, m, m, m/s
         public double VerticalSpeed, GForce, Throttle = -1;
+        /// <summary>The part the craft is controlled from in flight, and the angle (degrees) between where it faces and where the
+        /// engines push; -1 when it could not be read. SAS and autopilots steer by this part.</summary>
+        public string ControlFrom = "";
+        public double ControlTilt = -1;
+        /// <summary>The control point as one sentence when it faces away from the thrust, else empty.</summary>
+        public string ControlWarning
+        {
+            get
+            {
+                if (ControlTilt <= 20 || ControlFrom == "") return "";
+                return "the craft is controlled from " + ControlFrom + ", which faces " + (ControlTilt > 150 ? "backwards (" : "") + EngMath.N(ControlTilt) + "° " + (ControlTilt > 150 ? "from the thrust line)" : "away from the direction the engines push")
+                    + ", so SAS and any autopilot (MechJeb included) steer it the wrong way; the fix is Control From Here on a pod, core or docking port that faces along the rocket";
+            }
+        }
         /// <summary>The first maneuver node, if the director placed one.</summary>
         public EngNode Node;
         /// <summary>Part modules on the craft by name (count), and resource capacity by name: the design review reads these.</summary>
@@ -221,6 +235,8 @@ namespace KerbalNews
             {
                 sb.AppendLine((s.Scene == "vab" || s.Scene == "sph" ? "Craft being built: " : "Active vessel: ") + s.Vessel + (s.Situation != "" ? " (" + s.Situation + ")" : "") + ". Mass " + EngMath.N(s.Mass, "0.0#") + " t, " + s.Parts + " parts, crew " + s.Crew + "/" + s.CrewCapacity + ".");
             }
+            if (s.ControlWarning != "") sb.AppendLine("! CONTROL POINT: " + s.ControlWarning + ".");
+            else if (s.ControlFrom != "" && s.ControlTilt >= 0) sb.AppendLine("Controlled from " + s.ControlFrom + ", which faces along the thrust (" + EngMath.N(s.ControlTilt) + "° off).");
             if (s.Body != "" && s.BodyMu > 0)
                 sb.AppendLine(s.Body + ": radius " + EngMath.Dist(s.BodyRadius) + ", surface gravity " + EngMath.N(s.BodyGravity, "0.00") + " m/s², " + (s.BodyAtmosphere > 0 ? "atmosphere up to " + EngMath.Dist(s.BodyAtmosphere) : "no atmosphere") + (s.BodySoi > 0 ? ", sphere of influence " + EngMath.Dist(s.BodySoi) : "") + ", mu " + s.BodyMu.ToString("0.###e0", CultureInfo.InvariantCulture) + ".");
             if (s.HasOrbit)
@@ -262,11 +278,15 @@ namespace KerbalNews
             sb.AppendLine("Answer like real, friendly flight engineers: practical, concrete, step by step when asked how to do something, with numbers. Use the live data and the computed numbers you are given; do not invent craft data you were not given. If a number is missing, say what you would need (for example a target set, or staging set up). Explain orbital mechanics simply when the director seems new to it.");
             sb.AppendLine("You can see the whole craft. The CRAFT SHEET is the complete, live parts list read from the game: every part, which mod it is from, its stage, what it holds and what its modules do, including modded parts. Never say you cannot see the parts list. Modules you do not recognise are listed by their class name with their config values and resource rates: reason from those and from the mod's name. The POWER BUDGET, STAGING CHECK, COMPUTED CHECKS (heat, comms, landing, balance, launch, crew, cost) and DESIGN REVIEW are computed from that sheet: quote their numbers rather than redoing the sums, and point the director to the matching tab on the left when it helps. The MOD HANDBOOKS say how the mods on this craft behave and which of their features are switched on in this save: follow them, never advise about a mod feature that is off, and say so plainly when a modded part does something neither the handbooks nor its listed values explain. Judge in both directions: say when something is short, and also when the craft carries far more than the mission needs, with what trimming it would save.");
             sb.AppendLine("ASK BEFORE YOU GUESS. If the answer depends on something you were not told (where it is landing, where it is going, whether crew are aboard, whether it comes home, what will be running), do not assume: ask the director, at most two short questions, and offer likely answers as options. Only ask when the answer would change your advice. If the gap is minor, state the assumption in one clause and answer.");
+            sb.AppendLine("THE DIRECTOR KNOWS THEIR OWN CRAFT. Before you answer, read the whole conversation and TEAM MEMORY: what the director told any one of you binds all of you. When the director corrects a point or tells you to drop it, accept it in one short clause, never argue or repeat it, and no team member raises it again, now or in later conversations. If a computed check disagrees with what the director says about their own craft, the check may be misreading the parts: look at the actual parts on the CRAFT SHEET, say in one sentence what the check saw, and take the director's word. Never give the same fix twice after the director said it does not apply. Before you suggest a fix, make sure the sheet shows the part can do it (a nose cone has no decoupler; a part with no staging icon cannot be moved between stages).");
+            sb.AppendLine("ANSWER WHAT WAS ASKED. Do not add findings the director did not ask about unless they are \"!\" problems that would stop this flight, and mention each of those once. \"Oversized\" or \"more than needed\" is a one-line note at most, and never after the director has said it is intended (reusable, recovered, spare capacity). When the director says a craft is a payload, a satellite or will ride on another booster, judge it as a payload: do not point out that it has no engine or cannot reach orbit by itself. When the sheet lists CRAFT WITHIN THE CRAFT, those are separate vehicles after release: judge one of them on what it carries, and never count parts across all of them as spares. Any part with a command module can control a craft, including a MechJeb case; where MechJeb is aboard it holds attitude, so do not ask for a probe core or SAS.");
+            sb.AppendLine("WHEN SOMETHING IS GOING WRONG IN FLIGHT (losing control, will not turn, flying the wrong way, spinning), find the cause before you explain the symptom, in this order: the CONTROL POINT line on the craft sheet (a craft controlled from a part that does not face along the thrust is steered sideways by SAS and by MechJeb, and telling the director to hold prograde makes it worse: the fix is Control From Here on a part that faces along the rocket); then heading and inclination against what was intended (a launch that ends up far from due east, or retrograde, when nothing else was planned means guidance is steering by the wrong axis); then staging, thrust balance and aerodynamics. If the director says the craft normally flies fine, believe it and look for what is different this time.");
             sb.AppendLine("Usually one specialist answers; add a second only when they add something real (at most three). Keep each reply short: two to six sentences, or a short numbered list for procedures. Name KSP parts and features by their stock names (Terrier, Poodle, maneuver node, SAS prograde) unless the mods list says otherwise.");
             if (snap != null && snap.Bodies.Count > 0 && snap.Home != null) sb.AppendLine(DvPlanner.Table(snap.Bodies, snap.Home) + " These are worked out from the real bodies in this save, so they hold even if the system is rescaled or has extra planets. Add 10-20% margin.");
             else if (snap == null || snap.StockSystem) sb.AppendLine(StockDvMap);
             else sb.AppendLine("A planet pack or rescale is installed, so stock delta-v maps do not apply: work from the bodies' real numbers given in the data.");
             sb.AppendLine("Reply with one JSON object only: {\"replies\": [{\"who\": \"linus|wernher|gene|maxwell|irma|mortimer\", \"text\": \"...\"}], \"ask\": {\"question\": \"...\", \"options\": [\"...\", \"...\"]}}. Leave \"ask\" out unless you need an answer from the director before you can advise; when you use it, the reply text should say what you need and why, and options are two to five short likely answers.");
+            sb.AppendLine("Add \"learned\": [\"...\"] to the JSON only when the director's latest message corrected the team, told you to stop raising something, or stated a lasting fact about how they build or fly (for example \"The director controls craft with MechJeb and does not want probe cores or SAS cores suggested\", \"The director recovers and lands the last booster stage, so extra capacity on it is intended\"). One plain sentence each, at most two, written so that any team member reading it months later knows what not to say. It is filed as the director's preference. Leave it out otherwise.");
             sb.AppendLine("UNLOCKED PARTS is read from the game: it is exactly what the director can build with right now, modded parts included, with what each part does. NEVER ask the director what they have unlocked or which mods they have; you already know. When asked what to fit or which part is best, recommend specific parts by their exact name from that list, with the number that matters (EC/s, kN, Isp, kW, mass, cost), and say how many to fit. Only recommend a part that is on the list. If the list for the kind you need is not shown, say which kind you would look at and give the answer from what is shown.");
             sb.AppendLine("TEAM MEMORY, when given, is what the team has on file from earlier: answers, decisions, meeting minutes, flight results and the director's stated preferences. Use it: do not ask again for something on file, keep to the director's preferences, and say \"as we found last time\" when you lean on it. If the director asks what was said or decided before, answer from it and say plainly when nothing is on file.");
             string level = EngLevelText();
@@ -579,6 +599,14 @@ namespace KerbalNews
                     EngLine("linus", single == "" ? "..." : ResponseParser.Clip(single, 2000), ut);
                 }
                 if (State.EngChat.Count > chatBefore) EngFileAnswer(snap, ut);
+                // What the director just corrected or laid down goes on file as a preference, so nobody raises it again.
+                var learned = Json.Obj(root) != null && Json.Obj(root).ContainsKey("learned") ? Json.Arr(Json.Obj(root)["learned"]) : null;
+                if (learned != null)
+                    foreach (var l in learned.Take(2))
+                    {
+                        string fact = (l == null ? "" : l.ToString()).Trim();
+                        if (fact.Length >= 12) EngRemember("preference", "", ResponseParser.Clip(fact, 240), ut);
+                    }
                 // A clarifying question: its likely answers become one-click buttons under the last reply.
                 var ask = Json.Obj(root) != null && Json.Obj(root).ContainsKey("ask") ? Json.Obj(root)["ask"] : null;
                 if (ask != null && Json.Obj(ask) != null)

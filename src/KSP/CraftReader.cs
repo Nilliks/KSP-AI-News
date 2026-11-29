@@ -442,7 +442,7 @@ namespace KerbalNews.KSP
 
         static object rootT;
 
-        static double[] Vec(object v) { return v == null ? null : new[] { Num(v, "x"), Num(v, "y"), Num(v, "z") }; }
+        internal static double[] Vec(object v) { return v == null ? null : new[] { Num(v, "x"), Num(v, "y"), Num(v, "z") }; }
 
         /// <summary>The part's centre of mass in the root part's frame.</summary>
         static void Place(Part p, CraftPart c)

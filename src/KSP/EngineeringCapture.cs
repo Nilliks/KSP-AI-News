@@ -152,6 +152,7 @@ namespace KerbalNews.KSP
             bool atmo = v.mainBody != null && v.mainBody.atmosphere && v.altitude < v.mainBody.atmosphereDepth;
             s.Speed = atmo || v.situation == Vessel.Situations.LANDED || v.situation == Vessel.Situations.SPLASHED || v.situation == Vessel.Situations.PRELAUNCH ? v.srfSpeed : v.obt_speed;
             if (v.mainBody != null) { Body(s, v.mainBody); s.Situation = Situation(v); }
+            try { ControlPoint(s, v); } catch { }
             var o = v.orbit;
             if (o != null && v.situation != Vessel.Situations.LANDED && v.situation != Vessel.Situations.SPLASHED && v.situation != Vessel.Situations.PRELAUNCH)
             {
@@ -169,6 +170,44 @@ namespace KerbalNews.KSP
                 // Which part the craft is steered from can change with one click, so it is read every time.
                 try { CraftReader.Control(s.Sheet, v.parts, v.rootPart, v); } catch { }
             }
+        }
+
+        /// <summary>
+        /// The part the craft is steered from and how far it faces from the way the burning engines push (all engines when
+        /// none is lit). Cheap enough for the flight recorder: no craft sheet is needed.
+        /// </summary>
+        static void ControlPoint(EngSnapshot s, Vessel v)
+        {
+            object rt = CraftReader.Get(v, "ReferenceTransform");
+            var up = CraftReader.Vec(CraftReader.Get(rt, "up"));
+            if (up == null || v.parts == null) return;
+            double[] lit = new double[3], all = new double[3];
+            foreach (var p in v.parts)
+            {
+                if (p == null || p.Modules == null) continue;
+                foreach (PartModule m in p.Modules)
+                {
+                    if (m == null || CraftReader.KindOfType(m.GetType()) != "engine") continue;
+                    var tts = CraftReader.Get(m, "thrustTransforms") as System.Collections.IEnumerable;
+                    if (tts == null) continue;
+                    double thrust = Math.Max(1, CraftReader.Num(m, "maxThrust"));
+                    object on = CraftReader.Get(m, "EngineIgnited");
+                    bool burning = on is bool && (bool)on;
+                    foreach (var tt in tts)
+                    {
+                        var d = CraftReader.Vec(CraftReader.Get(tt, "forward"));
+                        if (d == null) continue;
+                        for (int i = 0; i < 3; i++) { all[i] -= d[i] * thrust; if (burning) lit[i] -= d[i] * thrust; }
+                    }
+                }
+            }
+            var f = lit[0] * lit[0] + lit[1] * lit[1] + lit[2] * lit[2] > 1e-6 ? lit : all;
+            double fl = Math.Sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]), ul = Math.Sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+            if (fl < 1e-6 || ul < 1e-6) return;
+            double dot = (f[0] * up[0] + f[1] * up[1] + f[2] * up[2]) / (fl * ul);
+            s.ControlTilt = Math.Acos(Math.Max(-1, Math.Min(1, dot))) * 180 / Math.PI;
+            var at = CraftReader.Call(v, "GetReferenceTransformPart") as Part;
+            s.ControlFrom = at != null && at.partInfo != null ? CraftReader.Clean(at.partInfo.title) : "an unknown part";
         }
 
         /// <summary>Counts part modules and resource capacity for the design review.</summary>
