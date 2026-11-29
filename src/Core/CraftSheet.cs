@@ -78,6 +78,8 @@ namespace KerbalNews
         public List<CraftAction> Actions = new List<CraftAction>();
         /// <summary>Right-click settings the workshop can change.</summary>
         public List<CraftSetting> Settings = new List<CraftSetting>();
+        /// <summary>The buttons in the part's right-click window (read for work orders).</summary>
+        public List<CraftAction> Buttons = new List<CraftAction>();
         /// <summary>The part's tooltip text per module, as the game shows it in the parts list.</summary>
         public List<string> Info = new List<string>();
 

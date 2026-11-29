@@ -26,7 +26,7 @@ namespace KerbalNews
         public string Value = "";
         public string Units = "";
 
-        public string Range { get { return Kind == "range" ? EngNum(Min) + " to " + EngNum(Max) + Units : Kind == "toggle" ? (Options.Count == 2 ? "on = " + Options[1] + " / off = " + Options[0] : "on/off") : string.Join("|", Options.Take(8).ToArray()); } }
+        public string Range { get { return Kind == "range" ? EngNum(Min) + " to " + EngNum(Max) + Units : Kind == "toggle" ? (Options.Count == 2 ? "on = " + Options[1] + " / off = " + Options[0] : "on/off") : string.Join("|", Options.Take(Module.StartsWith("@") ? 20 : 8).ToArray()) + (Options.Count > (Module.StartsWith("@") ? 20 : 8) ? "|..." : ""); } }
         public static string EngNum(double v) { return Math.Abs(v - Math.Round(v)) < 1e-6 ? Math.Round(v).ToString("0", CultureInfo.InvariantCulture) : v.ToString("0.##", CultureInfo.InvariantCulture); }
     }
 
@@ -118,7 +118,7 @@ namespace KerbalNews
         public const int MaxSteps = 12, MaxScript = 6000;
         /// <summary>Whether kOS is in the game (set by the game layer at start).</summary>
         public static bool KosInstalled;
-        public static readonly string[] Kinds = { "stage", "group", "set", "program", "unprogram", "node", "swap", "script" };
+        public static readonly string[] Kinds = { "stage", "group", "set", "program", "unprogram", "node", "swap", "script", "press" };
 
         /// <summary>The game's action groups: its own name, what the director calls it, and the words the team may use for it.</summary>
         static readonly string[][] Groups =
@@ -271,6 +271,7 @@ namespace KerbalNews
                 case "node": WorkNodes.Check(step, snap); break;
                 case "swap": CheckSwap(step, sheet, catalog); break;
                 case "script": CheckScript(step, sheet); break;
+                case "press": CheckPress(step, sheet); break;
                 default: step.Problem = "\"" + step.Do + "\" is not a change the workshop can make"; break;
             }
             if (step.Text == "") step.Text = (step.Do == "" ? "Change" : char.ToUpperInvariant(step.Do[0]) + step.Do.Substring(1)) + (step.Arg("part") != "" ? " " + step.Arg("part") : "");
@@ -342,6 +343,44 @@ namespace KerbalNews
                     step.Detail = others.Length > 0 ? "That key already does: " + string.Join("; ", others) + "." : "That key does nothing else on this craft.";
                     if (group == "Stage" || group == "Abort") { step.Flag = true; step.Detail += " It will fire with " + (group == "Stage" ? "every staging" : "Abort") + "."; }
                 }
+            }
+            step.Parts = problem == "" ? parts : new List<int>();
+            step.Problem = problem;
+        }
+
+        public static CraftAction FindButton(CraftPart p, string said)
+        {
+            string want = Norm(said);
+            if (want == "") return null;
+            return p.Buttons.FirstOrDefault(a => Norm(a.Label) == want || Norm(a.Name) == want)
+                ?? p.Buttons.FirstOrDefault(a => Norm(a.Label).Contains(want) || want.Contains(Norm(a.Label)) && a.Label.Length > 3);
+        }
+
+        /// <summary>Buttons that set something off rather than switch a setting: shown marked on the card.</summary>
+        static readonly string[] HotButtons = { "decouple", "jettison", "stage", "activate engine", "ignite", "deploy", "destroy", "detonate", "eject", "launch", "release", "cut", "self", "undock", "disarm", "arm", "fire", "transmit", "reset", "delete", "dump", "vent" };
+
+        /// <summary>One press of a button in the part's right-click window: whatever a mod put there that is not a slider, switch or list.</summary>
+        static void CheckPress(WorkStep step, CraftSheet sheet)
+        {
+            string problem;
+            var parts = Find(sheet, step, out problem);
+            string label = step.Arg("button") != "" ? step.Arg("button") : step.Arg("action");
+            if (parts.Count > 0)
+            {
+                var first = sheet.Parts[parts[0]];
+                var b = FindButton(first, label);
+                if (b == null && problem == "")
+                    problem = first.Title + " has no button called \"" + label + "\" where the craft is now" + (first.Buttons.Count > 0 ? " (it has: " + string.Join(", ", first.Buttons.Select(a => a.Label).Distinct().Take(10).ToArray()) + ")" : " (it has no buttons)");
+                if (b != null)
+                {
+                    label = b.Label;
+                    step.Args["button"] = b.Label; step.Args["buttonname"] = b.Name; step.Args["module"] = b.Module;
+                    parts = parts.Where(i => FindButton(sheet.Parts[i], b.Label) != null).ToList();
+                    string l = b.Label.ToLowerInvariant();
+                    step.Flag = HotButtons.Any(w => l.Contains(w));
+                }
+                step.Text = "Press \"" + label + "\" on " + Named(sheet, parts);
+                step.Detail = "A button in the part's right-click window, pressed once" + (parts.Count > 1 ? " on each" : "") + ". The workshop cannot take a button press back with Undo: if it switches something, the same or the opposite button switches it back.";
             }
             step.Parts = problem == "" ? parts : new List<int>();
             step.Problem = problem;
@@ -569,7 +608,7 @@ namespace KerbalNews
             if (words.Count == 0) return 0;
             string title = p.Title.ToLowerInvariant();
             int n = words.Count(w => title.Contains(w)) * 3;
-            n += words.Count(w => p.Settings.Any(x => x.Label.ToLowerInvariant().Contains(w)) || p.Actions.Any(x => x.Label.ToLowerInvariant().Contains(w)));
+            n += words.Count(w => p.Settings.Any(x => x.Label.ToLowerInvariant().Contains(w) || x.Options.Any(o => o.ToLowerInvariant().Contains(w))) || p.Actions.Any(x => x.Label.ToLowerInvariant().Contains(w)) || p.Buttons.Any(x => x.Label.ToLowerInvariant().Contains(w)));
             if (p.Modules.Any(m => m.Kind == "chute") && words.Any(w => w.StartsWith("chute") || w.StartsWith("parachute"))) n += 3;
             if (p.Modules.Any(m => m.Kind == "command") && words.Any(w => w == "pod" || w == "capsule" || w == "probe" || w == "cockpit")) n += 3;
             return n;
@@ -585,8 +624,10 @@ namespace KerbalNews
             sb.AppendLine("- {\"do\": \"group\", \"part\": \"<part name>\", \"action\": \"<action name from the list>\", \"group\": \"1\"..\"10\" or gear|lights|brakes|rcs|sas|abort|stage, \"remove\": true|false}: put that action on an action group key, or take it off.");
             sb.AppendLine("- {\"do\": \"set\", \"part\": \"<part name>\", \"setting\": \"<setting name from the list>\", \"value\": <number, on/off, or one of the choices>}: change a setting in the part's right-click window (thrust limiter, gimbal, control authority, deploy limits and so on). Only settings on the list, only values inside the range shown.");
             if (!sheet.Flying) sb.AppendLine("- {\"do\": \"swap\", \"part\": \"<part on the craft>\", \"with\": \"<exact name of an unlocked part>\"}: exchange a part for another of the same sort and size (engine for engine, tank for tank). Builder only. The new part takes the old one's place; its settings start at their defaults. Only propose parts you have been told are unlocked.");
+            sb.AppendLine("- {\"do\": \"press\", \"part\": \"<part name>\", \"button\": \"<button name from the list>\"}: press a button in the part's right-click window once (what add-ons use for things that are not a slider or a switch). Use a setting when there is one; a press cannot be undone by the workshop.");
+            sb.AppendLine("Settings include what add-ons put on a part: its variant, its B9 or Kerbalism Configure choice (what a drill mines, what a converter makes, what a slot holds), its scale, what its tanks hold and whether each resource may flow. They are all changed with \"set\".");
             sb.AppendLine("A step covers every part with that name. To pick some of them add \"in\": <the stage they are in now> or \"on\": \"<name of the part they are attached to>\". At most " + MaxSteps + " steps. Only write steps for what the director asked; if what they want is not on this menu, say so plainly and leave \"order\" out. Never put an action on stage or abort unless the director said so.");
-            sb.AppendLine("PARTS AND WHAT THEY CAN DO (name ×count, stage now, actions with the key each is on, then settings with their range and value now):");
+            sb.AppendLine("PARTS AND WHAT THEY CAN DO (name ×count, stage now, actions with the key each is on, settings with their range and value now, then buttons). \"Also\" names further settings on that part that can be set the same way:");
             // The parts the director is talking about come first, so they are never the ones cut off; add-on clutter comes last.
             var words = Norm(question).Split(new[] { ' ', ',', '.', '?', '!', ':', ';', '\'', '"', '(', ')' }, StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length >= 3 && w != "the" && w != "and" && w != "all" && w != "for" && w != "with").Select(w => w.EndsWith("s") && w.Length > 4 ? w.Substring(0, w.Length - 1) : w).Distinct().ToList();
             foreach (var g in sheet.Parts.GroupBy(p => p.Title).OrderByDescending(g => Relevance(g.First(), words)).ThenByDescending(g => g.Any(p => p.Modules.Any(m => m.Staged))).ThenBy(g => g.Key))
@@ -594,11 +635,17 @@ namespace KerbalNews
                 if (sb.Length > maxChars) { sb.AppendLine("(more parts on the craft sheet)"); break; }
                 var first = g.First();
                 bool staged = g.Any(p => p.Modules.Any(m => m.Staged));
-                if (!staged && first.Actions.Count == 0 && first.Settings.Count == 0) continue;
+                if (!staged && first.Actions.Count == 0 && first.Settings.Count == 0 && first.Buttons.Count == 0) continue;
                 string stages = string.Join("/", g.Select(p => p.Stage).Distinct().OrderByDescending(x => x).Select(x => x.ToString()).ToArray());
                 string acts = string.Join(", ", first.Actions.OrderBy(a => IsClutter(a.Label)).GroupBy(a => a.Label).Select(a => a.Key + (a.First().Groups != "" ? " [" + a.First().Groups + "]" : "")).Take(8).ToArray());
-                string sets = string.Join(", ", first.Settings.OrderBy(x => IsClutter(x.Label)).ThenByDescending(x => words.Any(w => x.Label.ToLowerInvariant().Contains(w))).Take(8).Select(x => x.Label + " (" + x.Range + ", now " + x.Value + ")").ToArray());
-                sb.AppendLine("- " + g.Key + (g.Count() > 1 ? " ×" + g.Count() : "") + (staged ? ", stage " + stages : "") + (acts != "" ? ": " + acts : "") + (sets != "" ? ". Settings: " + sets : ""));
+                // A part the director named gets its whole list; the rest get the most useful few and the names of the others.
+                var ordered = first.Settings.OrderBy(x => IsClutter(x.Label)).ThenByDescending(x => x.Module.StartsWith("@")).ThenByDescending(x => words.Any(w => x.Label.ToLowerInvariant().Contains(w) || x.Options.Any(o => o.ToLowerInvariant().Contains(w)))).ToList();
+                int full = Relevance(first, words) > 0 ? 16 : 6;
+                string sets = string.Join(", ", ordered.Take(full).Select(x => x.Label + " (" + x.Range + ", now " + x.Value + ")").ToArray());
+                var rest = ordered.Skip(full).Where(x => !IsClutter(x.Label)).Select(x => x.Label).Take(14).ToArray();
+                if (rest.Length > 0) sets += ". Also: " + string.Join(", ", rest);
+                string buttons = string.Join(", ", first.Buttons.Where(b => !IsClutter(b.Label)).Select(b => b.Label).Distinct().Take(Relevance(first, words) > 0 ? 12 : 5).ToArray());
+                sb.AppendLine("- " + g.Key + (g.Count() > 1 ? " ×" + g.Count() : "") + (staged ? ", stage " + stages : "") + (acts != "" ? ": " + acts : "") + (sets != "" ? ". Settings: " + sets : "") + (buttons != "" ? ". Buttons: " + buttons : ""));
             }
             return sb.ToString().TrimEnd();
         }
@@ -608,7 +655,7 @@ namespace KerbalNews
         static readonly string[] ChangeWords =
         {
             "program", "action group", "staging", "restage", "re-stage", "rearrange", "reorder", "move the", "put the", "assign", "set up", "set the", "swap", "replace", "change the", "make the", "bind", "wire", "work order",
-            "toggle", "kos", "script", "automatic", "by itself", "whenever", "come on", "turn on", "turn off", "switch on", "switch off", "limiter", "thrust limit", "gimbal", "authority", "turn down", "turn up", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure",
+            "toggle", "kos", "script", "automatic", "by itself", "whenever", "come on", "turn on", "turn off", "switch on", "switch off", "limiter", "thrust limit", "gimbal", "authority", "turn down", "turn up", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure", "harvest", "mine ", "drill", "variant", "switch", "convert", "resource", "scale", "press", "button", "mode", "tank", "fill", "empty", "drain",
         };
         static readonly string[] Verbs = { "limit", "set", "lock", "unlock", "put", "move", "make", "turn", "switch", "program", "swap", "replace", "write", "delete", "remove", "add", "assign", "bind", "change", "fix", "reduce", "increase", "lower", "raise", "enable", "disable", "toggle", "deploy", "when", "if", "do", "have", "give", "take", "map", "stage", "restage", "arm", "warn", "show", "automate", "exchange", "tune", "adjust", "cap", "throttle" };
         /// <summary>Whether the director's words ask for a change to the craft (so the menu is worth its tokens).</summary>
