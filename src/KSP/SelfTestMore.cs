@@ -351,6 +351,7 @@ namespace KerbalNews.KSP
             foreach (var l in brief.Split('\n')) Log("    assistant brief (crash): " + l);
             Log("    ops notes: " + string.Join("; ", eng.State.OpsNotes.Select(n => n.Kind + " " + n.Vessel + " x" + n.Count).ToArray()));
             Check(brief.Contains("suffered a failure") && brief.Contains("NOT in the press yet") && brief.Contains("LOST (destroyed)"), "crash: the assistant is told of the loss before any article exists");
+            Check(!brief.Contains("IN FLIGHT RIGHT NOW"), "crash: the lost craft is not also listed as in flight");
             if (inc == null) yield break;
             foreach (var l in inc.Telemetry.Skip(Math.Max(0, inc.Telemetry.Count - 3))) Log("    data: " + l);
             eng.EngInvestigate(inc.Id, Planetarium.GetUniversalTime());

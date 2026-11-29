@@ -351,6 +351,9 @@ namespace KerbalNews.KSP
             if (!HighLogic.LoadedSceneIsFlight || eng == null) return "";
             var v = FlightGlobals.ActiveVessel;
             if (v == null) return "";
+            // A craft that was just destroyed stays the game's "active vessel" for a moment; it is not flying.
+            var lost = eng.Tracked(Id(v));
+            if (v.parts == null || v.parts.Count == 0 || lost != null && lost.Flags.Contains("destroyed")) return "";
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             var sb = new System.Text.StringBuilder();
             sb.Append("\"" + Names.Of(v) + "\"" + (v.vesselType == VesselType.Debris ? " (a piece of debris)" : "") + ", ");
