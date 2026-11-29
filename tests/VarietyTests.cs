@@ -240,7 +240,10 @@ public static class VarietyTests
         foreach (var part in new[] { "AI services", "What uses what", "How much AI", "Pictures", "Features", "Websites", "Notifications and display", "Advanced" }) Assert(h.Contains(part), "section " + part);
         Assert(!h.Contains("API usage") && !h.Contains("usage/saver"), "the old preset buttons are gone");
         Assert(h.Split(new[] { "toggle-ktv" }, StringSplitOptions.None).Length == 2, "KTV switch appears once");
-        Assert(h.Contains("can't see pictures. Pick a service below that can"), "DeepSeek can't see: the photos job says so");
+        Assert(!h.Contains("can't see pictures. Pick a service below that can"), "DeepSeek's flash model can see: no warning on the photos job");
+        g.CheapModels["deepseek"] = "deepseek-v4-pro";
+        h = page();
+        Assert(h.Contains("can't see pictures. Pick a service below that can"), "DeepSeek's pro model can't see: the photos job says so");
         Assert(h.Contains("svc-remove/deepseek") && !h.Contains("svc-remove/gemini"), "only a saved key can be removed");
         sites.Handle("job-open/look", new Dictionary<string, string>());
         h = page();

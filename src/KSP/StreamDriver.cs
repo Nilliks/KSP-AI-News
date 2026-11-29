@@ -282,7 +282,7 @@ namespace KerbalNews.KSP
                     if (!drew && !watching) DrawFrame(eng);
                     ReplayStore.SaveFrame(rec, n);
                 }
-                catch (Exception e) { Debug.LogWarning("[KerbalNews] Replay recording: " + e.Message); nextRecTry = now + 5; }
+                catch (Exception e) { Debug.LogWarning("[KerbalNews] Replay recording: " + e.GetType().Name + ": " + e.Message + " " + (e.StackTrace ?? "").Split('\n')[0].Trim()); nextRecTry = now + 5; }
             }
         }
 

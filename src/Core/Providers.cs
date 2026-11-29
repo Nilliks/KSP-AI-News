@@ -70,7 +70,7 @@ namespace KerbalNews
             new ProviderPreset { Id = "mistral", Name = "Mistral", Kind = ApiKind.OpenAICompatible, BaseUrl = "https://api.mistral.ai/v1",
                 WriterModel = "mistral-large-latest", CheapModel = "mistral-small-latest" },
             new ProviderPreset { Id = "deepseek", Name = "DeepSeek", Kind = ApiKind.OpenAICompatible, BaseUrl = "https://api.deepseek.com",
-                WriterModel = "deepseek-chat", CheapModel = "deepseek-chat" },
+                WriterModel = "deepseek-v4-pro", CheapModel = "deepseek-flash" },
             new ProviderPreset { Id = "openrouter", Name = "OpenRouter", Kind = ApiKind.OpenAICompatible, BaseUrl = "https://openrouter.ai/api/v1",
                 WriterModel = "anthropic/claude-sonnet-5.5", CheapModel = "anthropic/claude-haiku-5.5", KeyHint = "sk-or-..." },
             // Ollama's own API, not its OpenAI-compatible one: only the native API lets us raise the context window, which
@@ -96,7 +96,7 @@ namespace KerbalNews
             Suggest("gemini", "gemini-3.7-flash", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite");
             Suggest("xai", "grok-4", "grok-3", "grok-3-mini");
             Suggest("mistral", "mistral-large-latest", "mistral-medium-latest", "mistral-small-latest");
-            Suggest("deepseek", "deepseek-chat", "deepseek-reasoner");
+            Suggest("deepseek", "deepseek-flash", "deepseek-v4-pro");
             Suggest("openrouter", "anthropic/claude-sonnet-5.5", "openai/gpt-5-mini", "google/gemini-2.5-flash", "deepseek/deepseek-chat");
             Suggest("ollama", "qwen2.5:14b", "qwen2.5:7b", "llama3.1:8b", "mistral-nemo", "gemma3:12b");
         }
@@ -238,7 +238,8 @@ namespace KerbalNews
                 case "anthropic": return !m.Contains("claude-2") && !m.Contains("instant");
                 case "gemini": return !m.Contains("embedding") && !m.Contains("aqa");
                 case "openai": return !m.Contains("gpt-3.5") && !m.StartsWith("o1-mini") && !m.Contains("o3-mini") && !m.Contains("instruct");
-                case "deepseek": return false;
+                // DeepSeek's flash model takes pictures (api-docs.deepseek.com/guides/vision); its pro model does not.
+                case "deepseek": return m.Contains("flash") || m.Contains("vision");
                 case "xai": return m.Contains("vision") || m.Contains("grok-4") || m.Contains("grok-5");
                 case "mistral": return m.Contains("pixtral") || m.Contains("medium") || m.Contains("small-3") || m.Contains("small-latest");
             }
@@ -354,6 +355,9 @@ namespace KerbalNews
                     // OpenAI's newer models reject max_tokens; everyone else still expects it.
                     if (p.Id == "openai") body["max_completion_tokens"] = maxTokens;
                     else body["max_tokens"] = maxTokens;
+                    // DeepSeek's models think before answering unless told not to, and the thinking is paid for out of
+                    // max_tokens: a long reply came back empty or cut short. The mod's requests are sized for the answer alone.
+                    if (p.Id == "deepseek") body["thinking"] = new Dictionary<string, object> { { "type", "disabled" } };
                     if (jsonMode) body["response_format"] = new Dictionary<string, object> { { "type", "json_object" } };
                     req.Body = Json.Write(body);
                     break;

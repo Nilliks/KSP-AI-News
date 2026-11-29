@@ -39,7 +39,8 @@ namespace KerbalNews
             c.Trait = p.Trait; c.Level = p.Level; c.Courage = p.Courage; c.Stupidity = p.Stupidity; c.Badass = p.Badass; c.Veteran = p.Veteran;
             c.Gender = p.Gender; c.Where = p.Where; c.VesselName = p.VesselName; c.RosterStatus = p.Status;
             c.OnRoster = true;
-            if ((p.Status == "dead" || p.Status == "missing") && !c.Dead && c.Flights > 0) { c.Dead = true; c.DiedUT = c.DiedUT < 0 ? c.LastFlightUT : c.DiedUT; }
+            // A kerbal the game lists as dead is dead, even one lost before the mod was installed (no flights on record here).
+            if ((p.Status == "dead" || p.Status == "missing" && c.Flights > 0) && !c.Dead) { c.Dead = true; c.DiedUT = c.DiedUT < 0 ? c.LastFlightUT : c.DiedUT; }
         }
 
         /// <summary>Plain-English personality from the stats, for the prompt.</summary>

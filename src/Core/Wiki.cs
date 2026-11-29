@@ -227,10 +227,14 @@ namespace KerbalNews
                 if (p != null)
                 {
                     if (craft != null) p.Craft = craft;
-                    var fl = p.Flights.FirstOrDefault(f => f.VesselId == story.VesselId && story.VesselId != "");
+                    // A craft file keeps its vessel id from launch to launch, so a flight is the id plus when it lifted off.
+                    var lift = story.Events.Where(e => e.Type == EventTypes.Launch).OrderBy(e => e.UT).FirstOrDefault();
+                    var fl = story.VesselId == "" ? null : lift != null
+                        ? p.Flights.LastOrDefault(f => f.VesselId == story.VesselId && Math.Abs(f.LaunchUT - lift.UT) < 60)
+                        : p.Flights.LastOrDefault(f => f.VesselId == story.VesselId && f.LaunchUT <= story.Events.Max(e => e.UT) + 60) ?? p.Flights.LastOrDefault(f => f.VesselId == story.VesselId);
                     if (fl == null)
                     {
-                        fl = new WikiFlight { VesselId = story.VesselId, VesselName = name, LaunchUT = tv != null ? tv.LaunchUT : story.Events.Min(e => e.UT) };
+                        fl = new WikiFlight { VesselId = story.VesselId, VesselName = name, LaunchUT = lift != null ? lift.UT : tv != null ? tv.LaunchUT : story.Events.Min(e => e.UT) };
                         p.Flights.Add(fl);
                         if (p.Flights.Count > MaxWikiFlights) p.Flights.RemoveAt(0);
                     }
@@ -342,7 +346,7 @@ namespace KerbalNews
             {
                 CrewFame k;
                 if (State.Crew.TryGetValue(p.Title, out k))
-                    sb.AppendLine("Kerbal: " + (k.Trait != "" ? k.Trait : "astronaut") + ", level " + k.Level + ", " + k.Flights + " flights" + (k.Dead ? ", died " + Clock.FormatDate(k.DiedUT) + (k.DiedOn != "" ? " on " + k.DiedOn : "") : "")
+                    sb.AppendLine("Kerbal: " + (k.Trait != "" ? k.Trait : "astronaut") + ", level " + k.Level + ", " + k.Flights + " flights" + (k.Dead && k.DiedUT < 0 ? ", died before the agency kept records" : k.Dead ? ", died " + Clock.FormatDate(k.DiedUT) + (k.DiedOn != "" ? " on " + k.DiedOn : "") : "")
                         + (k.Highlights.Count > 0 ? ". Highlights: " + string.Join("; ", k.Highlights.ToArray()) : "") + (k.Badass ? ". Known for nerves of steel." : ""));
             }
             if (p.Kind == "craft")
@@ -519,7 +523,7 @@ namespace KerbalNews
                     string trait = k != null && k.Trait != "" ? k.Trait.ToLowerInvariant() : "astronaut";
                     string s = p.Title + " is a kerbal " + trait + " with " + ag + ".";
                     if (k != null && k.Flights > 0) s += " " + (k.Flights == 1 ? "They have flown once" : "They have flown " + k.Flights + " times") + (k.FirstFlightUT >= 0 ? ", first on " + Clock.FormatDate(k.FirstFlightUT) : "") + ".";
-                    if (k != null && k.Dead) s = s.Replace(" is a ", " was a ").Replace("They have flown", "They flew") + " They died on " + Clock.FormatDate(k.DiedUT) + (k.DiedOn != "" ? " aboard " + k.DiedOn : "") + ".";
+                    if (k != null && k.Dead) s = s.Replace(" is a ", " was a ").Replace("They have flown", "They flew") + (k.DiedUT < 0 ? " They died in service" : " They died on " + Clock.FormatDate(k.DiedUT)) + (k.DiedOn != "" ? " aboard " + k.DiedOn : "") + ".";
                     return s;
                 }
                 case "place":

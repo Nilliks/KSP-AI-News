@@ -58,7 +58,7 @@ namespace KerbalNews
                     {
                         string vessel = Arg(a, "vessel");
                         var tv = State.Tracked.Values.FirstOrDefault(t => t.VesselId == vessel || (t.Craft != null && vessel != "" && t.Craft.VesselName.Equals(vessel, StringComparison.OrdinalIgnoreCase)));
-                        var r = PublishRelease(Arg(a, "type", "announcement"), Arg(a, "title"), Arg(a, "body"), tv != null ? tv.VesselId : "", ArgList(a, "photos"), ut);
+                        var r = PublishRelease(Arg(a, "type", "announcement"), ArgAny(a, "title", "headline", "subject"), ArgAny(a, "body", "text", "content", "release", "statement", "message"), tv != null ? tv.VesselId : "", ArgList(a, "photos"), ut);
                         if (r == null) return "The press release was empty, so nothing was published.";
                         Log("release", "Press release: " + r.Title, 0, false, ut);
                         return "Published the press release \"" + r.Title + "\" in the press room. The press will react within a day.";
@@ -154,7 +154,9 @@ namespace KerbalNews
                     case "edit_wiki": return WikiEdit(a, ut);
                     case "reply_mail":
                     {
-                        string text = Arg(a, "text");
+                        // Models often put the words under another name, or only in "statement"; never swap them for the stock line.
+                        string text = ArgAny(a, "text", "body", "reply", "message", "content");
+                        if (text == "" && Arg(a, "statement") != "") text = "Here is our statement: " + Arg(a, "statement");
                         var em = FindMail(Arg(a, "email"), ut);
                         if (em == null) return "I couldn't find that email.";
                         if (text == "") text = Arg(a, "decision") == "decline" ? DeclineText(em) : em.Open ? AcceptText(em, Arg(a, "kerbal")) : "Thank you for your email.";

@@ -210,6 +210,13 @@ namespace KerbalNews
             return def;
         }
 
+        /// <summary>The first of several names a model may have used for the same argument.</summary>
+        static string ArgAny(object o, params string[] keys)
+        {
+            foreach (var k in keys) { string v = Arg(o, k); if (v != "") return v; }
+            return "";
+        }
+
         static double ArgNum(object o, string key, double def)
         {
             var v = Json.Get(o, key);

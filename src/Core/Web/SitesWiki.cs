@@ -204,7 +204,7 @@ namespace KerbalNews.Web
                         rows.Add(Row("Level", k.Level.ToString(WInv)));
                         rows.Add(Row("Flights", k.Flights.ToString(WInv)));
                         if (k.FirstFlightUT >= 0) rows.Add(Row("First flight", Date(k.FirstFlightUT)));
-                        rows.Add(Row("Status", k.Dead ? "Died " + Date(k.DiedUT) : k.Where != "" ? k.Where : k.RosterStatus != "" ? Cap(k.RosterStatus) : "Active"));
+                        rows.Add(Row("Status", k.Dead ? (k.DiedUT < 0 ? "Died in service" : "Died " + Date(k.DiedUT)) : k.Where != "" ? k.Where : k.RosterStatus != "" ? Cap(k.RosterStatus) : "Active"));
                     }
                     var craft = WikiPages.Where(x => x.Kind == "craft" && x.Flights.Any(f => f.Crew.Contains(p.Title))).Take(4).ToList();
                     foreach (var x in craft) rows.Add(Row(craft.IndexOf(x) == 0 ? "Flew on" : "", x.Title, WikiUrl(x)));

@@ -131,7 +131,7 @@ public static partial class WebTests
         Assert(settings.Contains("action:job-models/writer") && !settings.Contains("action:job-model/"), "the model drop-down starts closed");
         sites.Handle("job-models/writer", null);
         settings = sites.Render("settings.kb").Html;
-        Assert(settings.Contains("action:job-model/writer/deepseek-chat") && settings.Contains("action:job-model/writer/deepseek-reasoner"), "model picker lists models");
+        Assert(settings.Contains("action:job-model/writer/deepseek-flash") && settings.Contains("action:job-model/writer/deepseek-v4-pro"), "model picker lists models");
         sites.Handle("job-open/writer", null);
         Eq("Not found", sites.Render("nowhere.kb").Title, "404");
     }

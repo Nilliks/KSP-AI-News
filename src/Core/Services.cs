@@ -63,7 +63,7 @@ namespace KerbalNews
             Describe("gemini", "Writes news, looks at photos and the stream, draws article photos.", "aistudio.google.com, under \"Get API key\"", "gemini");
             Describe("xai", "Writes news, looks at photos, draws article photos.", "console.x.ai, under \"API keys\"", "xai");
             Describe("mistral", "Writes news. Some of its models can look at photos.", "console.mistral.ai, under \"API keys\"");
-            Describe("deepseek", "Writes news, comments, chat and mail. Cheap. Cannot look at pictures.", "platform.deepseek.com, under \"API keys\"");
+            Describe("deepseek", "Writes news, comments, chat and mail. Cheap. Its flash model can look at pictures; its pro model cannot.", "platform.deepseek.com, under \"API keys\"");
             Describe("openrouter", "One key for many companies' models, text only here.", "openrouter.ai, under \"Keys\"");
             Describe("ollama", "Free text models on your own computer.", "Start Ollama before the game");
             Describe("lmstudio", "Free text models on your own computer.", "Start LM Studio's local server before the game");
