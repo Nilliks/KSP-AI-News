@@ -574,6 +574,42 @@ namespace KerbalNews.KSP
             }
         }
 
+        /// <summary>A focused text box switches the game's keys off (Space must not stage), sending a message keeps the
+        /// box focused, and leaving the box or closing the window gives the keys back.</summary>
+        IEnumerator TypingCheck(Browser br)
+        {
+            const string box = "notetext";
+            br.Open(Sites.EngineeringHost);
+            yield return new WaitForSeconds(0.6f);
+            br.Act("action:eng-tab/notes", null);
+            yield return new WaitForSeconds(0.6f);
+            Check(!br.TypingLockHeld, "typing: game keys are live while no text box is focused");
+            if (!br.FocusFieldForTest(box)) { Log("  typing: no '" + box + "' box on the engineering page, not checked"); yield break; }
+            yield return new WaitForSeconds(0.3f);
+            if (!br.FieldFocused(box)) { Log("  typing: the text box would not take the focus here (game window in the background?), not checked"); yield break; }
+            Check(br.TypingLockHeld && !InputLockManager.IsUnlocked(ControlTypes.STAGING) && !InputLockManager.IsUnlocked(ControlTypes.THROTTLE) && !InputLockManager.IsUnlocked(ControlTypes.TIMEWARP),
+                "typing: a focused text box switches off staging, throttle and time warp");
+            br.SubmitForTest(box, "Self-test note: typing check");
+            yield return null;
+            Check(br.TypingLockHeld, "typing: game keys stay off in the moment after a message is sent");
+            yield return new WaitForSeconds(0.5f);
+            Check(br.FieldFocused(box) && br.TypingLockHeld, "typing: the text box keeps the focus after Enter sends the message");
+            br.BlurForTest();
+            yield return new WaitForSeconds(1f);
+            Check(!br.TypingLockHeld && !br.FieldFocused(box), "typing: game keys come back when the text box loses focus");
+            br.FocusFieldForTest(box);
+            yield return new WaitForSeconds(0.3f);
+            bool held = br.TypingLockHeld;
+            br.MinimizeForTest(true);
+            yield return null;
+            Check(held && !br.TypingLockHeld, "typing: shrinking the window gives the game its keys back at once");
+            br.MinimizeForTest(false);
+            yield return new WaitForSeconds(0.3f);
+            br.BlurForTest();
+            yield return new WaitForSeconds(0.6f);
+            br.Act("action:eng-tab/overview", null);
+        }
+
         IEnumerator UiCheck(Browser br, string url)
         {
             br.Open(url);
@@ -616,6 +652,7 @@ namespace KerbalNews.KSP
             Check(br.WindowPos.y >= 0, "ui: the title bar cannot leave the top of the screen (" + br.WindowPos.y.ToString("0") + ")");
             br.SetWindowForTest(pos0, size0);
             yield return new WaitForSeconds(0.5f);
+            yield return TypingCheck(br);
         }
 
         IEnumerator ContractCheck(NewsSystem sys)

@@ -146,7 +146,7 @@ namespace KerbalNews.KSP
                 Sys.Sites.Changed -= MarkDirty;
             }
             InputLockManager.RemoveControlLock(HoverLock);
-            InputLockManager.RemoveControlLock(TypeLock);
+            ReleaseTyping();
             InputLockManager.RemoveControlLock(SelectLock);
             if (canvasGo != null) Destroy(canvasGo);
         }
@@ -207,7 +207,7 @@ namespace KerbalNews.KSP
             CloseSpellMenu();
             if (canvasGo != null) canvasGo.SetActive(false);
             InputLockManager.RemoveControlLock(HoverLock);
-            InputLockManager.RemoveControlLock(TypeLock);
+            ReleaseTyping();
             InputLockManager.RemoveControlLock(SelectLock);
         }
 
@@ -233,6 +233,8 @@ namespace KerbalNews.KSP
             if (!visible || canvasGo == null) return;
             if (Sys == null || !Sys.HasGame) { Hide(); return; }
             if (minimized) { UpdateMini(); return; }
+            // Before anything else this frame, so nothing going wrong below can leave the game's keys live under a text box.
+            bool typing = TypingUpdate();
             if (Math.Abs(scaler.scaleFactor - Scale) > 0.001f) { scaler.scaleFactor = Scale; ClampWindow(); wantRender = true; }
             if (fullScreen) FitFullScreen();
 
@@ -244,7 +246,6 @@ namespace KerbalNews.KSP
                 bool dragging = Time.realtimeSinceStartup - lastResizeDrag < 0.3f;
                 if (!dragging || Time.realtimeSinceStartup > nextResizeRender) { wantRender = true; nextResizeRender = Time.realtimeSinceStartup + 0.12f; }
             }
-            bool typing = fields.Values.Any(f => f != null && f.isFocused) || chromeFields.Any(f => f != null && f.isFocused);
             if (streamDirty && Time.realtimeSinceStartup > nextStreamRender) { streamDirty = false; dirty = true; nextStreamRender = Time.realtimeSinceStartup + 1f; }
             // Live pages refresh when news arrives; never while the player is typing into the page.
             // The engineering page shows live craft data, so it refreshes every few seconds.
@@ -270,9 +271,6 @@ namespace KerbalNews.KSP
             SpellingUpdate();
             if (over) InputLockManager.SetControlLock(ControlTypes.CAMERACONTROLS | ControlTypes.KSC_ALL | ControlTypes.EDITOR_SOFT_LOCK | ControlTypes.TRACKINGSTATION_ALL, HoverLock);
             else InputLockManager.RemoveControlLock(HoverLock);
-            // Typing must not stage the rocket or warp time.
-            if (typing) InputLockManager.SetControlLock(ControlTypes.KEYBOARDINPUT | ControlTypes.ALL_SHIP_CONTROLS | ControlTypes.STAGING | ControlTypes.TIMEWARP | ControlTypes.MAP | ControlTypes.QUICKSAVE | ControlTypes.QUICKLOAD | ControlTypes.PAUSE | ControlTypes.CAMERACONTROLS | ControlTypes.MISC, TypeLock);
-            else InputLockManager.RemoveControlLock(TypeLock);
         }
 
         /// <summary>
@@ -315,7 +313,7 @@ namespace KerbalNews.KSP
         {
             var e = Sys.Engine;
             var g = NewsSystem.Settings;
-            string s = (g.CanCallAi ? g.Preset.Name + " / " + g.WriterModel : "Offline templates") + "  ·  " + e.Status;
+            string s = (typingShown ? "<color=#ffd27f>Typing: game keys are off. Click outside the text box to fly.</color>  ·  " : "") + (g.CanCallAi ? g.Preset.Name + " / " + g.WriterModel : "Offline templates") + "  ·  " + e.Status;
             if (e.PendingCount > 0) s += "  ·  " + e.PendingCount + " stories in the works";
             if (e.CommunityStatus != "" && e.State.CommunityJobs.Count > 0) s += "  ·  " + e.CommunityStatus;
             if (e.LastError != "") s += "  ·  <color=#ff8a80>" + TextItem.Escape(e.LastError.Length > 100 ? e.LastError.Substring(0, 100) + "..." : e.LastError) + "</color>";
@@ -641,7 +639,7 @@ namespace KerbalNews.KSP
             windowRt.gameObject.SetActive(false);
             miniGo.SetActive(true);
             InputLockManager.RemoveControlLock(HoverLock);
-            InputLockManager.RemoveControlLock(TypeLock);
+            ReleaseTyping();
             InputLockManager.RemoveControlLock(SelectLock);
             nextMini = 0;
             UpdateMini();
@@ -1048,11 +1046,15 @@ namespace KerbalNews.KSP
         void RunAction(string action)
         {
             var form = fields.ToDictionary(kv => kv.Key, kv => kv.Value != null ? kv.Value.text : "");
+            // The box this was sent from keeps the keyboard, so the next sentence does not go to the rocket.
+            string sender = SendingField(), urlBefore = url;
+            bool byEnter = submitting;
             ActionResult r;
             try { r = Sites.Handle(action, form); }
             catch (Exception e) { Debug.LogError("[KerbalNews] Action " + action + " failed: " + e); return; }
             if (r.Navigate != null) Navigate(r.Navigate);
             else if (r.Refresh) Render(true, false, false);
+            RefocusAfterAction(sender, urlBefore, byEnter);
         }
 
         void Click(int link)
@@ -1302,6 +1304,7 @@ namespace KerbalNews.KSP
             drawnTexts.Clear();
             fields.Clear();
             unnamedFields.Clear();
+            pageFields.Clear();
             linkRects.Clear();
             linkTexts.Clear();
             hoverLink = -1;
@@ -1428,6 +1431,7 @@ namespace KerbalNews.KSP
                 f.text = inp.Value ?? "";
                 f.MoveTextStart(false);
                 if (inp.Name != "") fields[inp.Name] = f; else unnamedFields.Add(f);
+                pageFields.Add(f);
                 AttachSpelling(f, inp);
                 if (!inp.Multiline)
                 {
@@ -1443,7 +1447,9 @@ namespace KerbalNews.KSP
         {
             var next = layout.Regions.Where(r => layout.Links[r.Link].Action != "" && (r.Y > inp.Y - 2 || (Math.Abs(r.Y - inp.Y) < 30 && r.X > inp.X)))
                 .OrderBy(r => Math.Abs(r.Y - inp.Y) * 3 + Math.Abs(r.X - inp.X)).FirstOrDefault();
-            if (next != null) Click(next.Link);
+            if (next == null) return;
+            submitting = true;
+            try { Click(next.Link); } finally { submitting = false; }
         }
 
         static void Add<T>(Dictionary<int, List<T>> d, int k, T v)
