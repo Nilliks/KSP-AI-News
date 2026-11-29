@@ -37,24 +37,35 @@ namespace KerbalNews
             var m = new AssistantMessage { Id = State.NewId("m"), Role = role, Text = text ?? "", UT = ut };
             State.AssistantChat.Add(m);
             if (State.AssistantChat.Count > NewsState.MaxAssistantMessages * 2) State.AssistantChat.RemoveRange(0, State.AssistantChat.Count - NewsState.MaxAssistantMessages);
+            var hid = MetaPeek(PetraId);
+            if (hid != null) hid.Hidden = false;
+            // Asked from a Crew Line group chat: what she says and does shows there too.
+            if (assistantRoom != "" && role != "player") PetraMirror(m);
             RaiseCommunity();
             return m;
         }
 
-        /// <summary>The director writes to the assistant. The answer arrives later (one to four AI calls).</summary>
-        public bool AssistantSend(string text, double ut)
+        /// <summary>The Crew Line group chat the request being handled came from, or "".</summary>
+        public string AssistantRoom { get { return assistantRoom; } }
+        string assistantRoom = "";
+
+        /// <summary>The director writes to the assistant. The answer arrives later (one to four AI calls). From a Crew Line group chat, pass its key: she is told who is in the room and answers there.</summary>
+        public bool AssistantSend(string text, double ut, string room = "")
         {
             text = (text ?? "").Trim();
             if (text == "" || !Settings.AssistantOn) return false;
-            AssistantSay("player", ResponseParser.Clip(text, 2000), ut);
+            assistantRoom = room ?? "";
+            AssistantSay("player", (assistantRoom != "" ? "(In the group chat \"" + GroupTitle(assistantRoom) + "\") " : "") + ResponseParser.Clip(text, 2000), ut);
             if (InSide())
             {
                 AssistantSay("assistant", "You're flying a dropped stage with FMRS right now, and anything I did here would be undone when you jump back. Ask me again once you're back on the main flight.", ut);
+                assistantRoom = "";
                 return true;
             }
             if (!Settings.CanCallAi)
             {
                 AssistantOffline(text, ut);
+                assistantRoom = "";
                 return true;
             }
             int run = ++assistantRun;
@@ -76,6 +87,7 @@ namespace KerbalNews
                     AssistantBusy = false;
                     AssistantStatus = "";
                     AssistantSay("assistant", "Sorry, I couldn't get through just now (" + LastError + "). Try again in a moment.", ut);
+                    assistantRoom = "";
                     return;
                 }
                 var lookups = Json.Arr(Json.Get(root, "lookups")) ?? new List<object>();
@@ -99,6 +111,7 @@ namespace KerbalNews
                 if (reply != "") AssistantSay("assistant", reply, ut);
                 AssistantAct(actions, ut);
                 if (reply == "" && actions.Count == 0) AssistantSay("assistant", "Done.", ut);
+                assistantRoom = "";
             });
         }
 
@@ -138,7 +151,7 @@ namespace KerbalNews
             return true;
         }
 
-        public void AssistantClear() { State.AssistantChat.Clear(); assistantRun++; AssistantBusy = false; AssistantStatus = ""; }
+        public void AssistantClear() { State.AssistantChat.Clear(); assistantRun++; AssistantBusy = false; AssistantStatus = ""; assistantRoom = ""; }
 
         static bool RunsNow(string cmd) { return cmd == "schedule_appearance" || cmd == "cancel_appearance"; }
 
@@ -183,7 +196,7 @@ ACTIONS:
 - town_hall {title, body, questions?: 3-10}: open a town hall Q&A on Snackboard.
 - release_photo {photo, caption?}: make a private gallery photo public.
 - add_lore {text}: add an entry to the lore journal (becomes canon for the press).
-- interview {outlet, kerbal, topic}: give one outlet an exclusive interview with a named kerbal. Rival outlets may grumble.
+- interview {outlet, kerbal, topic, when?}: give one outlet an exclusive interview. With a real kerbal from the roster it is booked like schedule_appearance (default: right away) and the kerbal speaks as themselves: their personality, what the director has told them in crew chat, and any coaching. With anyone else (the director, a spokesperson) it simply runs within a day.
 - schedule_appearance {kerbal, kind: interview|briefing, outlet? (interview), outlets?: [ids] (briefing), when, topic}: book one of the crew (a real kerbal on the roster) for a future interview with one outlet or a press briefing. when: ""tomorrow"", ""in 3 days"", ""day 120"", ""in 6 hours"". The director can then coach the kerbal in crew chat; how well they stick to it depends on their personality.
 - cancel_appearance {kerbal or appearance id}: call off a scheduled interview or briefing. The outlet will be annoyed.
 - respond {article, stance: deny|no_comment|confirm, statement?}: the agency's official response to a specific story.
@@ -255,6 +268,8 @@ ACTIONS:
             if (inbox != "") sb.AppendLine(inbox);
             var open = State.Deals.Where(d => d.Status == "pending").ToList();
             if (open.Count > 0) sb.AppendLine("DEALS STILL OPEN: " + string.Join("; ", open.Select(d => d.Summary).ToArray()));
+            string venue = PetraVenueText();
+            if (venue != "") sb.Append(venue);
             sb.AppendLine("CONVERSATION (oldest first; the last line is the request to handle now):");
             foreach (var m in State.AssistantChat.Skip(Math.Max(0, State.AssistantChat.Count - 14)))
                 sb.AppendLine((m.Role == "player" ? "DIRECTOR: " : m.Role == "assistant" ? "YOU: " : m.Role == "proposal" ? "(waiting for the director's OK, " + m.State + ") " : "(result) ") + m.Text);

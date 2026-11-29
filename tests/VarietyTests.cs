@@ -175,7 +175,7 @@ public static class VarietyTests
 
         // News: a model that keeps answering in the wrong shape stops getting retries.
         var junk = new CoreTests.FakeTransport { Responder = r => Text("I'd love to help!") };
-        var s3 = new NewsState();
+        var s3 = CoreTests.Seasoned(new NewsState());
         var e3 = new NewsEngine(s3, CoreTests.OnlineSettings(), junk, new SimpleClock(Day));
         e3.Tick(0, 0, true);
         for (int i = 0; i < 5; i++)

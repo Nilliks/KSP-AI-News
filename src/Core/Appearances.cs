@@ -24,11 +24,13 @@ namespace KerbalNews
         public string DealId = "";
         public string Outcome = "";
         public bool Slipped;
+        /// <summary>The article that came of it, once written, so the kerbal remembers what they said.</summary>
+        public string ArticleId = "";
 
         public void Save(DataNode n)
         {
             n.Add("id", Id); n.AddText("kerbal", Kerbal); n.Add("kind", Kind); n.Add("outlets", Outlets); n.AddText("topic", Topic);
-            n.Add("booked", BookedUT); n.Add("at", AtUT); n.Add("status", Status); n.Add("deal", DealId); n.AddText("outcome", Outcome); n.Add("slipped", Slipped);
+            n.Add("booked", BookedUT); n.Add("at", AtUT); n.Add("status", Status); n.Add("deal", DealId); n.AddText("outcome", Outcome); n.Add("slipped", Slipped); n.Add("article", ArticleId);
             foreach (var c in Coaching) n.AddText("coach", c);
         }
 
@@ -38,7 +40,7 @@ namespace KerbalNews
             {
                 Id = n.Get("id", ""), Kerbal = n.GetText("kerbal"), Kind = n.Get("kind", "interview"), Outlets = n.Get("outlets", ""), Topic = n.GetText("topic"),
                 BookedUT = n.GetDouble("booked"), AtUT = n.GetDouble("at"), Status = n.Get("status", "scheduled"), DealId = n.Get("deal", ""),
-                Outcome = n.GetText("outcome"), Slipped = n.GetBool("slipped"),
+                Outcome = n.GetText("outcome"), Slipped = n.GetBool("slipped"), ArticleId = n.Get("article", ""),
             };
             foreach (var c in n.GetAll("coach")) a.Coaching.Add(TextCodec.Decode(c));
             return a;
@@ -117,7 +119,8 @@ namespace KerbalNews
             ap.DealId = d.Id;
             State.Appearances.Add(ap);
             CrewLine(c, "note", "Scheduled: " + (kind == "interview" ? "interview with " + names : "press briefing for " + names) + " on " + Clock.FormatDate(at) + ", about " + topic + ". Talk to " + FirstName(c.Name) + " before then to say what they can and can't mention.", ut);
-            return "Booked " + c.Name + (kind == "interview" ? " for an interview with " + names : " to give a press briefing to " + names) + " on " + Clock.FormatDate(at) + ". You can brief " + FirstName(c.Name) + " in crew chat before then.";
+            string warn = ExclusiveWarning(c.Name, outlets, ut);
+            return "Booked " + c.Name + (kind == "interview" ? " for an interview with " + names : " to give a press briefing to " + names) + " on " + Clock.FormatDate(at) + ". You can brief " + FirstName(c.Name) + " in crew chat before then." + (warn != "" ? " Careful: " + warn : "");
         }
 
         string CancelAppearance(Dictionary<string, object> a, double ut)
@@ -125,6 +128,7 @@ namespace KerbalNews
             string key = Arg(a, "appearance", Arg(a, "kerbal"));
             var ap = State.Appearances.Where(x => x.Status == "scheduled").FirstOrDefault(x => x.Id == key || x.Kerbal.IndexOf(key, StringComparison.OrdinalIgnoreCase) >= 0);
             if (ap == null) return "There's no scheduled appearance like that.";
+            PaidInterviewOff(ap, true, ut);
             ap.Status = "cancelled";
             var d = State.Deals.FirstOrDefault(x => x.Id == ap.DealId);
             if (d != null) { d.Status = "refused"; d.Outcome = "Cancelled by the agency."; }
@@ -166,6 +170,7 @@ namespace KerbalNews
                 var d = State.Deals.FirstOrDefault(x => x.Id == ap.DealId);
                 if (c == null || c.Dead)
                 {
+                    PaidInterviewOff(ap, false, ut);
                     ap.Status = "cancelled";
                     if (d != null) { d.Status = "refused"; d.Outcome = "Called off: " + ap.Kerbal + " could not attend."; }
                     continue;
@@ -183,6 +188,7 @@ namespace KerbalNews
                     sb.Append(c.Name + " of " + AgencyName + " gave a press briefing" + place + " about " + ap.Topic + ", taking questions from reporters. ");
                 sb.Append(c.Name + "'s manner (from their record): " + Personality(c) + "; the public sees them as " + c.Tier + ". ");
                 if (c.Log.Count > 0) sb.Append("What they have been through: " + string.Join("; ", c.Log.Skip(Math.Max(0, c.Log.Count - 6)).ToArray()) + ". ");
+                sb.Append(PressBrief(c, coached));
                 if (coached)
                 {
                     sb.Append("The agency briefed them beforehand on what to say and avoid: " + string.Join("; ", ap.Coaching.ToArray()) + ". ");
@@ -190,7 +196,7 @@ namespace KerbalNews
                         ? "But during the conversation " + FirstName(c.Name) + " slips up: they let ONE thing they were told to avoid come out (pick the juiciest), and the reporter pounces on it. That slip is the news angle. "
                         : FirstName(c.Name) + " sticks to the agency's line. Reporters may notice the careful, rehearsed answers. ");
                 }
-                else sb.Append("They were not coached, so they speak freely and honestly in their own voice. ");
+                else sb.Append("They were not coached, so they speak freely and honestly in their own voice, and may bring up something from their talks with the director if it fits their character. ");
                 double sig = 26 + c.Fame * 0.25 + (ap.Slipped ? 12 : 0) + (ap.Kind == "briefing" ? 6 : 0);
                 string headline = ap.Kind == "interview" ? c.Name + " on " + ResponseParser.Clip(ap.Topic, 70) : c.Name + " briefs the press on " + ResponseParser.Clip(ap.Topic, 60);
                 Tip(ap.Outlets, sb.ToString(), headline, c.Name + " spoke to the press about " + ap.Topic + ".", sig, ut, ap.Kind == "interview" ? "feature" : "news", ap.DealId);
@@ -200,7 +206,8 @@ namespace KerbalNews
                 c.Fame = Math.Min(100, c.Fame + (ap.Kind == "briefing" ? 3 : 2));
                 c.PeakFame = Math.Max(c.PeakFame, c.Fame);
                 CrewLine(c, "note", (ap.Kind == "interview" ? "The interview" : "The briefing") + " happened. " + ap.Outcome, ut);
-                AssistantSay("result", "Update: " + c.Name + "'s " + ap.Kind + " took place. " + ap.Outcome, ut);
+                AssistantSay("result", "Update: " + c.Name + "'s " + ap.Kind + " took place. " + ap.Outcome + (PaidMailFor(ap) != null ? " The fee is paid once the article is out." : ""), ut);
+                CheckExclusives(ap, ut);
             }
         }
     }

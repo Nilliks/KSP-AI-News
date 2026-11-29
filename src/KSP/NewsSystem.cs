@@ -104,6 +104,7 @@ namespace KerbalNews.KSP
             try { Engine.CheckServices(SaveSettings); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Model lists not refreshed: " + e.Message); }
             Sites.RescanMods = () => ScanMods(false);
             Sites.ImportScreenshots = GalleryStore.ImportStock;
+            Sites.CrewPortrait = CrewPortraits.Src;
             Sites.VesselExists = id =>
             {
                 uint pid;
@@ -154,6 +155,72 @@ namespace KerbalNews.KSP
         {
             Engine.SetState(state);
             HasGame = true;
+            firstsSynced = false;
+            firstsAt = Time.realtimeSinceStartup + 1;
+        }
+
+        bool firstsSynced;
+        float firstsAt;
+
+        /// <summary>
+        /// The game's progress records as the game itself writes them to the save: from the live tree, or, should that
+        /// come back empty, from the copy the loaded save holds. Null while the records are not loaded yet.
+        /// </summary>
+        public static DataNode ReadProgress(out string how)
+        {
+            how = "";
+            var pt = ProgressTracking.Instance;
+            if (pt == null || pt.achievementTree == null) return null;
+            var node = new ConfigNode("Progress");
+            pt.achievementTree.Save(node);
+            var data = ConfigBridge.ToData(node);
+            how = "the live records";
+            if (data != null && data.Nodes.Count > 0) return data;
+            try
+            {
+                var sc = HighLogic.CurrentGame != null ? HighLogic.CurrentGame.scenarios : null;
+                if (sc != null)
+                    foreach (object m in sc)
+                    {
+                        if (m == null) continue;
+                        var f = m.GetType().GetField("moduleName");
+                        if (f == null || (f.GetValue(m) as string) != "ProgressTracking") continue;
+                        var get = m.GetType().GetMethod("GetData", System.Type.EmptyTypes);
+                        var saved = get != null ? get.Invoke(m, null) as ConfigNode : null;
+                        var progress = saved != null ? saved.GetNode("Progress") : null;
+                        var copy = ConfigBridge.ToData(progress);
+                        if (copy != null && copy.Nodes.Count > 0) { how = "the save"; return copy; }
+                    }
+            }
+            catch (System.Exception) { }
+            return data ?? new DataNode("Progress");
+        }
+
+        /// <summary>
+        /// Once per load: fills the record of firsts from the game's own progress records (which worlds were reached,
+        /// orbited, landed on and returned from, crewed or not), so a save with history knows what is no longer a first.
+        /// </summary>
+        void SyncFirsts()
+        {
+            try
+            {
+                string how;
+                var data = ReadProgress(out how);
+                if (data == null)
+                {
+                    // The game's records load a moment after ours; a game mode without them goes on what the news already knows.
+                    if (Time.realtimeSinceStartup > firstsAt + 20) firstsSynced = true;
+                    return;
+                }
+                int n = Engine.BackfillFirsts(data);
+                firstsSynced = true;
+                Debug.Log("[KerbalNews] Record of firsts: " + Engine.State.Firsts.Count + " achievements on file" + (n > 0 ? ", " + n + " filled in" : "") + " (the game's progress records hold " + data.Nodes.Count + " entries, read from " + how + ").");
+            }
+            catch (System.Exception e)
+            {
+                firstsSynced = true;
+                Debug.LogWarning("[KerbalNews] Could not read the game's progress records: " + e.Message);
+            }
         }
 
         public void SaveSettings() { SettingsStore.Save(Settings); }
@@ -284,9 +351,16 @@ namespace KerbalNews.KSP
                 if (Time.realtimeSinceStartup < nextTick) return;
                 nextTick = Time.realtimeSinceStartup + 0.25f;
                 bool warping = TimeWarp.CurrentRate > 1.01f;
+                if (!firstsSynced && Time.realtimeSinceStartup > firstsAt) Crumb.Run("record of firsts", SyncFirsts);
                 Crumb.Run("engine tick", () => Engine.Tick(Planetarium.GetUniversalTime(), Time.realtimeSinceStartup, Settings.GenerateDuringWarp || !warping));
                 Crumb.Run("mining link", () => MiningLink.Update(Engine, Planetarium.GetUniversalTime(), clock.DaySeconds));
-                if (Time.realtimeSinceStartup > nextCrewSync) { nextCrewSync = Time.realtimeSinceStartup + 15; Crumb.Run("crew sync", SyncRoster); }
+                if (Time.realtimeSinceStartup > nextCrewSync)
+                {
+                    nextCrewSync = Time.realtimeSinceStartup + 15;
+                    Crumb.Run("crew sync", SyncRoster);
+                    // The faces the game is drawing for the crew aboard, kept for Crew Line. Not right after a load: the portraits are still blank then.
+                    if (Settings.CrewChatOn && HighLogic.LoadedSceneIsFlight && Time.timeSinceLevelLoad > 8) Crumb.Run("crew portraits", () => CrewPortraits.Capture());
+                }
                 // A few seconds of flight data for the engineering team, so a crash can be investigated afterwards.
                 if (HighLogic.LoadedSceneIsFlight && Settings.EngineeringOn && FlightGlobals.ActiveVessel != null && Time.realtimeSinceStartup > nextEngRecord)
                 { nextEngRecord = Time.realtimeSinceStartup + 4; Crumb.Run("flight recorder", () => Engine.EngRecord(EngineeringCapture.Snapshot(false), Planetarium.GetUniversalTime())); }
@@ -377,7 +451,7 @@ namespace KerbalNews.KSP
         }
 
         /// <summary>Copies each kerbal's stats and whereabouts into the engine, for crew chat and profiles.</summary>
-        void SyncRoster()
+        internal void SyncRoster()
         {
             var roster = HighLogic.CurrentGame.CrewRoster;
             if (roster == null || roster.Crew == null) return;
@@ -408,9 +482,73 @@ namespace KerbalNews.KSP
                 {
                     p.VesselName = Names.Of(ves);
                     p.Where = WhereText(ves);
+                    try { p.Flight = FlightFacts(ves); } catch (Exception) { p.Flight = null; }
                 }
                 Engine.SyncCrew(p);
             }
+        }
+
+        /// <summary>The craft's live readings for crew chat. Works for craft that are not loaded too (fewer numbers). Anything the game cannot say stays at -1.</summary>
+        static CrewFlight FlightFacts(Vessel v)
+        {
+            var f = new CrewFlight();
+            bool landed = v.situation == Vessel.Situations.LANDED || v.situation == Vessel.Situations.SPLASHED || v.situation == Vessel.Situations.PRELAUNCH;
+            if (!double.IsNaN(v.altitude) && !double.IsInfinity(v.altitude)) f.AltitudeM = landed ? -1 : Math.Max(0, v.altitude);
+            if (v.loaded) f.SpeedMs = landed || v.situation == Vessel.Situations.FLYING ? v.srfSpeed : v.obt_speed;
+            else if (!landed && v.obt_speed > 1) f.SpeedMs = v.obt_speed;
+            if (double.IsNaN(f.SpeedMs)) f.SpeedMs = -1;
+            if (v.loaded && v.VesselDeltaV != null && v.VesselDeltaV.IsReady) f.DeltaV = Math.Max(0, v.VesselDeltaV.TotalDeltaVActual);
+            // Electric charge: live parts when loaded, the saved snapshot otherwise.
+            double have = 0, max = 0;
+            if (v.loaded && v.parts != null)
+            {
+                foreach (var part in v.parts)
+                    if (part != null && part.Resources != null)
+                        foreach (var r in part.Resources) if (r != null && r.resourceName == "ElectricCharge") { have += r.amount; max += r.maxAmount; }
+            }
+            else if (v.protoVessel != null && v.protoVessel.protoPartSnapshots != null)
+            {
+                foreach (var pp in v.protoVessel.protoPartSnapshots)
+                {
+                    var list = CraftReader.Get(pp, "resources") as System.Collections.IEnumerable;
+                    if (list == null) continue;
+                    foreach (var r in list)
+                    {
+                        if ((CraftReader.Get(r, "resourceName") as string) != "ElectricCharge") continue;
+                        object a = CraftReader.Get(r, "amount"), m = CraftReader.Get(r, "maxAmount");
+                        if (a is double && m is double) { have += (double)a; max += (double)m; }
+                    }
+                }
+            }
+            if (max > 0) f.ChargePct = Math.Max(0, Math.Min(100, have / max * 100));
+            double ut = Planetarium.GetUniversalTime();
+            if (v.launchTime > 0 && ut > v.launchTime) f.MissionSeconds = ut - v.launchTime;
+            else if (v.missionTime > 0) f.MissionSeconds = v.missionTime;
+            var crew = v.GetVesselCrew();
+            if (crew != null) foreach (var k in crew) if (k != null && !string.IsNullOrEmpty(k.name)) f.Aboard.Add(k.name);
+            // Light time home.
+            var home = FlightGlobals.GetHomeBody();
+            if (home != null)
+            {
+                Vector3d a = v.GetWorldPos3D(), b = home.position;
+                double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z, dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (!double.IsNaN(dist) && dist > 0) f.DelaySeconds = dist / 299792458.0;
+            }
+            // CommNet, read by name so a mod that replaces it (RemoteTech) simply leaves the signal unknown.
+            object on = CraftReader.Static(CraftReader.FindType("CommNet.CommNetScenario"), "CommNetEnabled");
+            bool editor = HighLogic.LoadedScene == GameScenes.EDITOR;
+            object conn = on is bool && (bool)on && !editor && Time.timeSinceLevelLoad > 10 ? CraftReader.Get(v, "Connection") : null;
+            if (conn != null)
+            {
+                object linked = CraftReader.Get(conn, "IsConnected"), strength = CraftReader.Get(conn, "SignalStrength");
+                if (linked is bool)
+                {
+                    f.SignalKnown = true; f.HasSignal = (bool)linked;
+                    if (strength is double) f.SignalPct = Math.Max(0, Math.Min(100, (double)strength * 100));
+                    else if (strength is float) f.SignalPct = Math.Max(0, Math.Min(100, (float)strength * 100));
+                }
+            }
+            return f;
         }
 
         static string WhereText(Vessel v)

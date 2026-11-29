@@ -83,7 +83,7 @@ namespace UnityEngine
     public struct Color32 { public byte r, g, b, a; public Color32(byte r, byte g, byte b, byte a) { this.r = r; this.g = g; this.b = b; this.a = a; } }
     public class Texture2D : Texture { public Texture2D(int w, int h) { } public Texture2D(int w, int h, TextureFormat f, bool mip) { } public void SetPixel(int x, int y, Color c) { } public void SetPixels32(Color32[] c) { } public Color32[] GetPixels32() { return new Color32[0]; } public void Apply() { } public void ReadPixels(Rect r, int x, int y) { } public byte[] GetRawTextureData() { return new byte[0]; } public void LoadRawTextureData(byte[] d) { } }
     public static class Debug { public static void Log(object o) { } public static void LogWarning(object o) { } public static void LogError(object o) { } }
-    public static class Time { public static float realtimeSinceStartup, deltaTime, unscaledDeltaTime, timeScale; public static int frameCount; }
+    public static class Time { public static float realtimeSinceStartup, deltaTime, unscaledDeltaTime, timeScale, timeSinceLevelLoad; public static int frameCount; }
     public static class Mathf { public static float Clamp(float v, float a, float b) { return v; } public static int Clamp(int v, int a, int b) { return v; } public static int RoundToInt(float f) { return 0; } public static float Max(float a, float b) { return a; } public static float Min(float a, float b) { return a; } public static float Ceil(float f) { return f; } public static float Exp(float f) { return f; } public static float Lerp(float a, float b, float t) { return a; } public static float Clamp01(float v) { return v; } public static float Sqrt(float v) { return v; } public static float Abs(float v) { return v; } }
     public static class Input { public static Vector3 mousePosition; public static Vector2 mouseScrollDelta; public static bool GetKeyDown(KeyCode k) { return false; } public static bool GetKey(KeyCode k) { return false; } public static bool GetMouseButtonDown(int b) { return false; } public static bool GetMouseButton(int b) { return false; } public static bool GetKey(string k) { return false; } public static bool GetKeyDown(string k) { return false; } }
     public static class Screen { public static int width, height; }
@@ -274,7 +274,9 @@ namespace Contracts
 }
 public static class AssemblyLoader { public class LoadedAssembly { public System.Reflection.Assembly assembly; } public static List<LoadedAssembly> loadedAssemblies; }
 
-public class ProgressNode { public string Id; }
+public class ProgressNode { public string Id; public bool IsCompleteManned, IsCompleteUnmanned; }
+public class ProgressTree { public void Save(ConfigNode n) { } }
+public class ProgressTracking : ScenarioModule { public static ProgressTracking Instance; public ProgressTree achievementTree; }
 public struct Vector3d
 {
     public double x, y, z;

@@ -91,7 +91,7 @@ public static class CommunityTests
     public static void TestSnackboardAndAma()
     {
         var t = new CoreTests.FakeTransport { Responder = CoreTests.AnthropicReply };
-        var s = new NewsState();
+        var s = CoreTests.Seasoned(new NewsState(), true);
         var g = CoreTests.OnlineSettings();
         var eng = new NewsEngine(s, g, t, new SimpleClock(Day));
         eng.Tick(0, 0, true);
@@ -170,9 +170,10 @@ public static class CommunityTests
         Assert(UserPrompt(t.Sent[0]).Contains("image_prompt"), "writer is asked for a photo description");
         t.Pending[0](CoreTests.AnthropicReply(t.Sent[0]));
         eng.Tick(Day * 3 + 1, 2, true);
-        var imgReq = t.Sent.Last();
+        // (A first crewed Mun landing also brings follow-up coverage in the days after; the photo request is found by its address.)
+        var imgReq = t.Sent.Last(r => r.Url.Contains("images"));
         Assert(imgReq.Url == "https://api.openai.com/v1/images/generations" && imgReq.Headers["Authorization"] == "Bearer img-key", "photo uses its own key");
-        t.Pending.Last()(new HttpResult { Status = 200, Body = "{\"data\":[{\"b64_json\":\"" + png + "\"}]}" });
+        t.Pending[t.Sent.IndexOf(imgReq)](new HttpResult { Status = 200, Body = "{\"data\":[{\"b64_json\":\"" + png + "\"}]}" });
         Eq(1, saved.Count, "photo written");
         Assert(s.Articles.All(a => a.Image == saved.Keys.First()), "every outlet runs the pool photo");
         var back = NewsState.Load(CoreSnapshot(s));

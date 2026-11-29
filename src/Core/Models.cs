@@ -43,6 +43,10 @@ namespace KerbalNews
         public bool Crewed { get { return Crew.Count > 0; } }
         /// <summary>0-100, set by the significance model when the event is ingested.</summary>
         public double Significance;
+        /// <summary>Set when this event was a genuine first, as a phrase: "first crewed landing on the Mun". Empty otherwise.</summary>
+        public string First = "";
+        /// <summary>One sentence of context for the press: why it is a first, or how often it has been done before.</summary>
+        public string FirstNote = "";
 
         public void Save(DataNode n)
         {
@@ -57,6 +61,8 @@ namespace KerbalNews
             n.Add("significance", Significance);
             if (Title != "") n.AddText("title", Title);
             if (Weight > 0) n.Add("weight", Weight);
+            if (First != "") n.AddText("first", First);
+            if (FirstNote != "") n.AddText("firstNote", FirstNote);
         }
 
         public static NewsEvent Load(DataNode n)
@@ -73,6 +79,8 @@ namespace KerbalNews
                 Significance = n.GetDouble("significance"),
                 Title = n.GetText("title"),
                 Weight = n.GetDouble("weight"),
+                First = n.GetText("first"),
+                FirstNote = n.GetText("firstNote"),
             };
             foreach (var c in n.GetAll("crew")) e.Crew.Add(TextCodec.Decode(c));
             return e;
@@ -175,6 +183,45 @@ namespace KerbalNews
         public List<NewsEvent> Events = new List<NewsEvent>();
 
         public bool HasEvent(string type) { return Events.Any(e => e.Type == type); }
+
+        /// <summary>For follow-up coverage of a big first (Kind "tip", Special "wave"): the story it follows.</summary>
+        public string WaveOf = "";
+
+        /// <summary>The events in this story that were historic firsts (see Firsts.BigScore), biggest first. Empty for follow-ups, tips and features.</summary>
+        public List<NewsEvent> BigFirsts
+        {
+            get
+            {
+                if (Kind != "mission" && Kind != "milestone") return new List<NewsEvent>();
+                return Events.Where(e => e.First != "" && e.Significance >= Firsts.BigScore).OrderByDescending(e => e.Significance).ToList();
+            }
+        }
+
+        /// <summary>The historic first this story is about, as "the first crewed landing on the Mun"; "" when it holds none.</summary>
+        public string FirstWhat
+        {
+            get
+            {
+                var b = Firsts.Ordered(BigFirsts);
+                return b.Count == 0 ? "" : "the " + b[0].First;
+            }
+        }
+
+        /// <summary>
+        /// Full names of the kerbals who made this story's historic first: those who walked on the surface first, then the
+        /// rest of the crew aboard. Never null; empty when there is no big first or it was uncrewed. A kerbal may have died since.
+        /// </summary>
+        public List<string> FirstCrew
+        {
+            get
+            {
+                var b = BigFirsts;
+                var names = new List<string>();
+                foreach (var e in b.Where(e => e.First.Contains("walk on")).Concat(b.Where(e => !e.First.Contains("walk on"))))
+                    foreach (var c in e.Crew) if (!names.Contains(c)) names.Add(c);
+                return names;
+            }
+        }
         public string Title
         {
             get
@@ -196,6 +243,7 @@ namespace KerbalNews
             if (ReleaseId != "") n.Add("release", ReleaseId);
             n.Add("fillerOutlet", FillerOutlet);
             if (Special != "") n.Add("special", Special);
+            if (WaveOf != "") n.Add("waveOf", WaveOf);
             if (Kind == "tip") { n.Add("tipKind", TipKind); n.AddText("tipHeadline", TipHeadline); n.AddText("tipBody", TipBody); n.Add("deal", DealId); }
             n.Add("created", CreatedUT);
             n.Add("publish", PublishUT);
@@ -219,6 +267,7 @@ namespace KerbalNews
                 ReleaseId = n.Get("release", ""),
                 FillerOutlet = n.Get("fillerOutlet", ""),
                 Special = n.Get("special", ""),
+                WaveOf = n.Get("waveOf", ""),
                 TipKind = n.Get("tipKind", ""),
                 TipHeadline = n.GetText("tipHeadline"),
                 TipBody = n.GetText("tipBody"),
@@ -731,6 +780,12 @@ namespace KerbalNews
         }
         /// <summary>Running archive summary of older news and lore (context compression).</summary>
         public List<string> Records = new List<string>();
+        /// <summary>What the program has achieved, per world and kind, crewed and uncrewed: how the press knows a first from a repeat.</summary>
+        public List<FirstRecord> Firsts = new List<FirstRecord>();
+        /// <summary>The firsts list was filled in from this save's own news history (once, for saves from before it existed).</summary>
+        public bool FirstsSeeded;
+        /// <summary>Not saved: the worlds of this solar system, in order, so the press knows where nobody has been.</summary>
+        public List<string> Worlds = new List<string>();
         public string MemorySummary = "";
         public double MemoryUpToUT = -1;
         public string ProfileSummary = "";
@@ -769,6 +824,12 @@ namespace KerbalNews
         public double LastWorldUT = -1, LastWorldTipUT = -1;
         /// <summary>Kerbals booked for interviews and briefings.</summary>
         public List<CrewAppearance> Appearances = new List<CrewAppearance>();
+        /// <summary>Group chats with the whole crew of one craft, by craft name. The speaker's name is kept in each message's Actions field.</summary>
+        public Dictionary<string, List<AssistantMessage>> CrewGroups = new Dictionary<string, List<AssistantMessage>>();
+        /// <summary>Group chats with kerbals the director picked: "room:" + id, and who is in it. Their messages are in CrewGroups under the same key.</summary>
+        public Dictionary<string, List<string>> CrewRooms = new Dictionary<string, List<string>>();
+        /// <summary>What the director did with a chat: its name, pinned, hidden, read. Keyed by a kerbal's name, or "g:" + a channel key.</summary>
+        public Dictionary<string, CrewChatMeta> CrewMeta = new Dictionary<string, CrewChatMeta>();
         /// <summary>The engineering team's group chat and what they remember about the director's plans.</summary>
         public List<AssistantMessage> EngChat = new List<AssistantMessage>();
         /// <summary>The mission the director last asked the team to plan, and every crash or failure with its investigation.</summary>
@@ -873,6 +934,8 @@ namespace KerbalNews
             foreach (var v in SharedVessels) n.Add("sharedVessel", v);
             n.AddText("memory", MemorySummary);
             foreach (var r in Records) n.AddText("record", r);
+            n.Add("firstsSeeded", FirstsSeeded);
+            foreach (var f in Firsts) f.Save(n.AddNode("FIRST"));
             n.Add("memoryUpTo", MemoryUpToUT);
             n.AddText("profileSummary", ProfileSummary);
             n.Add("profileHash", ProfileSummaryHash);
@@ -954,6 +1017,24 @@ namespace KerbalNews
             foreach (var mm in Mail) mm.Save(mail.AddNode("MSG"));
             var crew = n.AddNode("CREW");
             foreach (var c in Crew.Values) c.Save(crew.AddNode("KERBAL"));
+            foreach (var r in CrewRooms)
+            {
+                var rn = crew.AddNode("ROOM");
+                rn.AddText("key", r.Key);
+                foreach (var m in r.Value) rn.AddText("member", m);
+            }
+            foreach (var cm in CrewMeta.Where(x => !x.Value.Empty))
+            {
+                var mn = crew.AddNode("META");
+                mn.AddText("key", cm.Key); mn.AddText("title", cm.Value.Title); mn.Add("pinned", cm.Value.Pinned); mn.Add("hidden", cm.Value.Hidden); mn.AddText("seen", cm.Value.SeenId);
+                foreach (var j in cm.Value.Joined) { var jn = mn.AddNode("JOINED"); jn.AddText("name", j.Key); jn.Add("ut", j.Value); }
+            }
+            foreach (var g in CrewGroups.Where(x => x.Value.Count > 0))
+            {
+                var gn = crew.AddNode("GROUP");
+                gn.AddText("vessel", g.Key);
+                foreach (var m in g.Value) m.Save(gn.AddNode("MSG"));
+            }
             foreach (var a in Anniversaries) n.Add("anniversary", a);
             n.Add("lastReviewYear", LastReviewYear);
             n.Add("lastAnniversaryCheck", LastAnniversaryCheckUT);
@@ -983,6 +1064,8 @@ namespace KerbalNews
             foreach (var v in n.GetAll("sharedVessel")) s.SharedVessels.Add(v);
             s.MemorySummary = n.GetText("memory");
             foreach (var r in n.GetAll("record")) s.Records.Add(TextCodec.Decode(r));
+            s.FirstsSeeded = n.GetBool("firstsSeeded");
+            foreach (var fn in n.GetNodes("FIRST")) s.Firsts.Add(FirstRecord.Load(fn));
             s.MemoryUpToUT = n.GetDouble("memoryUpTo", -1);
             s.ProfileSummary = n.GetText("profileSummary");
             s.ProfileSummaryHash = n.Get("profileHash", "");
@@ -1087,6 +1170,24 @@ namespace KerbalNews
             }
             var crewNode = n.GetNode("CREW");
             if (crewNode != null) foreach (var cn in crewNode.GetNodes("KERBAL")) { var c = CrewFame.Load(cn); if (c.Name != "") s.Crew[c.Name] = c; }
+            if (crewNode != null) foreach (var rn in crewNode.GetNodes("ROOM"))
+            {
+                string rk = rn.GetText("key");
+                if (rk != "") s.CrewRooms[rk] = rn.GetAll("member").Select(TextCodec.Decode).ToList();
+            }
+            if (crewNode != null) foreach (var mn in crewNode.GetNodes("META"))
+            {
+                string mk = mn.GetText("key");
+                if (mk == "") continue;
+                var cm = new CrewChatMeta { Title = mn.GetText("title"), Pinned = mn.GetBool("pinned"), Hidden = mn.GetBool("hidden"), SeenId = mn.GetText("seen") };
+                foreach (var jn in mn.GetNodes("JOINED")) { string jname = jn.GetText("name"); if (jname != "") cm.Joined[jname] = jn.GetDouble("ut", 0); }
+                s.CrewMeta[mk] = cm;
+            }
+            if (crewNode != null) foreach (var gn in crewNode.GetNodes("GROUP"))
+            {
+                string vn = gn.GetText("vessel");
+                if (vn != "") s.CrewGroups[vn] = gn.GetNodes("MSG").Select(AssistantMessage.Load).ToList();
+            }
             foreach (var an in n.GetAll("anniversary")) s.Anniversaries.Add(an);
             s.LastReviewYear = n.GetInt("lastReviewYear", -1);
             s.LastAnniversaryCheckUT = n.GetDouble("lastAnniversaryCheck", -1);

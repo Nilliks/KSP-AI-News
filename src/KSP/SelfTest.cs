@@ -77,7 +77,7 @@ namespace KerbalNews.KSP
             var top = state.Articles.OrderByDescending(a => a.Significance).First();
             var ama = state.Forum.First(t => t.Kind == "ama");
             var urls = new List<string> { Sites.Home, Sites.ArticleUrl(top), "kerbnet.kb", Sites.ForumHost, Sites.ForumHost + "/t/" + ama.Id, Sites.ForumHost + "/submit",
-                "tracker.kb", "agency.kb", "agency.kb/assistant", "agency.kb/ledger", "agency.kb/mods", Sites.EngineeringHost, "settings.kb", "telemetry.kb", Sites.Home + "/search?q=mun", Sites.Home + "/polls", Sites.PressHost, Sites.GalleryHost, Sites.LiveHost };
+                "tracker.kb", "agency.kb", "agency.kb/assistant", "agency.kb/ledger", "agency.kb/mods", Sites.EngineeringHost, Sites.CrewHost, "settings.kb", "telemetry.kb", Sites.Home + "/search?q=mun", Sites.Home + "/polls", Sites.PressHost, Sites.GalleryHost, Sites.LiveHost };
             var rumor = state.Articles.FirstOrDefault(a => a.Outlet == "kraken");
             if (rumor != null) urls.Add(Sites.ArticleUrl(rumor));
             urls.AddRange(Outlets.All.Select(o => o.Domain));
@@ -97,6 +97,7 @@ namespace KerbalNews.KSP
             yield return WikiCheck(sys, br, now);
             yield return KmailCheck(sys, br, now);
             MiningCheck(sys, now);
+            FirstsCheck(sys, false);
             // Act() fills the form fields of the page on screen, so go back to the article first.
             yield return Go(Sites.ArticleUrl(top));
 
@@ -266,7 +267,26 @@ namespace KerbalNews.KSP
                 craft = copy;
             }
             catch (Exception e) { Log("  could not strip clamps, flying the stock craft: " + e.Message); }
-            try { FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", VesselCrewManifest.FromConfigNode(ConfigNode.Load(craft))); }
+            // Fly with the game's default crew for the craft (the throwaway save's own kerbals), so the crew features have someone aboard to read.
+            VesselCrewManifest manifest = null;
+            try
+            {
+                var craftNode = ConfigNode.Load(craft);
+                var rosterObj = HighLogic.CurrentGame != null ? HighLogic.CurrentGame.CrewRoster : null;
+                var pick = rosterObj != null ? rosterObj.GetType().GetMethods().FirstOrDefault(x => x.Name == "DefaultCrewForVessel" && x.GetParameters().Length >= 1 && x.GetParameters()[0].ParameterType == typeof(ConfigNode)) : null;
+                if (pick != null)
+                {
+                    var ps = pick.GetParameters();
+                    var args = new object[ps.Length];
+                    args[0] = craftNode;
+                    for (int i = 1; i < ps.Length; i++) args[i] = ps[i].ParameterType == typeof(bool) ? (object)(ps[i].Name == "autohire") : null;
+                    manifest = pick.Invoke(rosterObj, args) as VesselCrewManifest;
+                }
+                Log("  test craft crew: " + (manifest != null ? "the game's default crew" : "none (the game offered no default crew)"));
+                if (manifest == null) manifest = VesselCrewManifest.FromConfigNode(craftNode);
+            }
+            catch (Exception e) { Log("  could not crew the test craft, flying it empty: " + (e.InnerException ?? e).Message); manifest = null; }
+            try { FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", manifest ?? VesselCrewManifest.FromConfigNode(ConfigNode.Load(craft))); }
             catch (Exception e) { Check(false, "flight: launch: " + e); yield break; }
             t0 = Time.realtimeSinceStartup;
             while (!(HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null) && Time.realtimeSinceStartup - t0 < 180) yield return new WaitForSeconds(1);
@@ -375,6 +395,8 @@ namespace KerbalNews.KSP
             Check(st != null && st.Moments.Any(m => m.Contains("onboard")), "flight: the chat heard about the onboard cameras");
             Log("  chat can show Chinese: " + StreamChatStyle.CjkOk);
             if (st != null) foreach (var c in st.Chat.Where(c => !c.System).Skip(Math.Max(0, st.Chat.Count(x => !x.System) - 60))) Log("  chat " + c.Author + ": " + c.Text);
+            // In flight the game's progress records are loaded, and the test craft has just made a first launch.
+            FirstsCheck(sys, true);
             if (modeEng) yield return EngFlightCheck(sys, v);
             yield return Go("live.kb");
             yield return Shot("flight-live-ascent");
@@ -401,6 +423,46 @@ namespace KerbalNews.KSP
             var transits = TransitScanner.Scan(Planetarium.GetUniversalTime());
             Log("  mission watch (flight): " + (transits == null ? "the game could not be read" : TransitScanner.LastLog));
             Check(transits != null && !TransitScanner.LastLog.Contains("failed"), "mission watch (flight): craft in transit were read without errors");
+            // Crew Line in a live flight (no AI needed): the roster is read now, with the craft's live readings and signal, and one kerbal's page is opened.
+            {
+                bool synced = true;
+                try { sys.SyncRoster(); } catch (Exception e) { synced = false; Log("  crew line: roster read failed: " + (e.InnerException ?? e).Message); }
+                var roster = eng.State.Crew.Values.Where(c => c.OnRoster).ToList();
+                Log("  crew line: roster " + roster.Count + " kerbals, " + roster.Count(c => c.Flight != null) + " with live flight readings, " + roster.Count(c => c.Flight != null && c.Flight.SignalKnown) + " with a known signal state");
+                foreach (var c in roster.Where(c => c.Flight != null).Take(4))
+                    Log("  crew line: " + c.Name + " (" + NewsEngine.Persona(c).Name + ") aboard " + c.VesselName + ": " + eng.FlightText(c) + (eng.CrewBlocked(c) != "" ? " [blocked: " + eng.CrewBlocked(c) + "]" : ""));
+                var show = roster.FirstOrDefault(c => c.Flight != null) ?? roster.FirstOrDefault();
+                int aboardNow = v != null ? v.GetCrewCount() : 0;
+                if (aboardNow == 0) Check(synced && roster.Count > 0, "crew line (flight): the roster was read (" + roster.Count + " kerbals); nobody is aboard the craft, so there are no live readings to check");
+                else Check(synced && show != null && show.Flight != null, "crew line (flight): the roster was read and a kerbal aboard the craft has live readings (" + aboardNow + " aboard)");
+                if (show != null)
+                {
+                    // Put the window fully on screen for this page, so the shot shows all three columns, then put it back.
+                    br = Browser.Instance ?? br;
+                    Vector2 pos0 = br.WindowPos, size0 = br.WindowSize;
+                    br.SetWindowForTest(new Vector2(40, 40), new Vector2(1000, 720));
+                    yield return new WaitForSeconds(0.5f);
+                    // The crew's faces: a still of the game's own portraits, saved for the chat list.
+                    int shots = 0;
+                    try { shots = CrewPortraits.Capture(true); } catch (Exception e) { Log("  crew line: portraits failed: " + (e.InnerException ?? e).Message); }
+                    Log("  crew line: " + shots + " portraits saved" + (CrewPortraits.LastSource != "" ? " from the " + CrewPortraits.LastSource : " (the game offered none)") + "; " + show.Name + " -> " + (CrewPortraits.Src(show.Name) != "" ? CrewPortraits.Src(show.Name) : "no picture"));
+                    Check(CrewPortraits.Src(show.Name) != "", "crew line (flight): a portrait was saved for " + show.Name);
+                    yield return Visit(br, Sites.CrewUrl(show.Name));
+                    var page = br.CurrentPage;
+                    if (show.Flight != null) Check(page != null && page.Html.Contains("right now") && page.Html.Contains("Delta-v left"), "crew line (flight): " + show.Name + "'s page shows the craft's live readings");
+                    Check(page != null && page.Html.Contains("+ New chat") && (CrewPortraits.Src(show.Name) == "" || page.Html.Contains("PluginData/Portraits/")), "crew line (flight): the chat list shows, with " + show.Name + "'s portrait when one was saved");
+                    yield return Visit(br, Sites.CrewHost + "/new");
+                    Check(br.CurrentPage != null && br.CurrentPage.Html.Contains("crew-start/new") || br.CurrentPage != null && br.CurrentPage.Html.Contains("Pick who this chat is with"), "crew line (flight): the new chat form opens");
+                    yield return Shot("flight-crewline-new");
+                    if (eng.Settings.AssistantOn)
+                    {
+                        yield return Visit(br, Sites.CrewPetraUrl);
+                        Check(br.CurrentPage != null && br.CurrentPage.Html.Contains("Your assistant") && br.CurrentPage.Html.Contains("crew-send/"), "crew line (flight): Petra's chat opens on the crew line");
+                        yield return Shot("flight-crewline-petra");
+                    }
+                    br.SetWindowForTest(pos0, size0);
+                }
+            }
             PressCamera.IgnoreDaylight = false;
             if (modeEng) { yield return CrashCheck(sys, v); yield return SaveCheck(sys); }
         }
@@ -614,6 +676,10 @@ namespace KerbalNews.KSP
             while (Time.realtimeSinceStartup - start < 90 && eng.CrewChatBusy != "") yield return new WaitForSeconds(1);
             var answer = val.Chat.Skip(lines).LastOrDefault(m => m.Role == "crew");
             Check(answer != null && !answer.Text.StartsWith("("), "crew chat: Valentina answered in " + (Time.realtimeSinceStartup - start).ToString("0") + " s" + (answer != null ? ": " + answer.Text : ""));
+            Log("  crew chat: Valentina is \"" + NewsEngine.Persona(val).Name + "\"; real roster: " + state.Crew.Values.Count(c => c.OnRoster) + " kerbals, " + state.Crew.Values.Count(c => c.Flight != null) + " with live flight readings, "
+                + state.Crew.Values.Count(c => c.Flight != null && c.Flight.SignalKnown) + " with a known signal state");
+            yield return Go(Sites.CrewUrl("Valentina Kerman"));
+            yield return Shot("ai-crewline");
 
             // Booking: the assistant schedules her for an interview.
             yield return Go("agency.kb/assistant");   // the ask box only exists on the assistant page

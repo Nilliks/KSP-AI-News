@@ -230,7 +230,7 @@ namespace KerbalNews.Web
         {
             switch (r.Ask)
             {
-                case "interview": return "Accept: book " + FirstOf(r.Kerbal) + " for tomorrow";
+                case "interview": return "Accept: book " + FirstOf(r.Kerbal) + " for tomorrow" + (r.Amount > 0 ? ", √" + NewsEngine.Money(r.Amount) + " after it runs" : "");
                 case "statement": return "Send a statement";
                 case "sponsor": return "Accept the √" + NewsEngine.Money(r.Amount) + " offer";
                 case "hearing": return "Accept: I'll testify";
@@ -247,7 +247,10 @@ namespace KerbalNews.Web
             string outlet = Outlets.NameOf(r.Org);
             switch (r.Ask)
             {
-                case "interview": return "Books " + r.Kerbal + " for an interview with " + outlet + ", the same way the assistant schedules one. You can coach " + FirstOf(r.Kerbal) + " in crew chat before it happens, and other outlets may grumble about the exclusive.";
+                case "interview":
+                    if (r.Amount > 0) return "Books " + r.Kerbal + " for an interview with " + outlet + " tomorrow. Nothing is paid yet: the √" + NewsEngine.Money(r.Amount) + " arrives in your funds once the interview has run and its article is out. Until " + (int)NewsEngine.ExclusiveDays + " days after it, no other outlet may interview " + FirstOf(r.Kerbal) + ". Break that before the interview and the fee is lost; break it after and the reporter turns on you. Cancel the interview and nothing is paid.";
+                    string warn = Engine.ExclusiveWarning(r.Kerbal, r.Org, Now());
+                    return (warn != "" ? "Careful: " + warn + " " : "") + "Books " + r.Kerbal + " for an interview with " + outlet + ", the same way the assistant schedules one. You can coach " + FirstOf(r.Kerbal) + " in crew chat before it happens, and other outlets may grumble about the exclusive.";
                 case "statement": return "Your reply is quoted as the agency's statement in " + outlet + "'s story. Saying no means the story says the agency declined to comment.";
                 case "sponsor": return "Nothing moves yet. Accepting asks you to approve the √" + NewsEngine.Money(r.Amount) + " here; only then is the money paid into your funds and the deal announced.";
                 case "hearing": return "You testify before the Council's science committee, and the Council issues a statement about it. Trust in the agency goes up a little.";
@@ -262,7 +265,7 @@ namespace KerbalNews.Web
             string outlet = Outlets.NameOf(r.Org);
             switch (r.Ask)
             {
-                case "interview": return "If you don't answer, " + outlet + " writes that the agency did not respond, and the reporter remembers it.";
+                case "interview": return "If you don't answer, " + outlet + " writes that the agency did not respond, and the reporter remembers it." + (r.Amount > 0 ? " The money offer lapses." : "");
                 case "statement": return "If you don't answer, " + outlet + " runs its story saying the agency did not respond.";
                 case "sponsor": return "If you don't answer, the offer lapses and they take their money elsewhere.";
                 case "hearing": return "If you don't answer, the Council notes your absence in public and trust drops.";

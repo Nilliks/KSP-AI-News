@@ -33,6 +33,8 @@ namespace KerbalNews
         public static readonly string[] GalleryKeys = { "F6", "F7", "F8", "Insert", "ScrollLock", "Pause" };
         /// <summary>Talking to your crew on the Kerbonauts site, and KTV segments written with each story.</summary>
         public bool CrewChatOn = true;
+        /// <summary>Crew in flight can only be reached while their craft has a CommNet link home (when CommNet is on in the save).</summary>
+        public bool CrewNeedsSignal = true;
         /// <summary>The livestream announcer: 0 off, 1 big moments (countdown, liftoff, orbit, landings, trouble), 2 full commentary.</summary>
         public int Announcer = 1;
         /// <summary>The announcer speaks through ElevenLabs when its key is saved and this is on; otherwise captions only.</summary>
@@ -188,10 +190,11 @@ namespace KerbalNews
         public float[] BrowserRect;
         /// <summary>Websites the player turned off (SiteCatalog ids). The engineering page uses EngineeringOn instead.</summary>
         public HashSet<string> SitesOff = new HashSet<string>();
-        public bool SiteOn(string id) { return id == "engineering" ? EngineeringOn : !SitesOff.Contains(id); }
+        public bool SiteOn(string id) { return id == "engineering" ? EngineeringOn : id == "crewline" ? CrewChatOn : !SitesOff.Contains(id); }
         public void SetSite(string id, bool on)
         {
             if (id == "engineering") { EngineeringOn = on; return; }
+            if (id == "crewline") { CrewChatOn = on; return; }
             if (on) SitesOff.Remove(id); else SitesOff.Add(id);
         }
         /// <summary>Image generation for article photos: "" means off. Uses the key of the service that preset belongs to.</summary>
@@ -422,6 +425,7 @@ namespace KerbalNews
             settings.AddText("visionModel", VisionModel);
             settings.Add("galleryKey", GalleryKey == "" ? "off" : GalleryKey);
             settings.Add("crewChat", CrewChatOn);
+            settings.Add("crewSignal", CrewNeedsSignal);
             settings.Add("announcer", Announcer);
             settings.Add("voiceOn", VoiceEnabled);
             settings.Add("voiceId", VoiceId);
@@ -510,6 +514,7 @@ namespace KerbalNews
                 string gk = settings.Get("galleryKey", "F8");
                 g.GalleryKey = gk == "off" ? "" : GalleryKeys.Contains(gk) ? gk : "F8";
                 g.CrewChatOn = settings.GetBool("crewChat", true);
+                g.CrewNeedsSignal = settings.GetBool("crewSignal", true);
                 g.Announcer = Math.Max(0, Math.Min(2, settings.GetInt("announcer", 1)));
                 g.VoiceEnabled = settings.GetBool("voiceOn", true);
                 g.VoiceId = settings.Get("voiceId", Voice.DefaultVoice);
