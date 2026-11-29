@@ -118,7 +118,11 @@
 <div class="talk">
   {{#off}}<p class="warn">The engineering team is turned off. Turn it on in <a href="settings.kb">Settings</a>.</p>{{/off}}
   {{#on}}
-  <div class="team">{{#team}}<span class="chipt{{#spoke}} on{{/spoke}}">{{name}}</span>{{/team}}<span class="spacer"></span><a class="small" href="action:eng-clear">Clear chat</a></div>
+  <div class="team">{{#team}}<span class="chipt{{#spoke}} on{{/spoke}}">{{name}}</span>{{/team}}<span class="spacer"></span>{{#hasChats}}<a class="small cb{{#chatsOpen}} on{{/chatsOpen}}" href="action:eng-chats">Earlier chats ({{chatCount}})</a>{{/hasChats}}<a class="small cb new" href="action:eng-chat-new">+ New chat</a></div>
+  {{#chatsOpen}}<div class="chats">
+    <div class="crow cur"><div class="ct"><span class="cn">{{chatTitle}}</span><span class="cm">open now</span></div></div>
+    {{#chats}}<div class="crow"><a class="ct" href="action:eng-chat-open/{{id}}"><span class="cn">{{title}}</span><span class="cm">{{date}} · {{count}} messages</span><span class="cl">{{last}}</span></a><a class="cx" href="action:eng-chat-del/{{id}}">Delete</a></div>{{/chats}}
+  </div>{{/chatsOpen}}
   <div class="plan"><div class="sendrow"><span class="meta">Mission</span><input name="mission" value="{{mission}}" placeholder="e.g. land on Minmus and come back"><button class="btn" data-action="eng-plan">Plan</button></div>
   <div class="pick">{{#pickMenus}}<a class="dd{{#open}} open{{/open}}" href="{{url}}">{{label}} <span class="ddm">{{#open}}-{{/open}}{{^open}}+{{/open}}</span></a>{{/pickMenus}}</div>
   {{#pickOpen}}<div class="ddp">{{#destRows}}<div class="pick">{{#head}}<span class="meta">{{head}}</span>{{/head}}{{#items}}<a class="pk{{#on}} on{{/on}}" href="{{url}}">{{name}}</a>{{/items}}</div>{{/destRows}}{{#pickItems}}<a class="pk{{#on}} on{{/on}}" href="{{url}}">{{name}}</a>{{/pickItems}}</div>{{/pickOpen}}

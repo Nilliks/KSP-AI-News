@@ -42,6 +42,29 @@ namespace KerbalNews
         public double Total { get { return Legs.Sum(l => l.Dv); } }
     }
 
+    /// <summary>One earlier conversation with the engineering team, kept so the director can open it again.</summary>
+    public class EngThread
+    {
+        public string Id = "", Title = "", Mission = "";
+        public double StartedUT, LastUT;
+        public List<AssistantMessage> Messages = new List<AssistantMessage>();
+        /// <summary>Old chats are for reading back; the newest messages of each are what is kept.</summary>
+        public const int Keep = 300;
+
+        public void Save(DataNode n)
+        {
+            n.Add("id", Id); n.AddText("title", Title); n.AddText("mission", Mission); n.Add("started", StartedUT); n.Add("last", LastUT);
+            foreach (var m in Messages.Skip(Math.Max(0, Messages.Count - Keep))) m.Save(n.AddNode("MSG"));
+        }
+
+        public static EngThread Load(DataNode n)
+        {
+            var t = new EngThread { Id = n.Get("id"), Title = n.GetText("title"), Mission = n.GetText("mission"), StartedUT = n.GetDouble("started"), LastUT = n.GetDouble("last") };
+            foreach (var mn in n.GetNodes("MSG")) t.Messages.Add(AssistantMessage.Load(mn));
+            return t;
+        }
+    }
+
     /// <summary>A crash or failure, and the engineering team's findings once the director asks for them.</summary>
     public class Incident
     {

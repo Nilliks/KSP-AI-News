@@ -356,6 +356,23 @@ namespace KerbalNews.KSP
             foreach (var m in replies) Log("    " + NewsEngine.EngName(m.Role) + ": " + m.Text.Replace("\n", " / "));
             yield return Go(Sites.EngineeringHost);
             yield return Shot("eng-flight");
+
+            // Chats: start a new one, see the old one in the list, open it again.
+            int had = eng.State.EngChat.Count, shelved = eng.State.EngThreads.Count;
+            sys.Sites.Handle("action:eng-chat-new", null);
+            Check(eng.State.EngChat.Count == 0 && eng.State.EngThreads.Count == shelved + (had > 0 ? 1 : 0), "eng chats: New chat starts empty and keeps the old one (" + eng.State.EngThreads.Count + " kept)");
+            eng.State.EngChat.Add(new AssistantMessage { Role = "player", Text = "A second chat, to show the list.", UT = Planetarium.GetUniversalTime() });
+            sys.Sites.Handle("action:eng-chats", null);
+            yield return Go(Sites.EngineeringHost);
+            yield return Shot("eng-chats-list");
+            if (eng.State.EngThreads.Count > 0)
+            {
+                string old = eng.State.EngThreads[eng.State.EngThreads.Count - 1].Id;
+                sys.Sites.Handle("action:eng-chat-open/" + old, null);
+                Check(eng.State.EngChat.Count == had && eng.State.EngThreads.Count == shelved + 1, "eng chats: an earlier chat opens again with its " + had + " messages");
+                yield return Go(Sites.EngineeringHost);
+                yield return Shot("eng-chats-reopened");
+            }
         }
 
         IEnumerator CrashCheck(NewsSystem sys, Vessel v)

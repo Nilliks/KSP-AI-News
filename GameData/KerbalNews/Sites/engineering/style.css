@@ -32,6 +32,17 @@ a { color: #8ab4ff; }
 .chipt { background: #23303c; padding: 4px 10px; font-size: 13px; border: 1px solid #23303c; }
 .chipt.on { border: 1px solid #4fc3f7; }
 .small { font-size: 13px; }
+.cb { background: #23303c; border: 1px solid #36475a; padding: 4px 10px; color: #dfe6ee; }
+.cb.on { border: 1px solid #4fc3f7; }
+.cb.new { background: #23405f; border: 1px solid #4fc3f7; color: #ffffff; }
+.chats { background: #101820; border: 1px solid #263340; margin-bottom: 10px; }
+.crow { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #1c2630; }
+.crow.cur { background: #16202a; border-left: 3px solid #4fc3f7; }
+.ct { flex: 1; display: flex; flex-direction: column; color: #dfe6ee; }
+.cn { font-size: 14px; color: #ffffff; }
+.cm { font-size: 12px; color: #8b9aa8; }
+.cl { font-size: 12px; color: #8b9aa8; font-style: italic; }
+.cx { font-size: 12px; color: #8b9aa8; }
 .chat { margin-bottom: 8px; }
 .msg { padding: 8px 12px; margin-bottom: 8px; font-size: 15px; }
 .msg p { margin-bottom: 4px; }

@@ -634,5 +634,52 @@ namespace KerbalNews
         }
 
         public void EngClear() { State.EngChat.Clear(); State.EngMission = ""; engRun++; EngBusy = false; }
+
+        /// <summary>A chat's name in the list: what the director first asked, cut to a line.</summary>
+        public static string EngChatTitle(List<AssistantMessage> chat)
+        {
+            string first = chat.Where(m => m.Role == "player").Select(m => m.Text).FirstOrDefault() ?? chat.Select(m => m.Text).FirstOrDefault() ?? "";
+            first = first.Replace('\n', ' ').Trim();
+            return first == "" ? "Chat" : first.Length > 60 ? first.Substring(0, 57).TrimEnd() + "..." : first;
+        }
+
+        /// <summary>Puts the open chat away in the list of earlier chats (nothing to put away when it is empty).</summary>
+        void EngShelve()
+        {
+            if (State.EngChat.Count == 0) return;
+            State.EngThreads.Add(new EngThread
+            {
+                Id = "c" + Guid.NewGuid().ToString("N").Substring(0, 8), Title = EngChatTitle(State.EngChat), Mission = State.EngMission,
+                StartedUT = State.EngChat[0].UT, LastUT = State.EngChat[State.EngChat.Count - 1].UT, Messages = new List<AssistantMessage>(State.EngChat),
+            });
+            if (State.EngThreads.Count > NewsState.MaxEngThreads) State.EngThreads.RemoveRange(0, State.EngThreads.Count - NewsState.MaxEngThreads);
+        }
+
+        /// <summary>
+        /// Starts a fresh conversation. The old one is kept in the list. What the team has learned (the director's
+        /// corrections and preferences, notes, snapshots) is team memory, not chat, so it carries into every chat.
+        /// </summary>
+        public void EngNewChat()
+        {
+            if (EngBusy) return;
+            EngShelve();
+            EngClear();
+        }
+
+        /// <summary>Opens an earlier conversation to read or carry on; the one that was open goes into the list.</summary>
+        public bool EngOpenChat(string id)
+        {
+            if (EngBusy) return false;
+            var t = State.EngThreads.FirstOrDefault(x => x.Id == id);
+            if (t == null) return false;
+            State.EngThreads.Remove(t);
+            EngShelve();
+            EngClear();
+            State.EngChat.AddRange(t.Messages);
+            State.EngMission = t.Mission;
+            return true;
+        }
+
+        public void EngDeleteChat(string id) { State.EngThreads.RemoveAll(x => x.Id == id); }
     }
 }

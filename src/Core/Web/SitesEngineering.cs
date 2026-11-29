@@ -51,6 +51,8 @@ namespace KerbalNews.Web
         static readonly string[] OwnTabs = { "overview", "parts", "stages", "problems", "power", "compare", "swaps", "tech", "meeting", "notes", "saved" };
         /// <summary>Which drop-down is open ("" = none): a tab group ("tabs:Checks") or a mission choice ("dest", "goal", "trip", "margin", "level").</summary>
         public string EngMenu = "";
+        /// <summary>Whether the list of earlier chats is showing.</summary>
+        public bool EngChatsOpen;
         public string EngMeetView = "", EngNotesFilter = "all", EngNoteEdit = "";
         public int EngMeetLen = 10;
         /// <summary>The tabs in rows by what they are for.</summary>
@@ -463,6 +465,16 @@ namespace KerbalNews.Web
                 { "lines", x.Text.Split('\n').Where(l => l.Trim() != "").Select(l => (object)l).ToList() },
             }).ToList();
             m["empty"] = State.EngChat.Count == 0;
+            // Earlier chats, newest first; the open one leads the list so it is clear where you are.
+            m["chatCount"] = State.EngThreads.Count;
+            m["hasChats"] = State.EngThreads.Count > 0;
+            m["chatsOpen"] = EngChatsOpen && State.EngThreads.Count > 0;
+            m["chatTitle"] = State.EngChat.Count > 0 ? NewsEngine.EngChatTitle(State.EngChat) : "New chat";
+            m["chats"] = State.EngThreads.AsEnumerable().Reverse().Select(t => (object)new Dictionary<string, object>
+            {
+                { "id", t.Id }, { "title", t.Title }, { "date", Date(t.LastUT) }, { "count", t.Messages.Count },
+                { "last", ResponseParser.Clip((t.Messages.LastOrDefault(x => x.Role != "player") ?? t.Messages.Last()).Text.Replace('\n', ' '), 110) },
+            }).ToList();
             m["quick"] = QuickAsks(s).Select(q => (object)new Dictionary<string, object> { { "text", q }, { "url", "action:eng-ask/" + Uri.EscapeDataString(q) } }).ToList();
             return m;
         }

@@ -771,6 +771,9 @@ namespace KerbalNews
         public List<CrewAppearance> Appearances = new List<CrewAppearance>();
         /// <summary>The engineering team's group chat and what they remember about the director's plans.</summary>
         public List<AssistantMessage> EngChat = new List<AssistantMessage>();
+        /// <summary>Earlier conversations with the engineering team, oldest first. The open one is EngChat and is not in this list.</summary>
+        public List<EngThread> EngThreads = new List<EngThread>();
+        public const int MaxEngThreads = 40;
         /// <summary>The mission the director last asked the team to plan, and every crash or failure with its investigation.</summary>
         public string EngMission = "";
         public List<Incident> Incidents = new List<Incident>();
@@ -925,6 +928,7 @@ namespace KerbalNews
             foreach (var seg in Tv.Skip(Math.Max(0, Tv.Count - MaxTv))) seg.Save(tvn.AddNode("SEGMENT"));
             var eng = n.AddNode("ENGINEERING");
             foreach (var m in EngChat) m.Save(eng.AddNode("MSG"));
+            foreach (var t in EngThreads.Skip(Math.Max(0, EngThreads.Count - MaxEngThreads))) t.Save(eng.AddNode("CHAT"));
             eng.AddText("mission", EngMission);
             foreach (var inc in Incidents) inc.Save(eng.AddNode("INCIDENT"));
             foreach (var sn in EngSnaps) sn.Save(eng.AddNode("SNAP"));
@@ -1049,6 +1053,7 @@ namespace KerbalNews
             if (engNode != null)
             {
                 foreach (var mn in engNode.GetNodes("MSG")) s.EngChat.Add(AssistantMessage.Load(mn));
+                foreach (var cn in engNode.GetNodes("CHAT")) s.EngThreads.Add(EngThread.Load(cn));
                 s.EngMission = engNode.GetText("mission");
                 foreach (var inn in engNode.GetNodes("INCIDENT")) s.Incidents.Add(Incident.Load(inn));
                 foreach (var sn in engNode.GetNodes("SNAP")) s.EngSnaps.Add(CraftSnap.Load(sn));

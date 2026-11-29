@@ -188,6 +188,10 @@ namespace KerbalNews.Web
                 case "eng-send": Engine.EngSend(Get(form, "ask"), Now()); break;
                 case "eng-ask": Engine.EngSend(arg, Now()); break;
                 case "eng-clear": Engine.EngClear(); break;
+                case "eng-chat-new": Engine.EngNewChat(); EngChatsOpen = false; break;
+                case "eng-chats": EngChatsOpen = !EngChatsOpen; break;
+                case "eng-chat-open": if (Engine.EngOpenChat(arg)) EngChatsOpen = false; break;
+                case "eng-chat-del": Engine.EngDeleteChat(arg); break;
                 case "eng-tab": EngTab = arg; EngMenu = ""; break;
                 case "eng-menu": EngMenu = EngMenu == arg ? "" : arg; break;
                 case "eng-level": if (arg == "short" || arg == "normal" || arg == "teach") State.EngLevel = arg; EngMenu = ""; break;
