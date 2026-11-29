@@ -124,8 +124,9 @@ namespace KerbalNews.KSP
             spellMenu = null;
         }
 
-        static readonly Color MenuBg = new Color(1, 1, 1, 1), MenuEdge = new Color(0.62f, 0.62f, 0.62f, 1), MenuHover = new Color(0.86f, 0.91f, 1f, 1),
-            MenuText = new Color(0.1f, 0.1f, 0.1f, 1), MenuGrey = new Color(0.45f, 0.45f, 0.45f, 1), MenuLine = new Color(0.85f, 0.85f, 0.85f, 1);
+        // Dark, like the browser's own frame, so it reads the same over light and dark sites.
+        static readonly Color MenuBg = new Color(0.10f, 0.14f, 0.20f, 1), MenuEdge = new Color(0.30f, 0.38f, 0.50f, 1), MenuHover = new Color(0.17f, 0.32f, 0.52f, 1),
+            MenuText = new Color(0.92f, 0.95f, 0.98f, 1), MenuGrey = new Color(0.58f, 0.63f, 0.70f, 1), MenuLine = new Color(0.24f, 0.30f, 0.40f, 1);
 
         /// <summary>The right-click menu on a flagged word: suggestions first, then Add to dictionary and Ignore.</summary>
         internal void OpenSpellMenu(SpellField sf, Misspelling m, Vector2 screen)
@@ -141,13 +142,13 @@ namespace KerbalNews.KSP
             float fs = 14 * Mathf.Max(0.8f, Zoom), rowH = fs * 1.75f, padX = fs * 0.9f;
             var rows = new List<KeyValuePair<string, Action>>();
             foreach (var s in sugg) { var rep = s; rows.Add(new KeyValuePair<string, Action>("<b>" + TextItem.Escape(s) + "</b>", () => sf.Replace(m, rep))); }
-            if (sugg.Count == 0) rows.Add(new KeyValuePair<string, Action>("<color=#777777>No suggestions</color>", null));
+            if (sugg.Count == 0) rows.Add(new KeyValuePair<string, Action>("No suggestions", null));
             rows.Add(new KeyValuePair<string, Action>(null, null));   // separator
             rows.Add(new KeyValuePair<string, Action>("Add \"" + TextItem.Escape(word) + "\" to dictionary", () => { sc.AddUserWord(word); sf.Recheck(); }));
             rows.Add(new KeyValuePair<string, Action>("Ignore", () => { sc.Ignore(word); sf.Recheck(); }));
 
             float w = fs * 10;
-            foreach (var r in rows) if (r.Key != null) w = Mathf.Max(w, System.Text.RegularExpressions.Regex.Replace(r.Key, "<[^>]*>", "").Length * fs * 0.56f + padX * 2);
+            foreach (var r in rows) if (r.Key != null) w = Mathf.Max(w, System.Text.RegularExpressions.Regex.Replace(r.Key, "<[^>]*>", "").Length * fs * 0.6f + padX * 2);
             float h = 6;
             foreach (var r in rows) h += r.Key == null ? 7 : rowH;
 
@@ -183,10 +184,14 @@ namespace KerbalNews.KSP
                 var txGo = New("label", row.transform);
                 Stretch(Rt(txGo), padX, 0, padX * 0.5f, 0);
                 var tx = txGo.AddComponent<TextMeshProUGUI>();
+                // Adding TextMeshPro resets the rect it was given (the labels drew centred on the menu's left edge,
+                // half of each off the menu and the short ones not on it at all): lay it out again afterwards.
+                Stretch(Rt(txGo), padX, 0, padX * 0.5f, 0);
                 tx.font = Font("sans");
                 tx.fontSize = fs;
                 tx.richText = true;
                 tx.enableWordWrapping = false;
+                tx.overflowMode = TextOverflowModes.Ellipsis;
                 tx.alignment = TextAlignmentOptions.MidlineLeft;
                 tx.color = r.Value != null ? MenuText : MenuGrey;
                 tx.text = r.Key;
