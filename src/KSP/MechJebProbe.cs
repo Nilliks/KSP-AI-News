@@ -48,11 +48,21 @@ namespace KerbalNews.KSP
 
         // ------------------------------------------------------------ live state
 
+        static readonly Dictionary<Type, bool> coreTypes = new Dictionary<Type, bool>();
         static bool IsCore(PartModule m)
         {
-            for (var t = m.GetType(); t != null; t = t.BaseType) if (t.Name == "MechJebCore") return true;
-            return false;
+            var type = m.GetType();
+            bool yes;
+            if (coreTypes.TryGetValue(type, out yes)) return yes;
+            for (var t = type; t != null && !yes; t = t.BaseType) yes = t.Name == "MechJebCore";
+            coreTypes[type] = yes;
+            return yes;
         }
+
+        // Readings taken moments apart (the recorder and a question to the team in the same second) share one read.
+        const float ShareSeconds = 1f;
+        static uint lastVessel; static float lastAt = -100; static int lastParts;
+        static List<string> lastLines = new List<string>(); static string lastBrief = "";
 
         static double Val(object o, string name) { return CraftReader.Num(CraftReader.Get(o, name), "Val"); }
         static bool On(object module) { object e = CraftReader.Get(module, "Enabled"); return e is bool && (bool)e; }
@@ -78,6 +88,14 @@ namespace KerbalNews.KSP
         {
             if (s == null || v == null || v.parts == null) return;
             if (CraftReader.FindType("MuMech.MechJebCore") == null) return;
+            float now = Time.realtimeSinceStartup;
+            if (v.persistentId == lastVessel && v.parts.Count == lastParts && now - lastAt >= 0 && now - lastAt < ShareSeconds)
+            {
+                s.MechJeb.AddRange(lastLines); s.MechJebBrief = lastBrief;
+                if (lastLines.Count > 0) s.MechJebLog = Log();
+                return;
+            }
+            lastVessel = v.persistentId; lastParts = v.parts.Count; lastAt = now; lastLines = new List<string>(); lastBrief = "";
             var units = new List<PartModule>();
             foreach (var p in v.parts)
             {
@@ -197,9 +215,11 @@ namespace KerbalNews.KSP
             try
             {
                 object thr = CraftReader.Get(core, "Thrust");
-                if (thr != null && On(thr))
+                // The throttle controller always lists itself as a user; it only matters when something else asked for it.
+                string who = thr != null ? string.Join(", ", Users(thr).Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries).Where(u => u != "Thrust Controller").ToArray()) : "";
+                if (thr != null && On(thr) && (who != "" || brief.Count > 0))
                 {
-                    string who = Users(thr), mode = CraftReader.Str(thr, "Tmode");
+                    string mode = CraftReader.Str(thr, "Tmode");
                     L.Add("MechJeb has the throttle" + (who != "" ? " (asked for by " + who + ")" : "") + (mode != "" && mode != "OFF" ? ", mode " + mode.Replace('_', ' ') : "")
                         + (CraftReader.Get(thr, "TargetThrottle") != null ? ", asking for " + (CraftReader.Num(thr, "TargetThrottle") * 100).ToString("0") + "%" : ""));
                 }
@@ -215,6 +235,7 @@ namespace KerbalNews.KSP
             if (brief.Count == 0) L.Add("No MechJeb autopilot is switched on: MechJeb is aboard but is not flying the craft");
             s.MechJebBrief = string.Join(", ", brief.ToArray());
             s.MechJebLog = Log();
+            lastLines = new List<string>(L); lastBrief = s.MechJebBrief;
         }
 
         public static List<string> Log() { lock (gate) return new List<string>(lines); }
