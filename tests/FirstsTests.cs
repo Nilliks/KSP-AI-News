@@ -201,6 +201,11 @@ Mun
         Assert(back != null && back.ProbeUT > 0 && back.CrewUT < 0, "the return from the Mun's surface was a probe's (no crew had landed)");
         Assert(Firsts.Find(s, "flyby", "KSCLanding") == null && !s.Firsts.Any(r => r.Body.StartsWith("Records")), "landmarks and records are not worlds");
         Assert(Firsts.Find(s, "launch", "Kerbin").Crew.Contains("Jawise Kerman"), "first crew on file");
+        // The same records wrapped the way the save file holds them read the same.
+        var wrapped = new DataNode("SCENARIO");
+        wrapped.Nodes.Add(Parse(RealProgress));
+        var s0 = new NewsState();
+        Assert(Firsts.Backfill(s0, wrapped) > 0 && s0.Firsts.Count == s.Firsts.Count, "wrapped records");
         // Running it again on the next load changes nothing.
         int count = s.Firsts.Count;
         Assert(eng.BackfillFirsts(Parse(RealProgress)) == 0 && s.Firsts.Count == count, "idempotent");
@@ -241,6 +246,7 @@ Mun
         var landing = Ev(EventTypes.Landing, t0 + 9000, "e1", "Eagle", "Mun", "Jebediah Kerman", "Bill Kerman");
         var story = eng.Ingest(landing);
         Assert(landing.First == "first crewed landing on the Mun" && landing.Significance >= 95, "landing: " + landing.First + " " + landing.Significance);
+        Assert(PromptBuilder.Describe(landing).EndsWith("This was the first crewed landing on the Mun."), "anything that describes the event says it was a first (roundups, the assistant's brief): " + PromptBuilder.Describe(landing));
         // The game's own milestone for the same landing adds nothing; its walk and flag milestones do.
         Assert(eng.Ingest(new NewsEvent { Type = EventTypes.Milestone, UT = t0 + 9001, VesselId = "e1", VesselName = "Eagle", Body = "Mun", Detail = "first landing on Mun", Crew = { "Jebediah Kerman", "Bill Kerman" } }) == null, "duplicate milestone dropped");
         var walk = new NewsEvent { Type = EventTypes.Milestone, UT = t0 + 9300, VesselId = "k1", VesselName = "Bill Kerman", Body = "Mun", Detail = "first kerbonaut to walk on Mun", Crew = { "Bill Kerman" } };
