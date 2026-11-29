@@ -204,6 +204,29 @@ public static class WorkOrderTests
         Assert(swap("LV-909 Terrier", "48-7S Spark").Problem.Contains("only be swapped in the builder"), "no swaps in flight");
     }
 
+    public static void TestKosScriptsAreShownAndChecked()
+    {
+        var snap = Rocket();
+        snap.Sheet.Parts[0].Modules.Add(new CraftModule { Name = "kOSProcessor", Kind = "" });
+        Func<string, WorkStep> script = json => WorkOrders.Parse(Json.Parse("{\"steps\":[" + json + "]}"), snap.Sheet, "Delta 10", "", "vab", 0).Steps[0];
+        WorkOrders.KosInstalled = false;
+        Assert(script("{\"do\":\"script\",\"name\":\"x\",\"code\":\"print 1.\"}").Problem.Contains("kOS is not installed") && WorkOrders.KosHandbook(snap.Sheet) == "", "no kOS, no scripts");
+        WorkOrders.KosInstalled = true;
+        try
+        {
+            string code = "wait until altitude > 70000.\\nwhen ship:electriccharge < 20 then {\\n  lights off.\\n}\\nlock throttle to 0. // \\\"quoted { in a comment\\nstage.";
+            var a = script("{\"do\":\"script\",\"name\":\"Deploy Sequence!.ks\",\"code\":\"" + code + "\"}");
+            Assert(a.Ok && a.Flag && a.Arg("file") == "kn_deploy_sequence.ks" && a.Text == "kOS script \"kn_deploy_sequence.ks\" (6 lines), set as the boot file on Probodobodyne OKTO" && a.Parts.Count == 1 && a.Detail.Contains("cannot run or prove") && a.Detail.Contains("can stage"), "a script is named safely, put on the processor, and marked: " + a.Text + " / " + a.Detail + a.Problem);
+            Assert(WorkOrders.ScriptFile("../../evil") == "kn_evil.ks" && WorkOrders.ScriptFile("") == "kn_script.ks", "the file name cannot leave the script folder");
+            Assert(script("{\"do\":\"script\",\"name\":\"x\",\"code\":\"when x then { print 1.\"}").Problem.Contains("1 left open") && script("{\"do\":\"script\",\"name\":\"x\",\"code\":\"print \\\"oops.\"}").Problem.Contains("not closed") && script("{\"do\":\"script\",\"name\":\"x\",\"code\":\"\"}").Problem.Contains("empty"), "broken scripts are refused");
+            var b = script("{\"do\":\"script\",\"name\":\"notes\",\"boot\":false,\"code\":\"print 1.\"}");
+            Assert(b.Ok && !b.Flag && b.Text.EndsWith("saved for you to run") && b.Detail.Contains("runpath(\"0:/kn_notes.ks\")"), "a script that is only saved says how to run it");
+            snap.Sheet.Parts[0].Modules.RemoveAll(m => m.Name == "kOSProcessor");
+            Assert(script("{\"do\":\"script\",\"name\":\"x\",\"code\":\"print 1.\"}").Problem.Contains("no part on this craft has a kOS processor") && WorkOrders.KosHandbook(snap.Sheet).Contains("will be refused"), "no processor, no script");
+        }
+        finally { WorkOrders.KosInstalled = false; }
+    }
+
     public static void TestTheDirectorAppliesAndUndoesAWorkOrder()
     {
         var st = new NewsState();

@@ -29,6 +29,7 @@ namespace KerbalNews.KSP
         public static void Hook()
         {
             WorkLog.Sink = Line;
+            WorkOrders.KosInstalled = CraftReader.FindType("kOS.Module.kOSProcessor") != null;
             if (headed) return;
             headed = true;
             WorkLog.Write("session", "===== game started " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ", mod " + typeof(WorkShop).Assembly.GetName().Version
@@ -61,6 +62,9 @@ namespace KerbalNews.KSP
             catch (Exception e) { Debug.LogWarning("[KerbalNews] Work log: " + e.Message); }
         }
 
+        /// <summary>Checks to make a moment after a change, once the game has caught up with it.</summary>
+        static readonly List<Action> later = new List<Action>();
+        static float laterAt;
         static float glowUntil;
         static readonly List<Part> glowing = new List<Part>();
 
@@ -73,6 +77,11 @@ namespace KerbalNews.KSP
                 try { if (HighLogic.LoadedSceneIsFlight || HighLogic.LoadedScene == GameScenes.EDITOR) ut = " UT " + Planetarium.GetUniversalTime().ToString("0"); } catch { }
                 context = scene + ut;
                 if (glowing.Count > 0 && Time.realtimeSinceStartup > glowUntil) Glow(null);
+                if (later.Count > 0 && Time.realtimeSinceStartup > laterAt)
+                {
+                    var run = later.ToList(); later.Clear();
+                    foreach (var a in run) try { a(); } catch (Exception e) { WorkLog.Write("workshop", "a follow-up check threw: " + e.Message); }
+                }
             }
             catch { }
             Flush();
@@ -277,6 +286,7 @@ namespace KerbalNews.KSP
                 case "group": return Group(s, parts, editor, undo);
                 case "set": return Setting(s, parts, editor, undo);
                 case "node": return Node(s, undo);
+                case "script": return Script(s, parts, editor, undo);
                 default: return "the workshop does not know how to \"" + s.Do + "\" yet";
             }
         }
@@ -897,6 +907,71 @@ namespace KerbalNews.KSP
                 WorkLog.Write("workshop", "  swap -> " + s.Result);
             }
             return true;
+        }
+
+        // ------------------------------------------------------------ kOS scripts
+
+        static string ScriptDir { get { return Path.Combine(KSPUtil.ApplicationRootPath, "Ships/Script"); } }
+
+        /// <summary>The boot files kOS offers on this processor right now (its own list), for the log and the self-test.</summary>
+        public static string[] BootOptions(object proc)
+        {
+            object field = FieldOf(proc, "bootFile");
+            object ui = CraftReader.Get(field, HighLogic.LoadedScene == GameScenes.EDITOR ? "uiControlEditor" : "uiControlFlight") ?? CraftReader.Get(field, "uiControlEditor");
+            return CraftReader.Get(ui, "options") as string[] ?? new string[0];
+        }
+
+        public static List<object> KosProcessors(Part p)
+        {
+            var list = new List<object>();
+            if (p != null && p.Modules != null) foreach (PartModule m in p.Modules) if (m != null && m.GetType().Name == "kOSProcessor") list.Add(m);
+            return list;
+        }
+
+        static string Script(WorkStep s, List<Part> parts, bool editor, Undo undo)
+        {
+            var kos = CraftReader.FindType("kOS.Module.kOSProcessor");
+            if (kos == null) return "failed: kOS is not installed";
+            string file = WorkOrders.ScriptFile(s.Arg("name")), code = s.Arg("code");
+            bool boot = s.Yes("boot");
+            string dir = boot ? Path.Combine(ScriptDir, "boot") : ScriptDir, path = Path.Combine(dir, file);
+            // The name is made from letters, digits and underscores only, so the file cannot land anywhere but the kOS script folder.
+            if (Path.GetFileName(path) != file || !Path.GetFullPath(path).StartsWith(Path.GetFullPath(ScriptDir), StringComparison.OrdinalIgnoreCase)) return "failed: the file name is not safe";
+            Directory.CreateDirectory(dir);
+            string oldText = File.Exists(path) ? File.ReadAllText(path) : null;
+            File.WriteAllText(path, code.Replace("\r", "").Replace("\n", Environment.NewLine) + Environment.NewLine);
+            WorkLog.Write("workshop", "  script written: " + path + " (" + code.Length + " characters" + (oldText != null ? ", replacing an older file of that name" : "") + ")");
+            undo.Steps.Add(() => { try { if (oldText != null) File.WriteAllText(path, oldText); else if (File.Exists(path)) File.Delete(path); } catch (Exception e) { WorkLog.Write("workshop", "could not put the script file back: " + e.Message); } });
+            if (!boot) return "done";
+
+            try { Invoke(null, kos, "SetBootListDirty"); } catch (Exception e) { WorkLog.Write("workshop", "  kOS boot list could not be refreshed: " + e.Message); }
+            string value = "/boot/" + file;
+            int set = 0;
+            foreach (int i in s.Parts)
+            {
+                if (i < 0 || i >= parts.Count) continue;
+                foreach (var m in KosProcessors(parts[i]))
+                {
+                    var proc = m;
+                    object was = CraftReader.Get(proc, "bootFile");
+                    if (!Set(proc, "bootFile", value)) continue;
+                    undo.Steps.Add(() => Set(proc, "bootFile", was));
+                    set++;
+                    WorkLog.Write("workshop", "  " + NameOf(parts[i]) + " (part " + i + ") kOS boot file: " + was + " -> " + value);
+                    // kOS rebuilds its list of boot files on its next update. If it names our file differently, follow its spelling.
+                    later.Add(() =>
+                    {
+                        var options = BootOptions(proc);
+                        string now = Convert.ToString(CraftReader.Get(proc, "bootFile"));
+                        string match = options.FirstOrDefault(o => o == now) ?? options.FirstOrDefault(o => o != null && o.Replace('\\', '/').EndsWith("/" + file, StringComparison.OrdinalIgnoreCase)) ?? options.FirstOrDefault(o => o != null && o.EndsWith(file, StringComparison.OrdinalIgnoreCase));
+                        if (match != null && match != now) { Set(proc, "bootFile", match); WorkLog.Write("workshop", "  kOS lists the boot file as \"" + match + "\": using that spelling"); }
+                        else WorkLog.Write("workshop", "  kOS boot list now: [" + string.Join(", ", options) + "], processor has \"" + now + "\"" + (match == null ? " (NOT ON THE LIST)" : ""));
+                    });
+                }
+            }
+            laterAt = Time.realtimeSinceStartup + 0.7f;
+            if (set == 0) return "failed: the script was written, but no kOS processor on the craft took it as its boot file";
+            return editor ? "done" : "done (it starts the next time the kOS processor boots: switch it off and on, or reload the craft)";
         }
     }
 }

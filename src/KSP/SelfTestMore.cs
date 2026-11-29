@@ -216,6 +216,7 @@ namespace KerbalNews.KSP
                 Log("    reading the craft takes " + ((Time.realtimeSinceStartup - r0) / 5 * 1000).ToString("0.0") + " ms");
             }
             yield return WorkOrderCheck(sys, "vab");
+            yield return ScriptOrderCheck(sys);
             yield return SwapOrderCheck(sys);
             yield return Go(Sites.EngineeringHost);
             yield return Shot("eng-vab");
@@ -471,6 +472,43 @@ namespace KerbalNews.KSP
                 if (tries >= 8 || swappedOk) break;
             }
             Check(swappedOk, tag + "a like-for-like engine swap was carried out (" + tries + " tried: " + (tried.Length > 600 ? tried.Substring(0, 600) + "..." : tried) + ")");
+        }
+
+        /// <summary>A kOS script through a work order: written to the kOS script folder, made the craft's boot file, and removed again by Undo.</summary>
+        IEnumerator ScriptOrderCheck(NewsSystem sys)
+        {
+            var eng = sys.Engine;
+            string tag = "work orders (kOS): ";
+            if (!WorkOrders.KosInstalled) { Log("  SKIP " + tag + "kOS is not installed"); yield break; }
+            bool editor;
+            var live = WorkShop.Live(out editor);
+            var procPart = live != null ? live.FirstOrDefault(p => WorkShop.KosProcessors(p).Count > 0) : null;
+            Check(procPart != null, tag + "a part on the craft has a kOS processor (" + (procPart != null ? WorkShop.NameOf(procPart) + ", boot files offered: " + string.Join(", ", WorkShop.BootOptions(WorkShop.KosProcessors(procPart)[0])) : "none: the patch that adds one to command parts did not apply") + ")");
+            if (procPart == null) yield break;
+            string file = System.IO.Path.Combine(KSPUtil.ApplicationRootPath, "Ships/Script/boot/kn_selftest.ks");
+            string json = "{\"title\":\"Self-test script\",\"steps\":[{\"do\":\"script\",\"name\":\"selftest\",\"boot\":true,\"code\":\"// Kerbal News self-test\\nprint \\\"hello from the workshop\\\".\\nwait until altitude > 100.\\nlights on.\"},"
+                + "{\"do\":\"script\",\"name\":\"broken\",\"code\":\"when altitude > 100 then { lights on.\"}]}";
+            WorkOrder o = null;
+            try { o = eng.EngOrderPropose(json, Planetarium.GetUniversalTime()); } catch (Exception e) { Check(false, tag + "filing the order threw " + e); }
+            if (o == null) { Check(false, tag + "the order was not filed"); yield break; }
+            foreach (var st in o.Steps) Log("    " + tag + (st.Problem != "" ? "NOT POSSIBLE: " + st.Problem : st.Text + " / " + st.Detail));
+            Check(o.Steps[0].Ok && !o.Steps[1].Ok && o.Steps[1].Problem.Contains("curly brackets"), tag + "a script is accepted and one with unmatched brackets is refused");
+            yield return Go(Sites.EngineeringHost);
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("eng-order-script-proposed");
+            object proc = WorkShop.KosProcessors(procPart)[0];
+            string bootBefore = Convert.ToString(CraftReader.Get(proc, "bootFile"));
+            sys.Sites.Handle("action:eng-order-apply/" + o.Id, null);
+            yield return new WaitForSeconds(2);
+            string bootNow = Convert.ToString(CraftReader.Get(proc, "bootFile"));
+            var options = WorkShop.BootOptions(proc);
+            Log("    " + tag + "result: " + o.Steps[0].Result + "; boot file " + bootBefore + " -> " + bootNow + "; kOS offers: " + string.Join(", ", options));
+            Check(o.Steps[0].Result.StartsWith("done") && System.IO.File.Exists(file) && System.IO.File.ReadAllText(file).Contains("hello from the workshop"), tag + "the script is written to the kOS boot folder");
+            Check(bootNow.EndsWith("kn_selftest.ks") && options.Contains(bootNow), tag + "it is the craft's boot file, and kOS lists it (" + bootNow + ")");
+            sys.Sites.Handle("action:eng-order-undo/" + o.Id, null);
+            yield return new WaitForSeconds(1);
+            Check(o.Status == "undone" && !System.IO.File.Exists(file) && Convert.ToString(CraftReader.Get(proc, "bootFile")) == bootBefore, tag + "Undo removes the script and puts the boot file back (" + CraftReader.Get(proc, "bootFile") + ")");
+            try { CraftReader.Call(CraftReader.FindType("kOS.Module.kOSProcessor"), "SetBootListDirty"); } catch { }
         }
 
         static string Quote(string s) { return "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }

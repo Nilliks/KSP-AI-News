@@ -115,8 +115,10 @@ namespace KerbalNews
     /// </summary>
     public static class WorkOrders
     {
-        public const int MaxSteps = 12;
-        public static readonly string[] Kinds = { "stage", "group", "set", "program", "unprogram", "node", "swap" };
+        public const int MaxSteps = 12, MaxScript = 6000;
+        /// <summary>Whether kOS is in the game (set by the game layer at start).</summary>
+        public static bool KosInstalled;
+        public static readonly string[] Kinds = { "stage", "group", "set", "program", "unprogram", "node", "swap", "script" };
 
         /// <summary>The game's action groups: its own name, what the director calls it, and the words the team may use for it.</summary>
         static readonly string[][] Groups =
@@ -203,7 +205,9 @@ namespace KerbalNews
                     // A list or an object (a program's tests and actions) is kept as written, to be read by the check.
                     if (kv.Value is Dictionary<string, object> || kv.Value is List<object>) { string j = Json.Write(kv.Value); if (j.Length <= 2400) step.Args[kv.Key.ToLowerInvariant()] = j; continue; }
                     string v = kv.Value is bool ? ((bool)kv.Value ? "true" : "false") : Convert.ToString(kv.Value, CultureInfo.InvariantCulture);
-                    if (kv.Key == "do") step.Do = Norm(v); else step.Args[kv.Key.ToLowerInvariant()] = ResponseParser.Clip(v.Trim(), 200);
+                    if (kv.Key == "do") step.Do = Norm(v);
+                    else if (kv.Key.ToLowerInvariant() == "code") step.Args["code"] = v.Length > MaxScript + 1 ? v.Substring(0, MaxScript + 1) : v;   // a script is kept whole; too long is refused by the check
+                    else step.Args[kv.Key.ToLowerInvariant()] = ResponseParser.Clip(v.Trim(), 200);
                 }
                 Check(step, sheet, programs, snap, catalog);
                 order.Steps.Add(step);
@@ -224,6 +228,7 @@ namespace KerbalNews
                 case "unprogram": CheckUnprogram(step, programs); break;
                 case "node": WorkNodes.Check(step, snap); break;
                 case "swap": CheckSwap(step, sheet, catalog); break;
+                case "script": CheckScript(step, sheet); break;
                 default: step.Problem = "\"" + step.Do + "\" is not a change the workshop can make"; break;
             }
             if (step.Text == "") step.Text = (step.Do == "" ? "Change" : char.ToUpperInvariant(step.Do[0]) + step.Do.Substring(1)) + (step.Arg("part") != "" ? " " + step.Arg("part") : "");
@@ -356,6 +361,76 @@ namespace KerbalNews
             step.Problem = problem;
         }
 
+        /// <summary>The file name a script is saved under: the team's name made safe, with the mod's own prefix so it never overwrites the director's files.</summary>
+        public static string ScriptFile(string name)
+        {
+            var sb = new StringBuilder();
+            string raw = (name ?? "").Trim().ToLowerInvariant();
+            if (raw.EndsWith(".ks")) raw = raw.Substring(0, raw.Length - 3);
+            foreach (char c in raw) if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9') sb.Append(c); else if ((c == ' ' || c == '_' || c == '-') && sb.Length > 0 && sb[sb.Length - 1] != '_') sb.Append('_');
+            string s = sb.ToString().Trim('_');
+            if (s.Length > 32) s = s.Substring(0, 32);
+            return "kn_" + (s == "" ? "script" : s) + ".ks";
+        }
+
+        /// <summary>A kOS script written by the team. The workshop cannot run or prove it, so the card shows every line for the director to read.</summary>
+        static void CheckScript(WorkStep step, CraftSheet sheet)
+        {
+            string code = (step.Arg("code") ?? "").Replace("\r", "").Trim('\n', ' ');
+            string file = ScriptFile(step.Arg("name"));
+            bool boot = step.Arg("boot") == "" || step.Yes("boot");
+            int lines = code == "" ? 0 : code.Split('\n').Length;
+            step.Text = "kOS script \"" + file + "\"";
+            string problem = "";
+            if (!KosInstalled) problem = "kOS is not installed in this game";
+            else if (code == "") problem = "the script is empty";
+            else if (code.Length > MaxScript) problem = "the script is longer than " + MaxScript + " characters: make it shorter";
+            else
+            {
+                int depth = 0, quotes = 0; bool under = false;
+                foreach (var line in code.Split('\n'))
+                {
+                    string l = line; int cut = l.IndexOf("//"); if (cut >= 0) l = l.Substring(0, cut);
+                    bool inText = false;
+                    foreach (char c in l) { if (c == '"') { inText = !inText; quotes++; } else if (!inText) { if (c == '{') depth++; else if (c == '}') { depth--; if (depth < 0) under = true; } } }
+                    if (inText) { problem = "a text in quotes is not closed on the line: " + ResponseParser.Clip(line.Trim(), 80); break; }
+                }
+                if (problem == "" && (depth != 0 || under)) problem = "the script's curly brackets do not match (" + (depth > 0 ? depth + " left open" : "one closed too many") + ")";
+            }
+            var procs = new List<int>();
+            if (problem == "")
+            {
+                Func<int, bool> hasKos = i => sheet.Parts[i].Modules.Any(m => m.Name == "kOSProcessor");
+                if (step.Arg("part") != "") { procs = Find(sheet, step, out problem).Where(hasKos).ToList(); if (problem == "" && procs.Count == 0) problem = "\"" + step.Arg("part") + "\" has no kOS processor"; }
+                else procs = Enumerable.Range(0, sheet.Parts.Count).Where(hasKos).ToList();
+                if (problem == "" && procs.Count == 0) problem = "no part on this craft has a kOS processor to run it";
+                if (procs.Count > 1 && !step.Yes("all")) procs = procs.Take(1).ToList();
+            }
+            if (problem == "")
+            {
+                step.Args["file"] = file; step.Args["code"] = code; step.Args["boot"] = boot ? "true" : "false";
+                step.Text = "kOS script \"" + file + "\" (" + lines + (lines == 1 ? " line" : " lines") + ")" + (boot ? ", set as the boot file on " + Named(sheet, procs) : ", saved for you to run");
+                step.Detail = (boot ? (sheet.Flying ? "kOS runs a boot file when its processor starts, so switch the processor off and on (or reload the craft) to start it." : "kOS runs it by itself every time this craft is put on the pad.")
+                                    : "Run it from the kOS terminal with: runpath(\"0:/" + file + "\").")
+                    + " The workshop cannot run or prove a script: read it here, and try it on the pad before trusting it with a flight.";
+                string low = code.ToLowerInvariant();
+                if (low.Contains("stage.") || low.Contains("throttle") || low.Contains("abort")) { step.Flag = true; step.Detail += " It can stage, use the throttle or abort by itself."; }
+            }
+            step.Parts = problem == "" ? procs : new List<int>();
+            step.Problem = problem;
+        }
+
+        /// <summary>How the team writes a kOS script, sent only when kOS is installed and the director asks for one.</summary>
+        public static string KosHandbook(CraftSheet sheet)
+        {
+            if (!KosInstalled || sheet == null) return "";
+            var procs = sheet.Parts.Where(p => p.Modules.Any(m => m.Name == "kOSProcessor")).Select(p => p.Title).Distinct().Take(6).ToArray();
+            return "KOS SCRIPTS. kOS is installed. For a sequence a program cannot express (timed steps, loops, flying a profile) a work-order step can carry a kerboscript: {\"do\": \"script\", \"name\": \"<short name>\", \"code\": \"<the whole script, lines separated by \\n>\", \"boot\": true|false}. "
+                + "\"boot\": true makes it the craft's boot file (kOS runs it when the craft goes on the pad); false saves it for the director to run by hand. Keep it short and plain kerboscript: wait until, when ... then, lock steering, lock throttle, stage, ag1 on, lights on, print. Every statement ends with a full stop. Use no libraries and no files that are not there; MechJeb is reachable as addons:mj only if the director asks for that. "
+                + "Prefer a program step when one test and a few actions do the job. The workshop cannot run or prove a script and says so on the card, so do not claim it is tested. At most " + MaxScript + " characters. "
+                + (procs.Length > 0 ? "Parts with a kOS processor on this craft: " + string.Join(", ", procs) + "." : "No part on this craft has a kOS processor yet, so a script step will be refused: say so.");
+        }
+
         static string Article(string kind) { return ("aeiou".IndexOf(kind[0]) >= 0 ? "an " : "a ") + kind; }
 
         /// <summary>A rule the craft follows by itself in flight. Nothing on the craft changes when it is applied: the rule is put on file.</summary>
@@ -473,7 +548,7 @@ namespace KerbalNews
         static readonly string[] ChangeWords =
         {
             "program", "action group", "staging", "restage", "re-stage", "rearrange", "reorder", "move the", "put the", "assign", "set up", "set the", "swap", "replace", "change the", "make the", "bind", "wire", "work order",
-            "toggle", "automatic", "by itself", "whenever", "come on", "turn on", "turn off", "switch on", "switch off", "limiter", "thrust limit", "gimbal", "authority", "turn down", "turn up", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure",
+            "toggle", "kos", "script", "automatic", "by itself", "whenever", "come on", "turn on", "turn off", "switch on", "switch off", "limiter", "thrust limit", "gimbal", "authority", "turn down", "turn up", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure",
         };
         /// <summary>Whether the director's words ask for a change to the craft (so the menu is worth its tokens).</summary>
         public static bool Wanted(string question, bool flying = false)

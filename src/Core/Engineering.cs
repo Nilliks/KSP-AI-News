@@ -354,6 +354,8 @@ namespace KerbalNews
                     sb.AppendLine(WorkOrders.Handbook(snap.Sheet)); sb.AppendLine(Programs.Handbook(snap.Sheet, EngProgramsOn(snap)));
                     string nodes = WorkNodes.Handbook(snap);
                     if (nodes != "") sb.AppendLine(nodes);
+                    string asking = string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()).ToLowerInvariant();
+                    if (asking.Contains("kos") || asking.Contains("script") || asking.Contains("kerboscript")) { string kos = WorkOrders.KosHandbook(snap.Sheet); if (kos != "") sb.AppendLine(kos); }
                 }
                 string books = ModKnowledge.BooksText(snap.Sheet);
                 if (books != "") sb.AppendLine(books);
