@@ -351,6 +351,18 @@ namespace KerbalNews.KSP
             return true;
         }
 
+        /// <summary>Self-test only: puts parts in other stages without a work order, so the team finds the craft that way.</summary>
+        internal static string TestRestage(Func<Part, int> to)
+        {
+            bool editor;
+            var parts = Live(out editor);
+            if (parts == null) return "no craft";
+            string how = SortStaging(parts, parts.Select(to).ToArray());
+            Changed(editor);
+            WorkLog.Write("selftest", "staging scrambled on purpose [" + how + "]: " + StagingLine(parts));
+            return StagingLine(parts);
+        }
+
         static void SetStage(Part p, int stage)
         {
             p.inverseStage = stage;

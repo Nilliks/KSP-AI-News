@@ -38,7 +38,8 @@ namespace KerbalNews.KSP
             modeEng = mode.Contains("eng");
             modeCareer = mode.Contains("career");
             modeImg = mode.Contains("img");
-            modeAsks = mode.Contains("asks");
+            modeAsks = mode.Contains("asks") || mode.Contains("scramble");
+            AskMode(mode);
             StartCoroutine(Run(mode.Contains("ai"), mode.Contains("flight") || modeCareer || modeImg, !mode.Contains("stay")));
         }
 

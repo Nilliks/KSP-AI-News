@@ -136,7 +136,9 @@ namespace KerbalNews.KSP
                 yield return new WaitForSeconds(6);
                 yield return Go(Sites.EngineeringHost);
                 yield return AskAll(sys, "vab");
+                if (scramble) yield return ScrambleAll(sys, craft);
             }
+            if (!AnyAsk("pad") && !AnyAsk("orbit")) { Log("asks: " + asked + " requests put to the team, " + followUps + " follow-ups, " + askSeconds.ToString("0") + " s waiting on the AI, " + ordersWritten + " work orders written, " + ordersApplied + " applied"); Finish(quit); yield break; }
 
             // The pad, without launch clamps (other mods can keep them from releasing).
             try
@@ -188,8 +190,133 @@ namespace KerbalNews.KSP
             Finish(quit);
         }
 
+        class Scramble
+        {
+            public string Name;
+            public Func<Part, int> To;
+            /// <summary>Whether the craft sheet shows the fault gone.</summary>
+            public Func<CraftSheet, bool> Fixed;
+        }
+
+        static int StageOf(CraftSheet sh, string title, bool highest)
+        {
+            var at = sh.Parts.Where(p => p.Title.Contains(title) && p.Stage >= 0).Select(p => p.Stage).ToList();
+            return at.Count == 0 ? -1 : highest ? at.Max() : at.Min();
+        }
+
+        static bool Named(Part p, string word) { return WorkShop.NameOf(p).Contains(word); }
+
+        /// <summary>
+        /// The staging is put out of order behind the team's back, then they are asked only to check it and fix what is
+        /// wrong. Nothing in the question says what or where.
+        /// </summary>
+        IEnumerator ScrambleAll(NewsSystem sys, string craft)
+        {
+            const string question = "Check my staging and fix whatever is wrong with it.";
+            var list = new[]
+            {
+                new Scramble { Name = "the parachute fires at liftoff with the engines", To = p => Named(p, "Mk16-XL") ? 7 : p.inverseStage,
+                    Fixed = sh => StageOf(sh, "Mk16-XL", true) == sh.Parts.Where(p => p.Stage >= 0 && p.Modules.Any(m => m.Staged)).Min(p => p.Stage) },
+                new Scramble { Name = "the Poodle lights before the stage under it is dropped", To = p => Named(p, "Poodle") ? 3 : Named(p, "TD-25") && p.inverseStage == 3 ? 2 : p.inverseStage,
+                    Fixed = sh => StageOf(sh, "Poodle", true) < StageOf(sh, "TD-25", true) && StageOf(sh, "Poodle", true) > StageOf(sh, "TD-25", false) },
+                new Scramble { Name = "the capsule's decoupler fires with the first booster pair", To = p => Named(p, "TD-25") && p.inverseStage == 1 ? 6 : p.inverseStage,
+                    Fixed = sh => StageOf(sh, "TD-25", false) < StageOf(sh, "Poodle", true) && StageOf(sh, "TD-25", true) < StageOf(sh, "Hydraulic Detachment Manifold", false) },
+                new Scramble { Name = "the launch clamps only release in the last stage", To = p => Named(p, "TT18") ? 0 : p.inverseStage,
+                    Fixed = sh => StageOf(sh, "TT18", false) > StageOf(sh, "Hydraulic Detachment Manifold", true) },
+            };
+            var eng = sys.Engine;
+            int k = 0;
+            foreach (var sc in list)
+            {
+                k++;
+                string tag = "scramble " + k + ": ";
+                try { CallStatic("EditorLogic", "LoadShipFromFile", craft); } catch (Exception e) { Check(false, tag + "reload Kerbal X: " + (e.InnerException ?? e).Message); continue; }
+                yield return new WaitForSeconds(6);
+                bool editor;
+                var live = WorkShop.Live(out editor);
+                if (live == null) { Check(false, tag + "no craft in the builder"); continue; }
+                string original = WorkShop.StagingLine(live);
+                EngSnapshot s0 = null;
+                try { s0 = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot threw " + e.Message); }
+                if (s0 == null || s0.Sheet == null) continue;
+                int baseline = s0.Sheet.StagingIssues(s0.Stages).Count(x => x.StartsWith("!"));
+                string scrambled = "";
+                try { scrambled = WorkShop.TestRestage(sc.To); } catch (Exception e) { Check(false, tag + "scrambling threw " + e); continue; }
+                yield return new WaitForSeconds(3);
+                EngSnapshot s1 = null;
+                try { s1 = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot threw " + e.Message); }
+                if (s1 == null || s1.Sheet == null) continue;
+                var seen = s1.Sheet.StagingIssues(s1.Stages);
+                Log("  " + tag + "on purpose: " + sc.Name);
+                Log("    " + tag + "staging as built:   " + original);
+                Log("    " + tag + "staging scrambled:  " + scrambled);
+                foreach (var line in seen) Log("    " + tag + "the checks see: " + line);
+                Check(scrambled != original && !sc.Fixed(s1.Sheet), tag + "the staging really is out of order now");
+                while (eng.EngBusy) yield return new WaitForSeconds(1);
+                eng.EngNewChat();
+                var known = new HashSet<string>(eng.State.EngOrders.Select(o => o.Id));
+                WorkOrder order = null;
+                for (int round = 0; round < 2 && order == null; round++)
+                {
+                    int chat = eng.State.EngChat.Count;
+                    string text = round == 0 ? question : "Yes. Use your best judgement and write the work order now.";
+                    Log("    " + tag + (round == 0 ? "asked: " : "follow-up: ") + text);
+                    if (round == 0) asked++; else followUps++;
+                    if (!eng.EngSend(text, Planetarium.GetUniversalTime())) { Check(false, tag + "the question was not sent"); break; }
+                    float t0 = Time.realtimeSinceStartup;
+                    yield return null;
+                    while (eng.EngBusy && Time.realtimeSinceStartup - t0 < 240) yield return new WaitForSeconds(0.5f);
+                    askSeconds += Time.realtimeSinceStartup - t0;
+                    Log("    " + tag + "answer after " + (Time.realtimeSinceStartup - t0).ToString("0") + " s: " + Short(string.Join(" / ", eng.State.EngChat.Skip(chat).Where(m => m.Role != "player").Select(m => m.Role + ": " + m.Text).ToArray()), 2000));
+                    order = eng.State.EngOrders.LastOrDefault(o => !known.Contains(o.Id) && o.Status == "proposed");
+                }
+                if (order == null) { Check(false, tag + "the team wrote a work order to fix it (none came)"); continue; }
+                ordersWritten++;
+                int i = 0;
+                foreach (var st in order.Steps) Log("    " + tag + "step " + (++i) + " " + st.Do + ": " + (st.Problem != "" ? "NOT POSSIBLE: " + st.Problem : st.Text + (st.Detail != "" ? " / " + Short(st.Detail, 300) : "")));
+                yield return Go(Sites.EngineeringHost);
+                yield return Shot("eng-order-scramble-" + k + "-proposed");
+                sys.Sites.Handle("action:eng-order-apply/" + order.Id, null);
+                ordersApplied++;
+                yield return new WaitForSeconds(3);
+                foreach (var st in order.Steps.Where(x => x.Ok)) Log("    " + tag + st.Do + " result: " + (st.Result == "" ? "(none)" : st.Result));
+                live = WorkShop.Live(out editor);
+                string after = live != null ? WorkShop.StagingLine(live) : "no craft";
+                EngSnapshot s2 = null;
+                try { s2 = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot threw " + e.Message); }
+                Log("    " + tag + "staging after the fix: " + after);
+                int left = -1; bool gone = false;
+                if (s2 != null && s2.Sheet != null)
+                {
+                    var still = s2.Sheet.StagingIssues(s2.Stages);
+                    foreach (var line in still) Log("    " + tag + "the checks now see: " + line);
+                    left = still.Count(x => x.StartsWith("!"));
+                    try { gone = sc.Fixed(s2.Sheet); } catch { }
+                }
+                Check(after == original || gone && left <= baseline, tag + "the team found and fixed it without being told what was wrong (" + sc.Name + "; " + (after == original ? "the staging is exactly as built again" : gone ? "the fault is gone, though the order differs from the original" : "the fault is still there") + ", staging problems " + left + " against " + baseline + " as built)");
+                var last = eng.State.EngChat.LastOrDefault();
+                if (last != null && last.Role != "player") Log("    " + tag + "team after apply: " + Short(last.Text, 600));
+            }
+            try { CallStatic("EditorLogic", "LoadShipFromFile", craft); } catch { }
+            yield return new WaitForSeconds(5);
+        }
+
         int asked, followUps, ordersWritten, ordersApplied;
         float askSeconds;
+
+        /// <summary>"asks" alone runs every request; "asks 3 7 22" only those; "scramble" adds the unguided staging repairs.</summary>
+        HashSet<int> askOnly = new HashSet<int>();
+        bool askNone, scramble;
+
+        void AskMode(string mode)
+        {
+            scramble = mode.Contains("scramble");
+            askNone = !mode.Contains("asks");
+            foreach (var w in mode.Split(new[] { ' ', ',', ';', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries)) { int k; if (int.TryParse(w, out k)) askOnly.Add(k); }
+        }
+
+        bool AskWanted(int n, string where) { return !askNone && Asks[n - 1].Where == where && (askOnly.Count == 0 || askOnly.Contains(n)); }
+        bool AnyAsk(string where) { for (int i = 1; i <= Asks.Length; i++) if (AskWanted(i, where)) return true; return false; }
 
         IEnumerator AskAll(NewsSystem sys, string where)
         {
@@ -197,7 +324,7 @@ namespace KerbalNews.KSP
             foreach (var a in Asks)
             {
                 n++;
-                if (a.Where != where) continue;
+                if (!AskWanted(n, where)) continue;
                 IEnumerator one = AskOne(sys, a, n);
                 while (true)
                 {
