@@ -22,13 +22,14 @@ namespace KerbalNews.Web
             return image.StartsWith("gallery:") ? "kbshot:" + image.Substring(8) : "kbimg:" + image;
         }
 
-        PageResult PressRoom(string url)
+        PageResult PressRoom(string url, string path = "")
         {
+            if (path.StartsWith("r/")) return PressReleasePage(url, path.Substring(2));
             var m = M();
             m["types"] = NewsEngine.ReleaseTypes.Select(t => (object)new Dictionary<string, object>
             {
                 { "id", t }, { "on", t == PressType }, { "url", "action:press-type/" + t },
-                { "label", t == "incident" ? "Incident statement" : t == "update" ? "Mission update" : t == "teaser" ? "Teaser" : "Announcement" },
+                { "label", ReleaseTypeLabel(t) },
             }).ToList();
             m["typeHint"] = PressType == "incident" ? "Own what happened. A clear, honest statement softens the coverage; spin that contradicts what people saw gets called out."
                 : PressType == "teaser" ? "Hint at what's coming without saying it. Expect speculation."
@@ -53,7 +54,7 @@ namespace KerbalNews.Web
                 var story = State.Stories.FirstOrDefault(s => s.Id == r.StoryId);
                 return (object)new Dictionary<string, object>
                 {
-                    { "title", r.Title }, { "date", Date(r.UT) }, { "type", r.Type }, { "body", Clip(r.Body.Replace("\n", " "), 260) },
+                    { "title", r.Title }, { "url", PressHost + "/r/" + r.Id }, { "date", Date(r.UT) }, { "type", r.Type }, { "body", Clip(r.Body.Replace("\n", " "), 260) },
                     { "vessel", r.VesselName }, { "pending", coverage.Count == 0 },
                     { "coverage", coverage.Select(a => (object)new Dictionary<string, object> { { "outlet", Outlets.NameOf(a.Outlet) }, { "headline", a.Headline }, { "url", ArticleUrl(a) } }).ToList() },
                     { "waiting", coverage.Count == 0 && story != null && story.Status == StoryStatus.Pending ? "The press will react around " + Date(story.PublishUT + Clock.DaySeconds * 0.4) + "." : "" },
@@ -61,6 +62,32 @@ namespace KerbalNews.Web
             }).ToList();
             m["setback"] = State.Mood.FailureStreak > 0 && !State.Forum.Any(t => t.Kind == "townhall" && !t.Closed) ? State.Mood.LastFailureSummary : "";
             return Page(url, "pressroom", "index.html", m, "Press room", true);
+        }
+
+        static string ReleaseTypeLabel(string t)
+        {
+            return t == "incident" ? "Incident statement" : t == "update" ? "Mission update" : t == "teaser" ? "Teaser" : "Announcement";
+        }
+
+        /// <summary>One past release in full (pressroom.kb/r/id): the whole statement, its photos and the coverage it drew.</summary>
+        PageResult PressReleasePage(string url, string id)
+        {
+            var r = State.Releases.FirstOrDefault(x => x.Id == id);
+            if (r == null) return NotFound(url);
+            double now = Now();
+            var coverage = State.Articles.Where(a => a.StoryId == r.StoryId && a.PublishedUT <= now).ToList();
+            var story = State.Stories.FirstOrDefault(s => s.Id == r.StoryId);
+            var m = M();
+            m["rel"] = new Dictionary<string, object>
+            {
+                { "title", r.Title }, { "date", Date(r.UT) }, { "type", r.Type }, { "typeLabel", ReleaseTypeLabel(r.Type) }, { "vessel", r.VesselName },
+                { "paras", r.Body.Split(new[] { "\n" }, StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).Where(p => p != "").Select(p => (object)new Dictionary<string, object> { { "text", p } }).ToList() },
+                { "photos", r.Shots.Select(sid => State.Gallery.FirstOrDefault(g => g.Id == sid)).Where(g => g != null).Select(g => (object)ShotModel(g)).ToList() },
+                { "hasCoverage", coverage.Count > 0 },
+                { "coverage", coverage.Select(a => (object)new Dictionary<string, object> { { "outlet", Outlets.NameOf(a.Outlet) }, { "headline", a.Headline }, { "url", ArticleUrl(a) } }).ToList() },
+                { "waiting", coverage.Count == 0 && story != null && story.Status == StoryStatus.Pending ? "The press will react around " + Date(story.PublishUT + Clock.DaySeconds * 0.4) + "." : "" },
+            };
+            return Page(url, "pressroom", "release.html", m, (r.Title != "" ? r.Title : "Press release") + " - Press room", true);
         }
 
         string PhotoCredit(Article a)

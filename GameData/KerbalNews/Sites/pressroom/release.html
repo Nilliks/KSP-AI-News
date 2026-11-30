@@ -1,0 +1,20 @@
+<html><body>
+{{> netbar}}
+<div class="head"><div class="brandrow"><img src="Sites/logos/icon-pressroom.png" alt="" width="32" height="32" style="width: 32px; height: 32px; flex-shrink: 0"><h1>{{agency}} Press Room</h1></div><p>Official statements go out under the agency's name. Every outlet reads them.</p></div>
+{{#rel}}
+<div class="wrap">
+  <p class="back"><a href="pressroom.kb">&larr; All releases</a></p>
+  <div class="release {{type}}">
+    <p class="kind">{{typeLabel}}</p>
+    <h1>{{title}}{{^title}}Untitled release{{/title}}</h1>
+    <p class="meta">{{date}}{{#vessel}} &middot; About {{vessel}}{{/vessel}}</p>
+    <div class="statement">{{#paras}}<p>{{text}}</p>{{/paras}}{{^paras}}<p class="muted">This release had a headline only.</p>{{/paras}}</div>
+    {{#photos.0}}<h3>Attached photos</h3>{{/photos.0}}
+    <div class="shots">{{#photos}}<a class="photo" href="{{url}}"><img src="{{src}}" style="width: 100%; aspect-ratio: 16/9"><div class="cap">{{caption}}{{^caption}}{{vessel}}{{/caption}}</div></a>{{/photos}}</div>
+    {{#hasCoverage}}<h3>Coverage</h3>{{/hasCoverage}}
+    {{#coverage}}<p class="cov"><b>{{outlet}}:</b> <a href="{{url}}">{{headline}}</a></p>{{/coverage}}
+    {{#waiting}}<p class="waiting">{{waiting}}</p>{{/waiting}}
+  </div>
+</div>
+{{/rel}}
+</body></html>

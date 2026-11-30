@@ -21,7 +21,7 @@
   </div>
   <div class="archive">
     <h2>Past releases</h2>
-    {{#releases}}<div class="rel {{type}}"><h3>{{title}}</h3><p class="meta">{{date}} &middot; {{type}}{{#vessel}} &middot; {{vessel}}{{/vessel}}</p><p class="hint">{{body}}</p>
+    {{#releases}}<div class="rel {{type}}"><a class="open" href="{{url}}"><div class="t">{{title}}{{^title}}Untitled release{{/title}}</div><div class="meta">{{date}} &middot; {{type}}{{#vessel}} &middot; {{vessel}}{{/vessel}}</div><div class="hint">{{body}}</div><div class="more">Read the full release &rarr;</div></a>
       {{#coverage}}<p class="cov"><b>{{outlet}}:</b> <a href="{{url}}">{{headline}}</a></p>{{/coverage}}
       {{#waiting}}<p class="waiting">{{waiting}}</p>{{/waiting}}</div>{{/releases}}
     {{^releases}}<p class="muted">Nothing released yet.</p>{{/releases}}

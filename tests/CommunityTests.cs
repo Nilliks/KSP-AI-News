@@ -502,6 +502,11 @@ public static class PressTests
             Assert(pg.Title != "Not found" && !pg.Html.Contains("{{") && !pg.Html.Contains("Missing template"), "renders " + u);
         }
         Assert(sites.Render("pressroom.kb").Html.Contains("Statement on the loss of Big Bertha"), "release listed");
+        Assert(sites.Render("pressroom.kb").Html.Contains("pressroom.kb/r/" + rel.Id), "past release links to its own page");
+        var full = sites.Render("pressroom.kb/r/" + rel.Id);
+        Assert(full.Title != "Not found" && !full.Html.Contains("{{") && !full.Html.Contains("Missing template"), "release page renders");
+        Assert(full.Html.Contains(Html.Escape(rel.Title)) && rel.Body.Split('\n').Where(x => x.Trim() != "").All(x => full.Html.Contains(Html.Escape(x.Trim()))), "release page shows the whole statement");
+        Assert(sites.Render("pressroom.kb/r/nope").Title == "Not found", "unknown release is not found");
         Assert(sites.Render("gallery.kb/p/" + s.Gallery[0].Id).Html.Contains("kbshot:demo-mun-arrow.jpg"), "photo shown");
         var r = sites.Handle("action:press-type/teaser", null);
         sites.Handle("press-publish", new Dictionary<string, string> { { "title", "Something big is coming" }, { "body", "" } });
