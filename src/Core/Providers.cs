@@ -32,6 +32,48 @@ namespace KerbalNews
         public string Feature = "", ProviderId = "", Model = "";
         /// <summary>For a request no text provider built (a picture): the service it goes to.</summary>
         public string Service = "";
+        /// <summary>The same request without the thinking setting, sent instead if the provider refuses that setting.</summary>
+        public string PlainBody;
+    }
+
+    /// <summary>
+    /// Times every AI request and writes one line for it in the work log (who asked, which model, how long, how it
+    /// ended), so a slow answer can be traced afterwards. Also resends a request once without its thinking setting when
+    /// the provider refuses that setting, and remembers not to send it to that model again.
+    /// </summary>
+    public class TimedTransport : IHttpTransport
+    {
+        readonly IHttpTransport inner;
+        public TimedTransport(IHttpTransport inner) { this.inner = inner; }
+        public IHttpTransport Inner { get { return inner; } }
+
+        public void Send(HttpRequestSpec request, Action<HttpResult> done)
+        {
+            var started = DateTime.UtcNow;
+            inner.Send(request, res =>
+            {
+                double s = (DateTime.UtcNow - started).TotalSeconds;
+                bool ai = request != null && (request.Feature != "" || request.Model != "");
+                if (ai)
+                    try
+                    {
+                        WorkLog.Write("ai", (request.Feature == "" ? "request" : request.Feature) + " | " + (request.ProviderId != "" ? request.ProviderId : request.Service) + " " + request.Model
+                            + " | " + s.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s | "
+                            + (res == null ? "no result" : res.Error != null ? "ERROR " + res.Error : "status " + res.Status)
+                            + " | sent " + (request.Body ?? "").Length + " chars, got " + (res != null && res.Body != null ? res.Body.Length : 0) + " chars, time limit " + request.TimeoutSeconds + " s");
+                    }
+                    catch (Exception) { }
+                if (request != null && request.PlainBody != null && res != null && res.Error == null && res.Status == 400)
+                {
+                    Providers.NoThinkingSetting.Add(request.Model);
+                    WorkLog.Write("ai", request.Model + " refused the thinking setting, sending again without it");
+                    request.Body = request.PlainBody; request.PlainBody = null;
+                    Send(request, done);
+                    return;
+                }
+                done(res);
+            });
+        }
     }
 
     public class HttpResult
@@ -263,6 +305,25 @@ namespace KerbalNews
             return b.Contains("image") || b.Contains("vision") || b.Contains("multimodal") || b.Contains("content type") || b.Contains("image_url");
         }
 
+        /// <summary>Models that answered "bad request" to a thinking setting: it is not sent to them again this session.</summary>
+        public static readonly HashSet<string> NoThinkingSetting = new HashSet<string>();
+
+        /// <summary>
+        /// The lightest thinking a Gemini model takes, or null to leave it alone. Gemini 3 and later take a level ("low" is
+        /// the lowest every one of them accepts); 2.5 Flash takes a budget, and 0 switches its thinking off. 2.5 Pro cannot
+        /// switch it off and older models do not think.
+        /// </summary>
+        public static Dictionary<string, object> GeminiThinking(string model)
+        {
+            string m = (model ?? "").ToLowerInvariant();
+            if (m.StartsWith("models/")) m = m.Substring(7);
+            if (NoThinkingSetting.Contains(model ?? "") || m.Contains("image") || m.Contains("tts")) return null;
+            if (m.StartsWith("gemini-2.5-flash")) return new Dictionary<string, object> { { "thinkingBudget", 0 } };
+            int major;
+            if (m.StartsWith("gemini-") && m.Length > 7 && int.TryParse(m.Substring(7, 1), out major) && major >= 3) return new Dictionary<string, object> { { "thinkingLevel", "low" } };
+            return null;
+        }
+
         public static HttpRequestSpec Build(ProviderPreset p, string baseUrl, string apiKey, string model,
             string system, string user, int maxTokens, bool jsonMode)
         {
@@ -322,6 +383,9 @@ namespace KerbalNews
                     req.Headers["x-goog-api-key"] = apiKey ?? "";
                     var gen = new Dictionary<string, object> { { "maxOutputTokens", Math.Max(maxTokens, 16000) } };
                     if (jsonMode) gen["responseMimeType"] = "application/json";
+                    // Flash models think before they answer unless told otherwise, which can double the wait. Everything the
+                    // mod asks for is checked or computed by the mod itself, so the lightest thinking each model allows is asked for.
+                    var thinking = GeminiThinking(model);
                     var body = new Dictionary<string, object>
                     {
                         { "systemInstruction", new Dictionary<string, object> { { "parts", new List<object> { new Dictionary<string, object> { { "text", system } } } } } },
@@ -331,6 +395,11 @@ namespace KerbalNews
                                 : new List<object> { new Dictionary<string, object> { { "inline_data", new Dictionary<string, object> { { "mime_type", "image/jpeg" }, { "data", b64 } } } }, new Dictionary<string, object> { { "text", user } } } } } } },
                         { "generationConfig", gen },
                     };
+                    if (thinking != null)
+                    {
+                        req.PlainBody = Json.Write(body);
+                        gen["thinkingConfig"] = thinking;
+                    }
                     req.Body = Json.Write(body);
                     break;
                 }

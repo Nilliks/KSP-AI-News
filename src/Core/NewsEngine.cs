@@ -59,7 +59,7 @@ namespace KerbalNews
             Settings = settings;
             // Local model servers get one request at a time and a longer time limit.
             // Every paid request is counted on its way out (see UsageMeter); the meter changes nothing.
-            if (transport != null && !(transport is LocalQueueTransport) && !(transport is UsageMeter)) transport = new UsageMeter(transport, CountUsage);
+            if (transport != null && !(transport is LocalQueueTransport) && !(transport is UsageMeter)) transport = new UsageMeter(new TimedTransport(transport), CountUsage);
             Transport = transport is LocalQueueTransport ? transport : new LocalQueueTransport(transport, () => Settings.LocalRoot, () => Settings.LocalTimeoutSeconds);
             Clock = clock;
             Outlets.IsOn = id => Settings.SiteOn(id);
@@ -351,7 +351,8 @@ namespace KerbalNews
             if (jpeg != null) user += "\nPHOTO: the picture that runs with this story is attached. Writers may describe what it shows where it fits, and commenters may react to it. Also add a top-level field \"photo_look\": two or three plain sentences on what can actually be seen in it.\n";
             var req = Providers.Build(preset, route.BaseUrl, route.Key, model, system, user, Settings.MaxTokens, preset.JsonMode, jpeg);
             req.Feature = "News articles";
-            req.TimeoutSeconds = Settings.TimeoutSeconds;
+            // A whole front page for several outlets is the longest reply the mod asks for: it gets twice the usual time.
+            req.TimeoutSeconds = Math.Max(Settings.TimeoutSeconds * 2, 240);
             Transport.Send(req, res =>
             {
                 // The save may have been reloaded while we waited; only write into a story that still exists.
@@ -654,7 +655,8 @@ namespace KerbalNews
             else { system = Compressor.MemorySystemPrompt(); user = Compressor.MemoryUserPrompt(State, cut, Clock); }
             var req = Providers.Build(preset, route.BaseUrl, route.Key, route.Model, system, user, 2000, preset.JsonMode);
             req.Feature = "News articles";
-            req.TimeoutSeconds = Settings.TimeoutSeconds;
+            // A whole front page for several outlets is the longest reply the mod asks for: it gets twice the usual time.
+            req.TimeoutSeconds = Math.Max(Settings.TimeoutSeconds * 2, 240);
             compressing = true;
             Status = profile ? "Summarizing the agency profile" : "Compressing the news archive";
             double upTo = State.MemoryUpToUT;
