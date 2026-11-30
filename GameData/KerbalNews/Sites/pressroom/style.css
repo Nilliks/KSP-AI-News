@@ -25,3 +25,20 @@ input, textarea { width: 100%; }
 .cov { font-size: 13px; margin-top: 3px; }
 .waiting { font-size: 13px; color: #8a6d00; }
 .setback { background: #fff4e5; color: #6b3d00; padding: 10px 16px; margin: 10px 20px; }
+.rel .open { display: block; color: #1d1d1b; }
+.rel .open .t { font-size: 16px; font-weight: bold; margin-bottom: 2px; color: #1d1d1b; }
+.rel .open:hover .t { color: #1a4f8b; }
+.rel .open .meta { margin-bottom: 4px; }
+.rel .open .more { font-size: 13px; color: #1a4f8b; margin-top: 4px; }
+.rel:hover { background: #f6f9fc; }
+.back { font-size: 14px; margin-bottom: 10px; }
+.release { background: #ffffff; padding: 18px 22px; border-left: 4px solid #1f3b5a; max-width: 900px; }
+.release.incident { border-left: 4px solid #a3201c; }
+.release .kind { font-size: 12px; font-weight: bold; color: #1f3b5a; text-transform: uppercase; letter-spacing: 1px; }
+.release.incident .kind { color: #a3201c; }
+.release h1 { font-size: 26px; margin-top: 2px; margin-bottom: 4px; }
+.release h3 { font-size: 15px; margin-top: 16px; margin-bottom: 6px; }
+.statement { margin-top: 12px; }
+.statement p { font-size: 16px; margin-bottom: 10px; }
+.photo { width: 260px; background: #dde5ee; padding: 4px; }
+.photo .cap { font-size: 12px; color: #3a4654; }
