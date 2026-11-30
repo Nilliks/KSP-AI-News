@@ -143,6 +143,8 @@ namespace KerbalNews.Web
                 .Select(g => (object)new Dictionary<string, object> { { "name", g + "%" }, { "on", State.EngMargin == g }, { "url", "action:eng-margin/" + g } }).ToList();
             var levels = new[] { new[] { "short", "Short" }, new[] { "normal", "Normal" }, new[] { "teach", "Teach me" } }
                 .Select(g => (object)new Dictionary<string, object> { { "name", g[1] }, { "on", State.EngLevel == g[0] }, { "url", "action:eng-level/" + g[0] } }).ToList();
+            var thinks = new[] { new[] { "low", "Light" }, new[] { "medium", "Medium" }, new[] { "high", "Deep" } }
+                .Select(g => (object)new Dictionary<string, object> { { "name", g[1] }, { "on", State.EngThinking == g[0] }, { "url", "action:eng-think/" + g[0] } }).ToList();
             // One row of drop-downs; the open one lists its choices underneath.
             Func<string, string, string, object> menu = (key, label, value) => new Dictionary<string, object> { { "label", label + (value != "" ? ": " + value : "") }, { "open", EngMenu == key }, { "url", "action:eng-menu/" + key } };
             var menus = new List<object>();
@@ -154,7 +156,18 @@ namespace KerbalNews.Web
                 menus.Add(menu("margin", "Margin", State.EngMargin + "%"));
             }
             menus.Add(menu("level", "Answers", State.EngLevel == "short" ? "Short" : State.EngLevel == "teach" ? "Teach me" : "Normal"));
+            menus.Add(menu("think", "Thinking", State.EngThinking == "high" ? "Deep" : State.EngThinking == "medium" ? "Medium" : "Light"));
             m["pickMenus"] = menus;
+            string pickNote = "";
+            if (EngMenu == "think")
+            {
+                AiRoute route = null;
+                try { route = Engine.Settings.Engineer; } catch { }
+                pickNote = route != null && route.Preset != null && !Providers.ThinkingApplies(route.Preset, route.Model)
+                    ? "The team's model (" + route.Model + ") has no thinking setting the mod can reach, so this changes nothing for now. It applies to Gemini, OpenAI and OpenRouter models that reason."
+                    : "How long the team's model thinks before it answers. Light is fastest and cheapest. Deep takes longest and costs the most, for hard questions.";
+            }
+            m["pickNote"] = pickNote;
             // The destination list, a line for each planet with its moons after it.
             var destRows = new List<object>();
             if (EngMenu == "dest" && s != null && s.Home != null)
@@ -167,8 +180,8 @@ namespace KerbalNews.Web
                     destRows.Add(new Dictionary<string, object> { { "head", "" }, { "items", new[] { planet }.Concat(s.Bodies.Where(b2 => b2.Parent == planet.Name).OrderBy(b2 => b2.Sma)).Select(chip).ToList() } });
             }
             m["destRows"] = destRows;
-            m["pickOpen"] = EngMenu == "dest" || EngMenu == "goal" || EngMenu == "trip" || EngMenu == "margin" || EngMenu == "level";
-            m["pickItems"] = EngMenu == "goal" ? goals : EngMenu == "trip" ? trips : EngMenu == "margin" ? margins : EngMenu == "level" ? levels : new List<object>();
+            m["pickOpen"] = EngMenu == "dest" || EngMenu == "goal" || EngMenu == "trip" || EngMenu == "margin" || EngMenu == "level" || EngMenu == "think";
+            m["pickItems"] = EngMenu == "goal" ? goals : EngMenu == "trip" ? trips : EngMenu == "margin" ? margins : EngMenu == "level" ? levels : EngMenu == "think" ? thinks : new List<object>();
         }
 
         /// <summary>Changes one choice of the mission picker and rewrites the mission text. No AI call.</summary>

@@ -31,7 +31,7 @@ namespace KerbalNews
         {
             var preset = route.Preset;
             string model = route.Model;
-            var req = Providers.Build(preset, route.BaseUrl, route.Key, model, system, user, Math.Min(Settings.MaxTokens, maxTokens), preset.JsonMode, jpeg);
+            var req = Providers.Build(preset, route.BaseUrl, route.Key, model, system, user, Math.Min(Settings.MaxTokens, maxTokens), preset.JsonMode, jpeg, feature == "Engineering team" ? State.EngThinking : null);
             req.Feature = feature;
             req.TimeoutSeconds = timeoutSeconds > 0 ? timeoutSeconds : Settings.TimeoutSeconds;
             Transport.Send(req, res =>

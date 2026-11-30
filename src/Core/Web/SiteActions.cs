@@ -202,6 +202,7 @@ namespace KerbalNews.Web
                 case "eng-chat-del": Engine.EngDeleteChat(arg); break;
                 case "eng-tab": EngTab = arg; EngMenu = ""; break;
                 case "eng-menu": EngMenu = EngMenu == arg ? "" : arg; break;
+                case "eng-think": State.EngThinking = Providers.ThinkLevel(arg); EngMenu = ""; break;
                 case "eng-level": if (arg == "short" || arg == "normal" || arg == "teach") State.EngLevel = arg; EngMenu = ""; break;
                 case "eng-saved": { List<string[]> saved = null; int at; try { saved = Engine.EngineeringSaved(); } catch { } if (saved != null && int.TryParse(arg, out at) && at >= 0 && at < saved.Count && Engine.EngOpenSaved(saved[at][2])) EngTab = "overview"; break; }
                 case "eng-live": Engine.EngPinned = null; break;

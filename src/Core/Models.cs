@@ -794,6 +794,8 @@ namespace KerbalNews
         public List<ProvenRocket> EngProven = new List<ProvenRocket>();
         public List<EngPrediction> EngPredictions = new List<EngPrediction>();
         public string EngLevel = "normal";
+        /// <summary>How hard the engineering team's model thinks before it answers: "low", "medium" or "high".</summary>
+        public string EngThinking = "low";
         /// <summary>Contracts the news sparked.</summary>
         public List<TieIn> TieIns = new List<TieIn>();
         /// <summary>KTV news segments, newest last.</summary>
@@ -946,6 +948,7 @@ namespace KerbalNews
             eng.Add("programsPaused", EngProgramsPaused ? "1" : "0");
             eng.Add("margin", EngMargin);
             eng.Add("level", EngLevel);
+            eng.Add("thinking", EngThinking);
             foreach (var x in EngNotes) x.Save(eng.AddNode("NOTE"));
             foreach (var x in EngMeetings) x.Save(eng.AddNode("MEETING"));
             foreach (var x in EngProven) x.Save(eng.AddNode("PROVEN"));
@@ -1077,6 +1080,7 @@ namespace KerbalNews
                 if (int.TryParse(engNode.Get("margin", "10"), out margin) && margin >= 0 && margin <= 100) s.EngMargin = margin;
                 string level = engNode.Get("level", "normal");
                 s.EngLevel = level == "short" || level == "teach" ? level : "normal";
+                s.EngThinking = Providers.ThinkLevel(engNode.Get("thinking", "low"));
                 foreach (var x in engNode.GetNodes("NOTE")) s.EngNotes.Add(EngNote.Load(x));
                 foreach (var x in engNode.GetNodes("MEETING")) s.EngMeetings.Add(EngMeeting.Load(x));
                 foreach (var x in engNode.GetNodes("PROVEN")) s.EngProven.Add(ProvenRocket.Load(x));

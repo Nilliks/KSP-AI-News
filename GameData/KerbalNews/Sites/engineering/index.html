@@ -138,7 +138,7 @@
   </div>{{/chatsOpen}}
   <div class="plan"><div class="sendrow"><span class="meta">Mission</span><input name="mission" value="{{mission}}" placeholder="e.g. land on Minmus and come back"><button class="btn" data-action="eng-plan">Plan</button></div>
   <div class="pick">{{#pickMenus}}<a class="dd{{#open}} open{{/open}}" href="{{url}}">{{label}} <span class="ddm">{{#open}}-{{/open}}{{^open}}+{{/open}}</span></a>{{/pickMenus}}</div>
-  {{#pickOpen}}<div class="ddp">{{#destRows}}<div class="pick">{{#head}}<span class="meta">{{head}}</span>{{/head}}{{#items}}<a class="pk{{#on}} on{{/on}}" href="{{url}}">{{name}}</a>{{/items}}</div>{{/destRows}}{{#pickItems}}<a class="pk{{#on}} on{{/on}}" href="{{url}}">{{name}}</a>{{/pickItems}}</div>{{/pickOpen}}
+  {{#pickOpen}}<div class="ddp">{{#destRows}}<div class="pick">{{#head}}<span class="meta">{{head}}</span>{{/head}}{{#items}}<a class="pk{{#on}} on{{/on}}" href="{{url}}">{{name}}</a>{{/items}}</div>{{/destRows}}{{#pickItems}}<a class="pk{{#on}} on{{/on}}" href="{{url}}">{{name}}</a>{{/pickItems}}{{#pickNote}}<div class="meta">{{pickNote}}</div>{{/pickNote}}</div>{{/pickOpen}}
   {{#hasPlan}}<div class="legs">{{#legs}}<div class="leg{{#short}} bad{{/short}}"><span class="ln">{{name}}</span><span class="ld">{{dv}}</span><span class="ls">{{stages}}</span></div>{{/legs}}
     <div class="leg tot"><span class="ln">Total ({{marginPct}}% margin: {{need}})</span><span class="ld">{{total}}</span><span class="ls">{{verdict}}</span></div></div>{{/hasPlan}}
   {{#planNote}}<p class="meta">{{planNote}}</p>{{/planNote}}</div>
