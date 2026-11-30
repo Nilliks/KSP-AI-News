@@ -210,7 +210,7 @@ namespace KerbalNews.KSP
                 if (e == null || c.Buttons.Count >= MaxButtons) continue;
                 if (!Bool(e, "active") || !Bool(e, flying ? "guiActive" : "guiActiveEditor")) continue;
                 string name = Str(e, "name"), label = Clean(Names.Of(Str(e, "guiName")));
-                if (name == "" || label == "" || WindowButtons.Contains(module + "." + name)) continue;
+                if (name == "" || !label.Any(char.IsLetter) || WindowButtons.Contains(module + "." + name)) continue;
                 if (c.Buttons.Any(x => x.Label == label)) continue;
                 c.Buttons.Add(new CraftAction { Module = module, Name = name, Label = label });
             }
@@ -459,7 +459,46 @@ namespace KerbalNews.KSP
             }
             // A mod's own subclass of a stock module (a heat-loop radiator, a fusion engine): its extra config fields.
             if (kind != "other" && type.Assembly != typeof(PartModule).Assembly) Config(m, c, false);
+            if (type.Assembly != typeof(PartModule).Assembly) try { ConfigCurves(m, c); } catch { }
             return c;
+        }
+
+        /// <summary>
+        /// Curves a mod keeps in a plain field are not copied from the part's definition to the part on the craft (Kerbalism's
+        /// radiator keeps its heat curve that way), so a curve the live module does not hold is read from the part's config.
+        /// </summary>
+        static void ConfigCurves(PartModule m, CraftModule c)
+        {
+            object part = Get(m, "part");
+            object cfg = Get(Get(part, "partInfo"), "partConfig");
+            var modules = Call(cfg, "GetNodes", "MODULE") as IEnumerable;
+            if (modules == null) return;
+            foreach (var node in modules)
+            {
+                if (node == null || Call(node, "GetValue", "name") as string != c.Name) continue;
+                var subs = Call(node, "GetNodes") as IEnumerable;
+                if (subs == null) return;
+                int added = 0;
+                foreach (var sub in subs)
+                {
+                    string name = Str(sub, "name");
+                    if (name == "" || c.Txt.ContainsKey(name) || added >= 4) continue;
+                    var keys = Call(sub, "GetValues", "key") as string[];
+                    if (keys == null || keys.Length == 0) continue;
+                    var pts = new List<string>(); double max = 0;
+                    foreach (var k in keys)
+                    {
+                        var xy = k.Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+                        double x, y;
+                        if (xy.Length < 2 || !double.TryParse(xy[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x) || !double.TryParse(xy[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out y)) continue;
+                        if (pts.Count == 0 || y > max) max = y;
+                        if (pts.Count < 10) pts.Add(x.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ":" + y.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                    if (pts.Count == 0) continue;
+                    c.Txt[name] = string.Join(";", pts.ToArray()); c.Num[name + ".max"] = max; added++;
+                }
+                return;
+            }
         }
 
         // ------------------------------------------------------------ pieces

@@ -241,6 +241,19 @@ namespace KerbalNews.KSP
 
             if (drillAsk && NewsSystem.Settings.CanCallAi)
             {
+                // The saved craft may already be on Platinoid Regolith: put it on water first, as it was when the director asked.
+                if (set.Value.Contains("Platinoid"))
+                {
+                    bool ed; var liveParts = WorkShop.Live(out ed);
+                    int di = sheet.Parts.IndexOf(drill);
+                    string line; Action back;
+                    string water = set.Options.FirstOrDefault(x => x.Contains("Water")) ?? set.Options.First(x => !x.Contains("Platinoid"));
+                    bool? held = null;
+                    try { held = WorkShop.WriteSetting(liveParts[di], set.Module, set.Name, set.Kind, water, true, out line, out back); } catch (Exception e) { line = e.Message; }
+                    Log("  " + tag + "the drill was put on " + water + " before asking: " + line);
+                    yield return new WaitForSeconds(1);
+                    EngineeringCapture.Invalidate();
+                }
                 // In the director's own words, with the real AI.
                 while (eng.EngBusy) yield return new WaitForSeconds(1);
                 eng.EngNewChat();
@@ -280,6 +293,14 @@ namespace KerbalNews.KSP
                 }
             }
 
+            if (drillAsk)
+            {
+                EngineeringCapture.Invalidate();
+                var fresh = EngineeringCapture.Snapshot(); fresh.Sheet.NeedControls();
+                var d2 = fresh.Sheet.Parts.FirstOrDefault(p => p.Title == drill.Title);
+                var s2 = d2 != null ? d2.Settings.FirstOrDefault(x => x.Label == set.Label) : null;
+                if (s2 != null) { drill = d2; set = s2; want = set.Value.Contains("Platinoid") ? "Water" : "Platinoid Regolith"; resBefore = string.Join(", ", drill.Res.Select(r => r.Name + " " + r.Max.ToString("0.#")).ToArray()); }
+            }
             string json = "{\"title\":\"Self-test drill\",\"steps\":[{\"do\":\"set\",\"part\":" + Quote(drill.Title) + ",\"setting\":" + Quote(set.Label) + ",\"value\":" + Quote(want) + "}]}";
             Log("  " + tag + "order: " + json);
             WorkOrder order = null;
@@ -325,11 +346,12 @@ namespace KerbalNews.KSP
             if (sheet == null) { Check(false, tag + "Kerbal X could not be read"); yield break; }
             int withButtons = sheet.Parts.Count(p => p.Buttons.Count > 0);
             Log("  " + tag + withButtons + " parts show buttons, e.g. " + string.Join("; ", sheet.Parts.Where(p => p.Buttons.Count > 0).GroupBy(p => p.Title).Take(8).Select(g => g.Key + ": " + string.Join(", ", g.First().Buttons.Select(b => b.Label).ToArray())).ToArray()));
-            var part = sheet.Parts.FirstOrDefault(p => p.Buttons.Any(b => b.Label == "Disable Staging"));
-            if (part == null) { Check(withButtons > 0, tag + "buttons are read, but Kerbal X shows no \"Disable Staging\" to try a press on"); yield break; }
+            var part = sheet.Parts.FirstOrDefault(p => p.Buttons.Any(b => b.Label.EndsWith("Disable Staging")));
+            if (part == null) { Check(false, tag + "buttons are read, but Kerbal X shows no \"Disable Staging\" to try a press on"); yield break; }
+            string off = part.Buttons.First(b => b.Label.EndsWith("Disable Staging")).Label, on = off.Replace("Disable Staging", "Enable Staging");
             for (int round = 0; round < 2; round++)
             {
-                string label = round == 0 ? "Disable Staging" : "Enable Staging", other = round == 0 ? "Enable Staging" : "Disable Staging";
+                string label = round == 0 ? off : on, other = round == 0 ? on : off;
                 string json = "{\"title\":\"Self-test press\",\"steps\":[{\"do\":\"press\",\"part\":" + Quote(part.Title) + ",\"button\":" + Quote(label) + "}]}";
                 WorkOrder o = null;
                 try { o = eng.EngOrderPropose(json, Planetarium.GetUniversalTime()); } catch (Exception e) { Check(false, tag + "filing the order threw " + e); }
