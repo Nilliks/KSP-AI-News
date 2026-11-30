@@ -18,7 +18,14 @@ namespace KerbalNews.KSP
         public static EngSnapshot Snapshot(bool sheet)
         {
             string was = Crumb.Enter(sheet ? "craft reading" : "flight numbers");
-            try { return SnapshotInner(sheet); } finally { Crumb.Exit(was); }
+            try
+            {
+                var s = SnapshotInner(sheet);
+                // Every craft in the save, for renaming: only with the full reading, never on the flight recorder's samples.
+                if (sheet && s != null) try { FleetNames.Fill(s); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Fleet list: " + e.Message); }
+                return s;
+            }
+            finally { Crumb.Exit(was); }
         }
 
         static EngSnapshot SnapshotInner(bool sheet)

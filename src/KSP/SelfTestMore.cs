@@ -216,6 +216,7 @@ namespace KerbalNews.KSP
                 Log("    reading the craft takes " + ((Time.realtimeSinceStartup - r0) / 5 * 1000).ToString("0.0") + " ms");
             }
             yield return WorkOrderCheck(sys, "vab");
+            yield return RenameCheck(sys, "vab");
             yield return ScriptOrderCheck(sys);
             yield return SwapOrderCheck(sys);
             yield return Go(Sites.EngineeringHost);
@@ -343,6 +344,7 @@ namespace KerbalNews.KSP
             }
 
             yield return WorkOrderCheck(sys, "flight");
+            yield return RenameCheck(sys, "flight");
             yield return NodeOrderCheck(sys);
 
             // What the data costs: it is read every 4 s all flight long.
@@ -509,6 +511,37 @@ namespace KerbalNews.KSP
             yield return new WaitForSeconds(1);
             Check(o.Status == "undone" && !System.IO.File.Exists(file) && Convert.ToString(CraftReader.Get(proc, "bootFile")) == bootBefore, tag + "Undo removes the script and puts the boot file back (" + CraftReader.Get(proc, "bootFile") + ")");
             try { CraftReader.Call(CraftReader.FindType("kOS.Module.kOSProcessor"), "SetBootListDirty"); } catch { }
+        }
+
+        /// <summary>The craft on the bench is renamed by a work order and Undo gives it its old name back.</summary>
+        IEnumerator RenameCheck(NewsSystem sys, string where)
+        {
+            string tag = "work orders (" + where + " names): ";
+            var eng = sys.Engine;
+            EngSnapshot s0 = null;
+            EngineeringCapture.Invalidate();
+            try { s0 = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot threw " + e.Message); }
+            if (s0 == null) yield break;
+            var me = s0.Fleet.FirstOrDefault(v => v.Current);
+            Check(me != null, tag + "the fleet list has the craft on the bench (" + s0.Fleet.Count + " craft: " + string.Join("; ", s0.Fleet.Take(6).Select(v => v.Name + " | " + v.Type + " | " + v.Where).ToArray()) + ")");
+            if (me == null) yield break;
+            const string fresh = "KN Self-Test Name 7";
+            WorkOrder o = null;
+            try { o = eng.EngOrderPropose("{\"title\":\"Self-test names\",\"steps\":[{\"do\":\"rename\",\"craft\":" + Quote(me.Name) + ",\"to\":" + Quote(fresh) + "},{\"do\":\"rename\",\"craft\":\"No Such Craft 123\",\"to\":\"X\"}]}", Planetarium.GetUniversalTime()); }
+            catch (Exception e) { Check(false, tag + "filing the order threw " + e); }
+            if (o == null) { Check(false, tag + "the order was not filed"); yield break; }
+            Check(o.Steps.Count == 2 && o.Steps[0].Ok && !o.Steps[1].Ok, tag + "checked against the save: " + o.Steps[0].Text + (o.Steps[0].Problem != "" ? " NOT POSSIBLE: " + o.Steps[0].Problem : "") + "; the made-up craft is refused (" + o.Steps[1].Problem + ")");
+            yield return Go(Sites.EngineeringHost);
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("eng-order-" + where + "-rename");
+            sys.Sites.Handle("action:eng-order-apply/" + o.Id, null);
+            yield return new WaitForSeconds(1);
+            string game = where == "flight" ? (FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.vesselName : "") : (EditorLogic.fetch != null && EditorLogic.fetch.ship != null ? EditorLogic.fetch.ship.shipName : "");
+            Check(o.Steps[0].Result == "done" && game == fresh && FleetNames.NameOf(me.Id) == fresh, tag + o.Steps[0].Text + " (" + o.Steps[0].Result + "; the game now calls it \"" + game + "\")");
+            sys.Sites.Handle("action:eng-order-undo/" + o.Id, null);
+            yield return new WaitForSeconds(1);
+            game = where == "flight" ? (FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.vesselName : "") : (EditorLogic.fetch != null && EditorLogic.fetch.ship != null ? EditorLogic.fetch.ship.shipName : "");
+            Check(Names.Of(game) == me.Name, tag + "Undo gives the craft its old name back (\"" + Names.Of(game) + "\")");
         }
 
         static string Quote(string s) { return "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }

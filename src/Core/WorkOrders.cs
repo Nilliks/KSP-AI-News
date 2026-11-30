@@ -115,10 +115,10 @@ namespace KerbalNews
     /// </summary>
     public static class WorkOrders
     {
-        public const int MaxSteps = 12, MaxScript = 6000;
+        public const int MaxSteps = 12, MaxScript = 6000, MaxRenames = 80;
         /// <summary>Whether kOS is in the game (set by the game layer at start).</summary>
         public static bool KosInstalled;
-        public static readonly string[] Kinds = { "stage", "group", "set", "program", "unprogram", "node", "swap", "script", "press" };
+        public static readonly string[] Kinds = { "stage", "group", "set", "program", "unprogram", "node", "swap", "script", "press", "rename" };
 
         /// <summary>The game's action groups: its own name, what the director calls it, and the words the team may use for it.</summary>
         static readonly string[][] Groups =
@@ -190,14 +190,18 @@ namespace KerbalNews
         public static WorkOrder Parse(object json, CraftSheet sheet, string craft, string vesselId, string scene, double ut, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null, Func<List<CraftPart>> catalog = null)
         {
             var o = Json.Obj(json);
-            if (o == null || sheet == null) return null;
+            if (o == null || sheet == null && snap == null) return null;
             var steps = Json.Arr(o.ContainsKey("steps") ? o["steps"] : null);
             if (steps == null || steps.Count == 0) return null;
-            var order = new WorkOrder { Id = "w" + Guid.NewGuid().ToString("N").Substring(0, 8), Craft = craft ?? "", VesselId = vesselId ?? "", Scene = scene ?? "", UT = ut, PartCount = sheet.Parts.Count, Title = ResponseParser.Clip(Json.Str(o, "title", "").Trim(), 80) };
-            foreach (var raw in steps.Take(MaxSteps))
+            var order = new WorkOrder { Id = "w" + Guid.NewGuid().ToString("N").Substring(0, 8), Craft = craft ?? "", VesselId = vesselId ?? "", Scene = scene ?? "", UT = ut, PartCount = sheet != null ? sheet.Parts.Count : 0, Title = ResponseParser.Clip(Json.Str(o, "title", "").Trim(), 80) };
+            int others = 0, renames = 0;
+            foreach (var raw in steps)
             {
                 var so = Json.Obj(raw);
                 if (so == null) continue;
+                // A fleet can be renamed in one order: renames have their own, larger limit.
+                bool rename = Norm(Json.Str(so, "do", "")) == "rename";
+                if (rename ? ++renames > MaxRenames : ++others > MaxSteps) continue;
                 var step = new WorkStep();
                 foreach (var kv in so)
                 {
@@ -229,9 +233,12 @@ namespace KerbalNews
             bool known = true;
             try
             {
+                var given = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var step in steps.ToList())
                 {
                     Check(step, sheet, programs, snap, catalog);
+                    // Two craft given the same name in one order: the second is refused, so every craft ends up told apart.
+                    if (step.Do == "rename" && step.Problem == "" && !given.Add(step.Arg("to"))) step.Problem = "an earlier step of this order already gives another craft the name \"" + step.Arg("to") + "\"";
                     if (!step.Ok) continue;
                     if (step.Do == "stage" && step.Yes("new")) StagesAdded++;
                     if (step.Do == "node" && snap != null)
@@ -260,7 +267,9 @@ namespace KerbalNews
         public static void Check(WorkStep step, CraftSheet sheet, IEnumerable<CraftProgram> programs = null, EngSnapshot snap = null, Func<List<CraftPart>> catalog = null)
         {
             step.Problem = ""; step.Text = ""; step.Detail = ""; step.Flag = false; step.Parts.Clear();
-            if (sheet != null) sheet.NeedControls();
+            if (step.Do == "rename") { CheckRename(step, snap); return; }
+            if (sheet == null) { step.Problem = "there is no craft on the bench here: open it in the builder or fly it first"; step.Text = (step.Do == "" ? "Change" : char.ToUpperInvariant(step.Do[0]) + step.Do.Substring(1)) + (step.Arg("part") != "" ? " " + step.Arg("part") : ""); return; }
+            sheet.NeedControls();
             switch (step.Do)
             {
                 case "stage": CheckStage(step, sheet); break;
@@ -347,6 +356,71 @@ namespace KerbalNews
             step.Parts = problem == "" ? parts : new List<int>();
             step.Problem = problem;
         }
+
+        // ------------------------------------------------------------ craft names
+
+        static readonly string[] RenameWords = { "rename", "renam", "naming", "name them", "name it", "name the", "names", "call it", "call them", "call the", "called", "designation", "callsign", "call sign" };
+        /// <summary>Whether the director's words are about what craft are called (so the fleet list is worth its tokens).</summary>
+        public static bool RenameWanted(string question) { string q = Norm(question); return RenameWords.Any(w => q.Contains(w)); }
+
+        /// <summary>What the team needs to rename craft: the step, and every craft in the save with a number to pick it by.</summary>
+        public static string FleetHandbook(EngSnapshot snap)
+        {
+            if (snap == null || snap.Fleet.Count == 0) return "";
+            var sb = new StringBuilder();
+            sb.AppendLine("RENAMING CRAFT. The workshop can rename any craft in the save. Add \"order\": {\"title\": \"...\", \"steps\": [...]} to the JSON with one step per craft: {\"do\": \"rename\", \"id\": <its number on the list below>, \"to\": \"<new name>\"}. Up to " + MaxRenames + " renames in one order. Nothing is renamed until the director presses Apply, and Undo puts the old names back, so write the reply as a proposal. Give every craft a different name. Pick craft by their number, never by guessing: several can share a name. Work out which craft belong together (the same relay network, the same body) from the type, place and orbit shown.");
+            sb.AppendLine("CRAFT IN THE SAVE (number, name, type, where):");
+            int n = 0;
+            foreach (var v in snap.Fleet)
+            {
+                n++;
+                if (sb.Length > 9000) { sb.AppendLine("(" + (snap.Fleet.Count - n + 1) + " more craft not listed)"); break; }
+                sb.AppendLine(n + ". " + v.Name + " | " + v.Type + (v.Where != "" ? " | " + v.Where : "") + (v.Current ? " | THE CRAFT ON THE BENCH NOW" : ""));
+            }
+            return sb.ToString().TrimEnd();
+        }
+
+        static readonly char[] BadNameChars = { '\n', '\r', '\t', '{', '}', '=' };
+
+        /// <summary>A craft given a new name. The craft is found by its number on the fleet list (kept as the game's own id), or by its name when only one has it.</summary>
+        static void CheckRename(WorkStep step, EngSnapshot snap)
+        {
+            string to = step.Arg("to").Trim();
+            if (to == "") to = step.Arg("name").Trim();
+            string said = step.Arg("craft") != "" ? step.Arg("craft") : step.Arg("from");
+            step.Text = "Rename " + (said != "" ? "\"" + said + "\"" : "a craft") + (to != "" ? " to \"" + to + "\"" : "");
+            if (snap == null || snap.Fleet.Count == 0) { step.Problem = "the list of craft in the save could not be read here"; return; }
+            EngVessel v = null;
+            string kept = step.Arg("vesselid");
+            if (kept != "") v = snap.Fleet.FirstOrDefault(x => x.Id == kept);
+            if (v == null && kept != "") { step.Problem = "that craft is no longer in the save" + (said != "" ? " (\"" + said + "\")" : ""); return; }
+            int n;
+            if (v == null && int.TryParse(step.Arg("id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
+            {
+                if (n < 1 || n > snap.Fleet.Count) { step.Problem = "there is no craft number " + n + " on the list (it has " + snap.Fleet.Count + ")"; return; }
+                v = snap.Fleet[n - 1];
+            }
+            if (v == null && said != "")
+            {
+                string want = Norm(said);
+                var named = snap.Fleet.Where(x => Norm(x.Name) == want).ToList();
+                if (named.Count == 0 && (want == "this craft" || want == "current" || want == "this")) named = snap.Fleet.Where(x => x.Current).ToList();
+                if (named.Count == 0) { step.Problem = "no craft in the save is called \"" + said + "\""; return; }
+                if (named.Count > 1) { step.Problem = named.Count + " craft are called \"" + said + "\": pick each by its number on the list"; return; }
+                v = named[0];
+            }
+            if (v == null) { step.Problem = "the step does not say which craft to rename"; return; }
+            step.Args["vesselid"] = v.Id; step.Args["craft"] = v.Name; step.Args.Remove("id");
+            step.Text = "Rename \"" + v.Name + "\" to \"" + to + "\"";
+            step.Detail = Cap1(v.Type) + (v.Where != "" ? ", " + v.Where : "") + (v.Current ? " (the craft on the bench now)" : "") + ".";
+            if (to == "") step.Problem = "no new name was given for \"" + v.Name + "\"";
+            else if (to.Length > 60) step.Problem = "\"" + to + "\" is too long for a craft name (60 characters at most)";
+            else if (to.IndexOfAny(BadNameChars) >= 0) step.Problem = "a craft name cannot hold braces, an equals sign or a line break";
+            else if (to == v.Name) step.Problem = "\"" + v.Name + "\" is already called that";
+            step.Args["to"] = to;
+        }
+
+        static string Cap1(string s) { return string.IsNullOrEmpty(s) ? "Craft" : char.ToUpperInvariant(s[0]) + s.Substring(1); }
 
         public static CraftAction FindButton(CraftPart p, string said)
         {
@@ -659,7 +733,7 @@ namespace KerbalNews
         static readonly string[] ChangeWords =
         {
             "program", "action group", "staging", "restage", "re-stage", "rearrange", "reorder", "move the", "put the", "assign", "set up", "set the", "swap", "replace", "change the", "make the", "bind", "wire", "work order",
-            "toggle", "kos", "script", "automatic", "by itself", "whenever", "come on", "turn on", "turn off", "switch on", "switch off", "limiter", "thrust limit", "gimbal", "authority", "turn down", "turn up", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure", "harvest", "mine ", "drill", "variant", "switch", "convert", "resource", "scale", "press", "button", "mode", "tank", "fill", "empty", "drain",
+            "toggle", "kos", "script", "automatic", "by itself", "whenever", "come on", "turn on", "turn off", "switch on", "switch off", "limiter", "thrust limit", "gimbal", "authority", "turn down", "turn up", "fix the stag", "fix my stag", "can you set", "can you make", "can you put", "can you move", "node", "configure", "harvest", "mine ", "drill", "variant", "switch", "convert", "resource", "scale", "press", "button", "mode", "tank", "fill", "empty", "drain", "rename", "naming",
         };
         static readonly string[] Verbs = { "limit", "set", "lock", "unlock", "put", "move", "make", "turn", "switch", "program", "swap", "replace", "write", "delete", "remove", "add", "assign", "bind", "change", "fix", "reduce", "increase", "lower", "raise", "enable", "disable", "toggle", "deploy", "when", "if", "do", "have", "give", "take", "map", "stage", "restage", "arm", "warn", "show", "automate", "exchange", "tune", "adjust", "cap", "throttle" };
         /// <summary>Whether the director's words ask for a change to the craft (so the menu is worth its tokens).</summary>

@@ -131,6 +131,47 @@ public static class WorkOrderTests
         Assert(WorkOrders.Wanted("can you change the drill to extract Platinoid Regolith?"), "the director's own drill request brings the menu");
     }
 
+    public static void TestTheTeamRenamesCraftAcrossTheSave()
+    {
+        var st = new NewsState();
+        var t = new CoreTests.FakeTransport();
+        t.Responder = r => Reply("{\"replies\":[{\"who\":\"irma\",\"text\":\"Here is the work order.\"}],\"learned\":[\"Naming system: relays are named <body letter>R-<slot>, K for Kerbin, M for the Mun, slots counted from 1 in orbit order, for example KR-1.\"],\"order\":{\"title\":\"Relay names\",\"steps\":[" +
+            "{\"do\":\"rename\",\"id\":1,\"to\":\"KR-1\"},{\"do\":\"rename\",\"id\":2,\"to\":\"KR-2\"},{\"do\":\"rename\",\"id\":3,\"to\":\"KR-2\"},{\"do\":\"rename\",\"craft\":\"Relay Sat\",\"to\":\"KR-9\"},{\"do\":\"rename\",\"craft\":\"Mun Lander\",\"to\":\"Mun Lander\"},{\"do\":\"rename\",\"id\":9,\"to\":\"X\"},{\"do\":\"stage\",\"part\":\"Decoupler\",\"to\":0}]}}");
+        var eng = new NewsEngine(st, CoreTests.OnlineSettings(), t, new SimpleClock(100000));
+        // At the space center: no craft on the bench, four craft in the save, three of them with the same name.
+        var snap = new EngSnapshot { Scene = "spacecenter" };
+        snap.Fleet.Add(new EngVessel { Id = "101", Name = "Relay Sat", Type = "relay", Where = "orbiting Kerbin, 2863 by 2863 km, inclined 0°" });
+        snap.Fleet.Add(new EngVessel { Id = "102", Name = "Relay Sat", Type = "relay", Where = "orbiting Kerbin, 2863 by 2863 km, inclined 0°" });
+        snap.Fleet.Add(new EngVessel { Id = "103", Name = "Relay Sat", Type = "relay", Where = "orbiting Kerbin, 2863 by 2863 km, inclined 0°" });
+        snap.Fleet.Add(new EngVessel { Id = "104", Name = "Mun Lander", Type = "lander", Where = "landed on Mun" });
+        eng.EngineeringData = () => snap;
+        var names = snap.Fleet.ToDictionary(v => v.Id, v => v.Name);
+        eng.EngineeringApply = wo => { foreach (var s in wo.Steps.Where(x => x.Ok)) { names[s.Arg("vesselid")] = s.Arg("to"); s.Result = "done"; } return true; };
+        eng.EngineeringUndo = wo => true;
+        Assert(WorkOrders.RenameWanted("hey rename all the relays to the agreed upon naming system") && !WorkOrders.RenameWanted("how much delta-v do I have?"), "the fleet list goes out when names are the subject");
+        eng.EngSend("rename all the relays to the agreed upon naming system", 100000);
+        Assert(t.Sent.Any(r => r.Body.Contains("RENAMING CRAFT") && r.Body.Contains("1. Relay Sat | relay | orbiting Kerbin") && r.Body.Contains("4. Mun Lander | lander | landed on Mun")), "the team is shown every craft with a number");
+        var o = st.EngOrders.Single();
+        Assert(o.Steps.Count == 7 && o.Steps[0].Ok && o.Steps[0].Text == "Rename \"Relay Sat\" to \"KR-1\"" && o.Steps[0].Arg("vesselid") == "101" && o.Steps[0].Detail.StartsWith("Relay, orbiting Kerbin"), "a craft is picked by its number and kept by the game's id: " + o.Steps[0].Text + " / " + o.Steps[0].Detail + o.Steps[0].Problem);
+        Assert(o.Steps[1].Ok && o.Steps[1].Arg("vesselid") == "102", "the second relay");
+        Assert(o.Steps[2].Problem.Contains("already gives another craft the name \"KR-2\""), "the same name twice in one order is refused: " + o.Steps[2].Problem);
+        Assert(o.Steps[3].Problem.Contains("3 craft are called \"Relay Sat\""), "a name three craft share is not guessed: " + o.Steps[3].Problem);
+        Assert(o.Steps[4].Problem.Contains("already called that") && o.Steps[5].Problem.Contains("no craft number 9"), "no change and a number off the list are refused");
+        Assert(o.Steps[6].Problem.Contains("no craft on the bench"), "a craft change is refused where no craft is open: " + o.Steps[6].Problem);
+        Assert(st.EngNotes.Any(n => n.Kind == "preference" && n.Text.StartsWith("Naming system:") && n.Text.EndsWith("KR-1.")), "the agreed naming system goes on file whole");
+        Assert(eng.EngOrderApply(o.Id, 100001) || o.Status == "applied", "an order of names applies with no craft on the bench: " + o.Status);
+        Assert(names["101"] == "KR-1" && names["102"] == "KR-2" && names["103"] == "Relay Sat" && st.EngChat.Last().Text.StartsWith("Done: 2 craft renamed."), "two renamed, the refused ones untouched: " + st.EngChat.Last().Text);
+        eng.EngOrderUndo(o.Id, 100002);
+        Assert(st.EngChat.Last().Text == "Undone: the old names are back.", "undo says what it did: " + st.EngChat.Last().Text);
+
+        // Many craft in one order.
+        var big = new EngSnapshot { Scene = "tracking" };
+        for (int i = 0; i < 30; i++) big.Fleet.Add(new EngVessel { Id = (200 + i).ToString(), Name = "Probe", Type = "probe" });
+        var steps = string.Join(",", Enumerable.Range(1, 30).Select(i => "{\"do\":\"rename\",\"id\":" + i + ",\"to\":\"P-" + i + "\"}").ToArray());
+        var many = WorkOrders.Parse(Json.Parse("{\"title\":\"All\",\"steps\":[" + steps + "]}"), null, "", "", "tracking", 1, null, big);
+        Assert(many != null && many.Steps.Count == 30 && many.Doable == 30, "thirty renames fit in one order");
+    }
+
     public static void TestAProgramTurnsTheLightsOnBelowThreeHundredFeet()
     {
         var st = new NewsState();

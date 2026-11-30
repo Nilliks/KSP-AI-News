@@ -22,6 +22,16 @@ namespace KerbalNews
     /// What the engineering team can see right now, filled in by the KSP layer: the scene, the active craft
     /// (in flight or being built), its orbit and target, and its stages. Everything the AI says about numbers comes from here.
     /// </summary>
+    /// <summary>A craft in the save, as the team sees it on the fleet list.</summary>
+    public class EngVessel
+    {
+        /// <summary>The game's own lasting id for the craft ("editor" for the design in the builder).</summary>
+        public string Id = "";
+        public string Name = "", Type = "", Where = "";
+        /// <summary>The craft being flown or built now.</summary>
+        public bool Current;
+    }
+
     public class EngSnapshot
     {
         /// <summary>spacecenter, tracking, flight, map, vab or sph.</summary>
@@ -81,6 +91,8 @@ namespace KerbalNews
 
         /// <summary>At the space center or tracking station: one line per active vessel.</summary>
         public List<string> Vessels = new List<string>();
+        /// <summary>Every craft in the save that can be renamed (no debris, flags or asteroids), in a steady order.</summary>
+        public List<EngVessel> Fleet = new List<EngVessel>();
         /// <summary>True when the bodies are the stock Kerbol system (the reference delta-v map only applies then).</summary>
         public bool StockSystem = true;
 
@@ -295,6 +307,7 @@ namespace KerbalNews
             else sb.AppendLine("A planet pack or rescale is installed, so stock delta-v maps do not apply: work from the bodies' real numbers given in the data.");
             sb.AppendLine("Reply with one JSON object only: {\"replies\": [{\"who\": \"linus|wernher|gene|maxwell|irma|mortimer\", \"text\": \"...\"}], \"ask\": {\"question\": \"...\", \"options\": [\"...\", \"...\"]}}. Leave \"ask\" out unless you need an answer from the director before you can advise; when you use it, the reply text should say what you need and why, and options are two to five short likely answers.");
             sb.AppendLine("THE WORKSHOP CAN MAKE CHANGES FOR THE DIRECTOR: staging order, action groups, any slider, switch, list or button in a part's right-click window (add-on settings too: variants, B9 and Kerbalism Configure choices such as what a drill mines or a converter makes, scale, tank contents), like-for-like part swaps in the builder, flight programs, maneuver nodes through MechJeb, and kOS scripts. So when your advice is to change one of those, NEVER tell the director to right-click and do it by hand, and never say it cannot be done before you have seen the WORK ORDERS menu. If the menu is in this prompt, irma writes the work order. If it is not, say what you would change and why, and offer it: use \"ask\" with the question \"Shall I write the work order?\" and the options \"Yes, write the work order\" and \"No, I will do it myself\". Only describe the manual way when the menu shows the workshop really cannot reach that setting, and then say that plainly.");
+            sb.AppendLine("NAMES: the workshop can rename any craft in the save, one or many at once, with a work order. When the director agrees a naming system with you (or changes one), put the WHOLE system in \"learned\" as one entry that starts with \"Naming system:\" (the pattern, what each part of a name means, and an example), so it is on file for next time. When asked to rename craft \"to the agreed naming system\", use the one in TEAM MEMORY; if none is on file, propose one and ask before writing the order.");
             sb.AppendLine("Add \"learned\": [\"...\"] to the JSON only when the director's latest message corrected the team, told you to stop raising something, or stated a lasting fact about how they build or fly (for example \"The director controls craft with MechJeb and does not want probe cores or SAS cores suggested\", \"The director recovers and lands the last booster stage, so extra capacity on it is intended\"). One plain sentence each, at most two, written so that any team member reading it months later knows what not to say. It is filed as the director's preference. Leave it out otherwise.");
             sb.AppendLine("UNLOCKED PARTS is read from the game: it is exactly what the director can build with right now, modded parts included, with what each part does. NEVER ask the director what they have unlocked or which mods they have; you already know. When asked what to fit or which part is best, recommend specific parts by their exact name from that list, with the number that matters (EC/s, kN, Isp, kW, mass, cost), and say how many to fit. Only recommend a part that is on the list. If the list for the kind you need is not shown, say which kind you would look at and give the answer from what is shown.");
             sb.AppendLine("TEAM MEMORY, when given, is what the team has on file from earlier: answers, decisions, meeting minutes, flight results and the director's stated preferences. Use it: do not ask again for something on file, keep to the director's preferences, and say \"as we found last time\" when you lean on it. If the director asks what was said or decided before, answer from it and say plainly when nothing is on file.");
@@ -362,6 +375,12 @@ namespace KerbalNews
                 }
                 string books = ModKnowledge.BooksText(snap.Sheet);
                 if (books != "") sb.AppendLine(books);
+            }
+            // Renaming works from anywhere, with or without a craft on the bench: the fleet list goes out when names are the subject.
+            if (snap != null && WorkOrders.RenameWanted(string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray())))
+            {
+                string fleet = WorkOrders.FleetHandbook(snap);
+                if (fleet != "") sb.AppendLine(fleet);
             }
             var review = EngReview(snap, plan);
             if (review.Count > 0) sb.AppendLine("DESIGN REVIEW (computed from the craft sheet):\n- " + string.Join("\n- ", review.ToArray()));
@@ -630,7 +649,8 @@ namespace KerbalNews
                     foreach (var l in learned.Take(2))
                     {
                         string fact = (l == null ? "" : l.ToString()).Trim();
-                        if (fact.Length >= 12) EngRemember("preference", "", ResponseParser.Clip(fact, 240), ut);
+                        // A naming system has to be kept whole to be followed later.
+                        if (fact.Length >= 12) EngRemember("preference", "", ResponseParser.Clip(fact, fact.ToLowerInvariant().Contains("naming") ? 900 : 240), ut);
                     }
                 // A work order: checked against the craft here, shown as a card under the reply, applied only by the director.
                 var orderJson = Json.Obj(root) != null && Json.Obj(root).ContainsKey("order") ? Json.Obj(root)["order"] : null;
@@ -638,8 +658,8 @@ namespace KerbalNews
                 if (orderJson != null || WorkOrders.Wanted(asked, snap != null && EngInFlight(snap.Scene)))
                     WorkLog.Write("ask", "director: \"" + asked + "\" | craft " + (snap == null ? "none" : snap.Vessel + " (" + snap.Scene + ", " + snap.Parts + " parts)") + " | model " + Settings.Engineer.Model
                         + " | order in the reply: " + (orderJson == null ? "none" : Json.Write(orderJson)) + (orderJson == null ? " | replies: " + ResponseParser.Clip(text ?? "", 600) : ""));
-                if (orderJson != null && (snap == null || snap.Sheet == null)) WorkLog.Write("ask", "the order was dropped: no craft sheet to check it against");
-                if (orderJson != null && snap != null && snap.Sheet != null) EngOrderFile(WorkOrders.Parse(orderJson, snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap), snap, EngineeringCatalog), ut);
+                if (orderJson != null && snap == null) WorkLog.Write("ask", "the order was dropped: nothing to check it against");
+                if (orderJson != null && snap != null) EngOrderFile(WorkOrders.Parse(orderJson, snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap), snap, EngineeringCatalog), ut);
                 // A clarifying question: its likely answers become one-click buttons under the last reply.
                 var ask = Json.Obj(root) != null && Json.Obj(root).ContainsKey("ask") ? Json.Obj(root)["ask"] : null;
                 if (ask != null && Json.Obj(ask) != null)
@@ -698,7 +718,7 @@ namespace KerbalNews
         {
             EngSnapshot snap = null;
             try { snap = EngineeringData(); } catch { }
-            if (snap == null || snap.Sheet == null) return null;
+            if (snap == null) return null;
             var order = WorkOrders.Parse(Json.Parse(json), snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap), snap, EngineeringCatalog);
             EngOrderFile(order, ut);
             return order;
@@ -846,7 +866,9 @@ namespace KerbalNews
             EngSnapshot before = null;
             try { before = EngineeringData(); } catch { }
             try { EngineeringGlow(new List<int>()); } catch { }
-            if (before == null || before.Sheet == null || before.Sheet.Parts.Count != o.PartCount || o.VesselId != "" && before.VesselId != o.VesselId || o.Scene != "" && EngInFlight(before.Scene) != EngInFlight(o.Scene))
+            // An order that only renames craft does not depend on what is on the bench.
+            bool namesOnly = o.Steps.Any(x => x.Ok) && o.Steps.Where(x => x.Ok).All(x => x.Do == "rename");
+            if (before == null || !namesOnly && (before.Sheet == null || before.Sheet.Parts.Count != o.PartCount || o.VesselId != "" && before.VesselId != o.VesselId || o.Scene != "" && EngInFlight(before.Scene) != EngInFlight(o.Scene)))
             {
                 o.Status = "stale";
                 WorkLog.Write("order " + o.Id, "APPLY REFUSED, craft changed: order was for " + o.PartCount + " parts / vessel " + o.VesselId + " / " + o.Scene + ", craft now " + (before == null ? "unreadable" : (before.Sheet == null ? "no sheet" : before.Sheet.Parts.Count + " parts") + " / vessel " + before.VesselId + " / " + before.Scene));
@@ -861,7 +883,7 @@ namespace KerbalNews
                 EngLine("irma", "None of that work order can be done on the craft as it is now: " + string.Join("; ", o.Steps.Where(s => s.Problem != "").Select(s => s.Problem).Distinct().Take(3).ToArray()) + ".", ut);
                 return false;
             }
-            o.Before = EngOrderState(before);
+            o.Before = namesOnly ? "" : EngOrderState(before);
             bool ok = false;
             WorkLog.Order(o, "applying (before: " + o.Before + ")");
             foreach (var s in o.Steps) s.Result = "";
@@ -870,7 +892,7 @@ namespace KerbalNews
             o.Status = "applied"; o.AppliedUT = ut;
             EngSnapshot after = null;
             try { after = EngineeringData(); } catch { }
-            o.After = EngOrderState(after);
+            o.After = namesOnly ? "" : EngOrderState(after);
             o.Warnings.Clear();
             if (after != null && after.Sheet != null)
             {
@@ -880,7 +902,7 @@ namespace KerbalNews
             var done = o.Steps.Where(s => s.Ok && (s.Result == "done" || s.Result.StartsWith("done"))).ToList();
             var failed = o.Steps.Where(s => s.Ok && !(s.Result == "done" || s.Result.StartsWith("done"))).ToList();
             var sb = new StringBuilder();
-            sb.Append(done.Count == 0 ? "The workshop could not make any of the changes." : "Done: " + done.Count + " change" + (done.Count == 1 ? "" : "s") + " applied and checked on the craft.");
+            sb.Append(done.Count == 0 ? "The workshop could not make any of the changes." : namesOnly ? "Done: " + done.Count + " craft renamed." : "Done: " + done.Count + " change" + (done.Count == 1 ? "" : "s") + " applied and checked on the craft.");
             foreach (var s in done.Where(x => x.Result.Length > 5)) sb.Append(" " + s.Text + ": " + s.Result.Substring(4).TrimStart(':', ' ', '(').TrimEnd(')') + ".");
             if (done.Any(x => x.Do == "node") && after != null && after.Node != null)
                 try { foreach (var l in EngNodeCheck(after).Take(3)) sb.Append("\nNode check: " + l.TrimStart('!', ' ')); } catch { }
@@ -909,7 +931,7 @@ namespace KerbalNews
             if (ok) o.Status = "undone";
             WorkLog.Order(o, ok ? "undone" : "UNDO FAILED");
             bool pressed = o.Steps.Any(s => s.Ok && s.Do == "press" && s.Result.StartsWith("done"));
-            EngLine("irma", ok ? (pressed ? "Undone, except the button press: a press cannot be taken back, so press the same or the opposite button if it needs reversing. Everything else on that work order is back as it was." : "Undone: the craft is back as it was before that work order.") : "I could not undo that work order: the record of how the craft was before is gone (the craft was reloaded or changed since). In the builder, Ctrl+Z still steps back.", ut);
+            EngLine("irma", ok ? (pressed ? "Undone, except the button press: a press cannot be taken back, so press the same or the opposite button if it needs reversing. Everything else on that work order is back as it was." : o.Steps.Where(s => s.Ok).All(s => s.Do == "rename") ? "Undone: the old names are back." : "Undone: the craft is back as it was before that work order.") : "I could not undo that work order: the record of how the craft was before is gone (the craft was reloaded or changed since). In the builder, Ctrl+Z still steps back.", ut);
             return ok;
         }
 

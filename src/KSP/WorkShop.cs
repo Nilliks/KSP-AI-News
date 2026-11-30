@@ -179,7 +179,7 @@ namespace KerbalNews.KSP
 
         // ------------------------------------------------------------ apply and undo
 
-        class Undo { public int Parts; public string Scene = ""; public List<Action> Steps = new List<Action>(); public bool Staging; public int RootId; public string BeforeCraft = ""; }
+        class Undo { public bool NamesOnly; public int Parts; public string Scene = ""; public List<Action> Steps = new List<Action>(); public bool Staging; public int RootId; public string BeforeCraft = ""; }
 
         static int RootId(List<Part> parts) { try { return parts != null && parts.Count > 0 && parts[0] != null ? parts[0].GetInstanceID() : 0; } catch { return 0; } }
         static readonly Dictionary<string, Undo> undos = new Dictionary<string, Undo>();
@@ -189,6 +189,33 @@ namespace KerbalNews.KSP
             bool editor;
             var parts = Live(out editor);
             var todo = o.Steps.Where(s => s.Ok && s.Result == "").ToList();
+            // New names for craft anywhere in the save: these need no craft on the bench.
+            var nameUndo = new List<Action>();
+            var renames = todo.Where(s => s.Do == "rename").ToList();
+            if (renames.Count > 0)
+            {
+                WorkLog.Write("workshop", "apply " + o.Id + ": " + renames.Count + " rename(s) in " + HighLogic.LoadedScene);
+                foreach (var s in renames)
+                {
+                    string id = s.Arg("vesselid"), to = s.Arg("to"), was;
+                    try
+                    {
+                        string problem = FleetNames.Rename(id, to, out was);
+                        string now = FleetNames.NameOf(id);
+                        if (problem == "" && now == to) { s.Result = "done"; string old = was; nameUndo.Add(() => { string x; FleetNames.Rename(id, old, out x); }); }
+                        else s.Result = "failed: " + (problem != "" ? problem : "the game still calls it \"" + now + "\"");
+                        WorkLog.Write("workshop", "  craft " + id + ": \"" + was + "\" -> \"" + now + "\" " + s.Result);
+                    }
+                    catch (Exception e) { s.Result = "failed: " + e.Message; WorkLog.Write("workshop", "RENAME THREW: " + e); }
+                }
+                todo = todo.Where(s => s.Do != "rename").ToList();
+                if (todo.Count == 0)
+                {
+                    undos[o.Id] = new Undo { NamesOnly = true, Parts = -1, Scene = HighLogic.LoadedScene.ToString(), Steps = nameUndo };
+                    EngineeringCapture.Invalidate();
+                    return renames.Any(s => s.Result == "done");
+                }
+            }
             if (parts == null) { foreach (var s in todo) s.Result = "no craft is loaded"; WorkLog.Write("workshop", "apply " + o.Id + ": no craft is loaded"); return false; }
             if (parts.Count != o.PartCount)
             {
@@ -197,6 +224,7 @@ namespace KerbalNews.KSP
                 return false;
             }
             var undo = new Undo { Parts = parts.Count, Scene = HighLogic.LoadedScene.ToString() };
+            undo.Steps.AddRange(nameUndo);
             WorkLog.Write("workshop", "apply " + o.Id + " in " + (editor ? "the builder" : "flight") + " on " + parts.Count + " parts. Staging before: " + StagingLine(parts));
             // Swaps reload the craft in the builder, so they go first and everything else works on the reloaded parts.
             var swapSteps = todo.Where(s => s.Do == "swap").ToList();
@@ -239,6 +267,15 @@ namespace KerbalNews.KSP
             bool editor;
             var parts = Live(out editor);
             if (!undos.TryGetValue(o.Id, out u)) { WorkLog.Write("workshop", "undo " + o.Id + ": no record (the game was restarted or the craft reloaded since)"); return false; }
+            if (u.NamesOnly)
+            {
+                int bad = 0;
+                foreach (var step in u.Steps) try { step(); } catch (Exception e) { bad++; WorkLog.Write("workshop", "undo rename threw: " + e.Message); }
+                undos.Remove(o.Id);
+                EngineeringCapture.Invalidate();
+                WorkLog.Write("workshop", "undo " + o.Id + ": " + u.Steps.Count + " name(s) put back" + (bad > 0 ? ", " + bad + " FAILED" : ""));
+                return bad == 0;
+            }
             if (parts != null && editor && u.RootId != 0 && RootId(parts) != u.RootId)
             {
                 WorkLog.Write("workshop", "undo " + o.Id + ": refused, the craft in the builder was reloaded or replaced since the order was applied");
