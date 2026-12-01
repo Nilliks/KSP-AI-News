@@ -272,6 +272,8 @@ namespace KerbalNews
             public List<string> Makers = new List<string>();
             public List<KeyValuePair<CraftPart, CraftModule>> Radiators = new List<KeyValuePair<CraftPart, CraftModule>>();
             public string LimitPart = "";
+            /// <summary>Radiators on this loop that are fitted and counted by the builder but cannot take heat out of it.</summary>
+            public List<CraftPart> Dead = new List<CraftPart>();
             public double Shed(double temp) { return Radiators.Sum(r => RadiatorAt(r.Value, temp)); }
         }
 
@@ -316,7 +318,13 @@ namespace KerbalNews
                 foreach (var m in p.Modules)
                 {
                     if (m.Name == "ModuleSystemHeat") continue;
-                    if (IsLoopRadiator(m)) { loop(LoopOf(p, m)).Radiators.Add(new KeyValuePair<CraftPart, CraftModule>(p, m)); continue; }
+                    if (IsLoopRadiator(m))
+                    {
+                        // Kerbalism's helper module on its own does not cool: the part needs System Heat's radiator module beside it.
+                        if (m.N("helperOnly") > 0 && !p.Modules.Any(x => x != m && x.N("helperOnly") <= 0 && x.Name != "ModuleSystemHeat" && IsLoopRadiator(x))) loop(LoopOf(p, m)).Dead.Add(p);
+                        else if (m.N("helperOnly") <= 0) loop(LoopOf(p, m)).Radiators.Add(new KeyValuePair<CraftPart, CraftModule>(p, m));
+                        continue;
+                    }
                     double kw = m.CurveMax("HeatGeneration");
                     if (kw <= 0) kw = m.Any("systemPower", "SystemPower", "HeatGeneration", "heatGeneration");
                     if (kw <= 0 || !m.Name.StartsWith("Module", StringComparison.Ordinal) && !m.Num.ContainsKey("systemPower") && !m.Num.ContainsKey("SystemPower")) continue;
@@ -340,6 +348,10 @@ namespace KerbalNews
             var unread = sheet.Parts.Where(p => p.Title.IndexOf("radiator", StringComparison.OrdinalIgnoreCase) >= 0 && p.Modules.Any(x => x.Name == "ModuleSystemHeat") && !p.Modules.Any(IsLoopRadiator)).ToList();
             if (unread.Count > 0)
                 r.Add("The check could not read how much heat these radiators shed, so the sums below leave them out: " + string.Join(", ", unread.GroupBy(p => p.Title).Select(t => (t.Count() > 1 ? t.Count() + " × " : "") + t.Key).ToArray()) + ". They ARE on the loop shown above; do not tell the director to change their Loop ID.");
+            var dead = loops.Values.SelectMany(l => l.Dead).ToList();
+            if (dead.Count > 0)
+                r.Add("INSTALL FAULT, not a design fault: " + string.Join(", ", dead.GroupBy(p => p.Title).Select(t => (t.Count() > 1 ? t.Count() + " × " : "") + t.Key).ToArray())
+                    + (dead.Count == 1 ? " has" : " have") + " no working System Heat radiator module. Their radiator module was renamed to \"SystemHeatRadiatorKerbalism\" by the add-on zKerbalismSystemHeat, and this Kerbalism's module of that name only keeps Kerbalism's books: it takes NO heat out of the loop while the craft is being flown, extended or not, whatever the part's window says. They are left out of the sums below. Adding more of the same radiators will not help. The fix is in the game's GameData folder (remove zKerbalismSystemHeat's SystemHeatRadiators.cfg patch, or the whole add-on, so the radiators keep ModuleSystemHeatRadiator); until then keep anything that makes loop heat switched off while flying this craft.", "", true);
             int folded = sheet.Flying ? sheet.Parts.Count(p => p.Deployed == 0 && p.Modules.Any(IsLoopRadiator)) : 0;
             if (folded > 0) r.Add(folded + " loop radiator" + (folded == 1 ? " is" : "s are") + " folded: a folded radiator sheds nothing until it is extended.", "", true);
 
@@ -356,7 +368,7 @@ namespace KerbalNews
                 foreach (var g in l.Makers.GroupBy(x => x)) r.Add(name + ": " + (g.Count() > 1 ? g.Count() + " × " : "") + g.Key);
                 if (l.Radiators.Count == 0)
                 {
-                    r.Add(name + " makes " + N(made + l.Burst) + " kW and has no radiator on it. Add radiators and set them to Loop ID " + l.Id + ".", "", true);
+                    r.Add(name + " makes " + N(made + l.Burst) + " kW and has no " + (l.Dead.Count > 0 ? "working radiator on it (the " + l.Dead.Count + " fitted cannot cool, see INSTALL FAULT above): it will overheat." : "radiator on it. Add radiators and set them to Loop ID " + l.Id + "."), "", true);
                     anyShort = true;
                     continue;
                 }

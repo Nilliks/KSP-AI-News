@@ -397,6 +397,14 @@ namespace KerbalNews.KSP
             c.Staged = StagedKinds.Contains(kind) && (!(staging is bool) || (bool)staging);
             Handler(m, c);
             try { Groups(m, c); } catch { }
+            // Two add-ons each ship a class called SystemHeatRadiatorKerbalism. One is a real System Heat radiator; the other
+            // only keeps Kerbalism's books and takes no heat out of the loop while the craft is being flown.
+            if (name == "SystemHeatRadiatorKerbalism")
+            {
+                bool real = false;
+                for (var t = type.BaseType; t != null && t != typeof(object); t = t.BaseType) if (t.Name == "ModuleSystemHeatRadiator") real = true;
+                if (!real) c.Num["helperOnly"] = 1;
+            }
 
             switch (kind)
             {
