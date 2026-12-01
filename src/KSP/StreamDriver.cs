@@ -52,6 +52,9 @@ namespace KerbalNews.KSP
         bool oldLiftoff;
 
         float nextSample, nextFrame, lastBoom, nextRecTry, nextFlight;
+        /// <summary>How often the stream picture is drawn, and what each frame costs. Kept across FMRS scene loads.</summary>
+        public static readonly StreamPace Pace = new StreamPace();
+        readonly System.Diagnostics.Stopwatch drawClock = new System.Diagnostics.Stopwatch();
         string liftedFor = "";
         readonly System.Random rng = new System.Random();
 
@@ -268,8 +271,17 @@ namespace KerbalNews.KSP
             bool drew = false;
             if (watching && now >= nextFrame)
             {
-                nextFrame = now + 0.33f;
-                try { DrawFrame(eng); drew = true; }
+                nextFrame = (float)Pace.Next(nextFrame, now);
+                try
+                {
+                    drawClock.Reset(); drawClock.Start();
+                    DrawFrame(eng);
+                    drawClock.Stop();
+                    drew = true;
+                    Pace.Drew(drawClock.Elapsed.TotalMilliseconds, now);
+                    string line = Pace.Report(now);
+                    if (line != null) Debug.Log("[KerbalNews] Stream video: " + line + ".");
+                }
                 catch (Exception e) { Debug.LogWarning("[KerbalNews] Stream video: " + e.Message); nextFrame = now + 5; }
             }
             // The replay records the broadcast whether or not anyone has the page open.

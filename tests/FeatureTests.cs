@@ -987,3 +987,52 @@ public static class FeatureTests
         Assert(sent != null && sent.Contains("SPECULATIVE") && sent.Contains("Gael") && sent.Contains("NO such plan"), "the roundup asks for a speculative piece about a modded planet");
     }
 }
+
+public static class StreamPaceTests
+{
+    static void Assert(bool c, string m) { if (!c) throw new Exception("Assertion failed: " + m); }
+
+    public static void TestStreamPictureIsDrawnTwiceAsOftenWhenFramesAreCheap()
+    {
+        var p = new KerbalNews.StreamPace();
+        Assert(p.Fps == 6, "starts at 6 a second");
+        double due = 0, now = 0; int drawn = 0;
+        // A 30 fps game for 60 s, each stream frame costing 6 ms.
+        for (int i = 0; i < 1800; i++)
+        {
+            now = i / 30.0;
+            if (now >= due) { due = p.Next(due, now); p.Drew(6, now); drawn++; }
+        }
+        Assert(drawn >= 356 && drawn <= 361, "6 a second on an even beat, got " + drawn + " in 60 s");
+        Assert(p.Fps == 6, "cheap frames keep the full rate");
+        Assert(p.Report(now) == null || true, "report does not throw");
+    }
+
+    public static void TestStreamPictureGivesFramesBackWhenTheyAreExpensive()
+    {
+        var p = new KerbalNews.StreamPace();
+        for (int i = 0; i < 200; i++) p.Drew(20, i);
+        Assert(Math.Abs(p.Fps - 4.5) < 0.05, "20 ms frames: 3 + 30/20 = 4.5 a second, got " + p.Fps);
+        Assert((p.Fps - 3) * p.CostMs <= 30.001, "extra frames stay within 30 ms a second");
+        for (int i = 0; i < 400; i++) p.Drew(200, i);
+        Assert(p.Fps >= 3 && p.Fps < 3.2, "never below the old 3 a second, got " + p.Fps);
+        // One hitch does not drag the rate down.
+        var q = new KerbalNews.StreamPace();
+        for (int i = 0; i < 100; i++) q.Drew(4, i);
+        q.Drew(5000, 100);
+        Assert(q.Fps == 6, "one slow frame is not the steady cost, got " + q.Fps);
+        // The camera set-up frames are left out.
+        var r = new KerbalNews.StreamPace();
+        r.Drew(400, 0); r.Drew(400, 1); r.Drew(400, 2);
+        Assert(r.Fps == 6 && r.CostMs == 0, "first frames ignored");
+        // A game slower than the stream never queues frames up.
+        double due = 0; int n = 0;
+        for (int i = 0; i < 40; i++) { double now = i * 0.25; if (now >= due) { due = r.Next(due, now); n++; } }
+        Assert(n == 40, "one stream frame per game frame at 4 fps, got " + n);
+        Assert(new KerbalNews.StreamPace().Report(100) == null, "nothing to report before any frame");
+        var s = new KerbalNews.StreamPace();
+        for (int i = 0; i <= 360; i++) s.Drew(5, i / 6.0);
+        string line = s.Report(60);
+        Assert(line != null && line.StartsWith("6.0 frames a second, 5.0 ms a frame, 3.0%"), "report line: " + line);
+    }
+}

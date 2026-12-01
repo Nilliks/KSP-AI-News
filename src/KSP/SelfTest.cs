@@ -634,6 +634,7 @@ namespace KerbalNews.KSP
                 // How the speed fixes behaved in this run (not pass or fail: a short run may not use them all).
                 var br = Browser.Instance;
                 Log("  frame copies: " + FrameGrab.State);
+                Log("  stream video: " + StreamDriver.Pace.Summary);
                 if (br != null) Log("  page refreshes: " + br.SoftSkipped + " skipped (nothing changed), " + br.SoftPatched + " changed words only, " + br.SoftRebuilt + " rebuilt");
                 Log("  pictures: " + Browser.ImagesCached + " decoded in memory (" + (Browser.ImageBytesCached / (1024 * 1024)) + " MB), " + Browser.ImagesFreed + " freed");
             }
