@@ -359,7 +359,7 @@ namespace KerbalNews
 
         // ------------------------------------------------------------ craft names
 
-        static readonly string[] RenameWords = { "rename", "renam", "naming", "name them", "name it", "name the", "names", "call it", "call them", "call the", "called", "designation", "callsign", "call sign" };
+        static readonly string[] RenameWords = { "rename", "renam", "naming", "nameing", "nomenclature", "name them", "name it", "name the", "names", "call it", "call them", "call the", "called", "designation", "callsign", "call sign" };
         /// <summary>Whether the director's words are about what craft are called (so the fleet list is worth its tokens).</summary>
         public static bool RenameWanted(string question) { string q = Norm(question); return RenameWords.Any(w => q.Contains(w)); }
 
