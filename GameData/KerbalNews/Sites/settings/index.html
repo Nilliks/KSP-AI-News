@@ -75,6 +75,9 @@
   {{#worldOn}}<div class="row"><a class="toggle{{#worldFlavor}} on{{/worldFlavor}}" href="action:toggle-world-flavor">Weather, politics and culture</a>
     <a class="toggle{{#worldRivals}} on{{/worldRivals}}" href="action:toggle-world-rivals">Rival programs (Kerbin orbit only)</a></div>{{/worldOn}}
   <p class="hint">News from the world around you, read from your game: asteroids and comets, eclipses, transfer windows, debris coming down, crew milestones, part makers, records, new tech, stations, far-off probes, and Kerbalism space weather. Several stories share one AI call every few days.</p>
+  <label>People posting on Kerddit</label>
+  <div class="providers">{{#forumOpts}}<a class="prov{{#on}} on{{/on}}" href="action:{{action}}">{{label}}</a>{{/forumOpts}}</div>
+  <p class="hint">Members post on their own in both Kerddit communities: wishes, guesses, craft and crew fandom, complaints, rumors, memes, sightings and questions, all based on your save. The posts are written in the same AI call as the background news, so they cost no extra request. Launch megathreads, votes and the sidebar never use the AI.</p>
   <label>Kmail email</label>
   <div class="providers">{{#mailOpts}}<a class="prov{{#on}} on{{/on}}" href="action:{{action}}">{{label}}</a>{{/mailOpts}}</div>
   <p class="hint">One to three emails after a big event, and a letter now and then on quiet days. Story mail is written in the same AI call as the news.</p>

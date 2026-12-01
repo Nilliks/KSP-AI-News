@@ -46,7 +46,7 @@ namespace KerbalNews
                         string q = Arg(args, "query").ToLowerInvariant();
                         var list = State.Forum.Where(t => t.UT <= ut).OrderByDescending(t => t.UT).AsEnumerable();
                         if (q != "") list = list.Where(t => Words(q).Any(w => (t.Title + " " + t.Body).ToLowerInvariant().Contains(w)));
-                        foreach (var t in list.Take(12)) sb.AppendLine(t.Id + " | b/" + t.Board + " | " + t.Author + " | " + t.Title + " | " + t.Comments.Count + " replies");
+                        foreach (var t in list.Take(12)) sb.AppendLine(t.Id + " | " + SubName(t.Sub) + " | " + t.Author + " | " + t.Title + " | " + t.Comments.Count + " replies");
                         return sb.Length == 0 ? "No matching threads." : sb.ToString();
                     }
                     case "finances":

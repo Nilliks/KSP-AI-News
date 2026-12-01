@@ -155,7 +155,7 @@ namespace KerbalNews
         public const string AssistantCommands = @"LOOKUPS (read-only; results come back to you):
 - news {query?, outlet?, limit?}: recent published articles with ids (a12), outlet, date, kind, headline.
 - read {article}: one article (id or words from its headline): body and top comments.
-- forum {query?}: Snackboard threads with ids (t5).
+- forum {query?}: Kerddit threads with ids (t5).
 - finances {}: current funds and recent spending and income.
 - ledger {}: the full paper trail of your past deals, including secret ones and whether they leaked.
 - vessels {}: the agency's tracked craft and whether each is silent.
@@ -178,9 +178,9 @@ ACTIONS:
 - sponsorship {sponsor, amount, terms?}: pitch a company for sponsorship money (income). The answer comes in a day or two.
 - briefing {outlets: [ids], topic, embargo_days?}: embargoed press briefing; stories run when the embargo lifts (some outlets break embargoes).
 - comment {article or thread, text, as: agency|anon, handle?}: post a comment.
-- forum_post {board, title, body, as: agency|anon, handle?}: new Snackboard thread. Boards: general, launches, missions, science, policy, memes, ama.
+- forum_post {board, title, body, as: agency|anon, handle?, community?: agency|space}: new Kerddit thread, in the agency's own community unless community is space (general space talk). Boards (the post's flair): general, launches, missions, science, policy, memes, ama.
 - kerbnet_post {text}: post on the agency's official Kerbnet account.
-- town_hall {title, body, questions?: 3-10}: open a town hall Q&A on Snackboard.
+- town_hall {title, body, questions?: 3-10}: open a town hall Q&A on Kerddit.
 - release_photo {photo, caption?}: make a private gallery photo public.
 - add_lore {text}: add an entry to the lore journal (becomes canon for the press).
 - interview {outlet, kerbal, topic}: give one outlet an exclusive interview with a named kerbal. Rival outlets may grumble.
@@ -189,7 +189,7 @@ ACTIONS:
 - respond {article, stance: deny|no_comment|confirm, statement?}: the agency's official response to a specific story.
 - correction_request {article, details}: politely ask an outlet to correct facts (free, no lawyers).
 - hire_pr_firm {firm?, fee?}: hire a PR firm for 30 days (default fee 25000); releases come out more polished. Spin doctors can become a story.
-- plant_rumor {where: snackboard|kraken, rumor}: secretly spread a fake or distracting rumor. Can be traced back.
+- plant_rumor {where: kerddit|kraken, rumor}: secretly spread a fake or distracting rumor. Can be traced back.
 - fire_spokesperson {name, reason?}: publicly dismiss a spokesperson (a scapegoat after a disaster); severance about 5000.
 - bribe_official {official?, amount, goal}: secretly pay a Planetary Council official for funding or favours. High risk; may pay back a grant.
 - sock_puppets {article or thread, amount, comments?: [texts]}: pay for fake accounts to post supportive comments. Readers may spot them.

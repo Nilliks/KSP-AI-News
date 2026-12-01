@@ -118,10 +118,10 @@ namespace KerbalNews.KSP
             yield return new WaitForSeconds(0.5f);
             br.Act("action:post-thread/anon", new Dictionary<string, string> { { "title", "Self-test thread: who else saw the Big Bertha explosion?" }, { "body", "It rattled my windows." }, { "handle", "selftest_kerbal" } });
             yield return new WaitForSeconds(0.5f);
-            Check(br.CurrentPage != null && br.CurrentPage.Url.Contains("/t/"), "new Snackboard thread opened: " + (br.CurrentPage != null ? br.CurrentPage.Url : "none"));
+            Check(br.CurrentPage != null && br.CurrentPage.Url.Contains("/t/"), "new Kerddit thread opened: " + (br.CurrentPage != null ? br.CurrentPage.Url : "none"));
             sys.Engine.Tick(now + 2, Time.realtimeSinceStartup, true);
             br.Open(br.CurrentPage.Url);
-            yield return Shot("snackboard-new-thread");
+            yield return Shot("kerddit-new-thread");
 
             br.Open("settings.kb");
             yield return new WaitForSeconds(0.3f);
@@ -160,7 +160,7 @@ namespace KerbalNews.KSP
             yield return Shot("settings-bigger-text");
             // Pressing A+ again and again on busy pages once froze the game (text squeezed into zero-width boxes).
             float worst = 0; string worstPage = "";
-            foreach (var u in new[] { "kerbalnews.kb", "engineering.kb", "snackboard.kb", "settings.kb" })
+            foreach (var u in new[] { "kerbalnews.kb", "engineering.kb", "kerddit.kb", "settings.kb" })
             {
                 br.Open(u);
                 yield return null;
@@ -381,7 +381,7 @@ namespace KerbalNews.KSP
             var ov = StreamDriver.Overlay();
             Check(ov != null && ov.Milestones.Count >= 4 && ov.Milestones[0].Done && ov.Clock.StartsWith("T+"), "flight: stats overlay shows the flight" + (ov != null ? " (" + ov.Clock + ", " + ov.Speed + " m/s, " + ov.Altitude + ", " + ov.Stage + ", " + ov.Throttle + ", milestones " + string.Join(" ", ov.Milestones.Select(x => x.Label + (x.Done ? "*" : "")).ToArray()) + ")" : ""));
             var spot = eng.State.Forum.FirstOrDefault(t => t.Image != "");
-            Check(spot != null, "flight: a spotter posted a photo on Snackboard" + (spot != null ? ": " + spot.Title : ""));
+            Check(spot != null, "flight: a spotter posted a photo on Kerddit" + (spot != null ? ": " + spot.Title : ""));
             if (spot != null) { yield return Go(Sites.ForumHost + "/t/" + spot.Id); yield return Shot("flight-spotter-thread"); }
             yield return Go(Sites.GalleryHost);
             yield return Shot("flight-gallery");

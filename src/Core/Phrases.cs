@@ -133,6 +133,8 @@ namespace KerbalNews
 
         // ================================================================== the bank
 
+        static Phrases() { foreach (var kv in KerdditPhrases.Bank) Bank[kv.Key] = kv.Value; }
+
         public static readonly Dictionary<string, string[]> Bank = new Dictionary<string, string[]>
         {
             // ---------------- headlines: one rule per outlet voice and kind of news ----------------
@@ -270,7 +272,7 @@ namespace KerbalNews
             { "s_loss", new[] { "Can't stop thinking about the {vessel} crew. #FlySafe", "Somebody at {agency} needs to answer for this.", "Flags at half mast in my town tonight.", "They knew the risks. Doesn't make it easier.",
                 "Hold the families close today.", "We owe them answers, not a press release.", "Turned the news off. Couldn't watch any more.", "Fly safe, {crew_first}." } },
 
-            // ---------------- Snackboard ----------------
+            // ---------------- Kerddit ----------------
             { "f_title_good", new[] { "{vessel} discussion thread", "Today's launch discussion thread", "{what}! Discuss", "Did anyone else watch {vessel}?", "{vessel}: what's next?", "Rate the {vessel} flight out of 10" } },
             { "f_title_fail", new[] { "What went wrong with {vessel}?", "What went wrong today?", "{vessel} failure megathread", "Theories about {vessel}?" } },
             { "f_title_loss", new[] { "Thread for {vessel}: thinking of the crew", "Thinking of the crew today", "Remembering {crew}" } },

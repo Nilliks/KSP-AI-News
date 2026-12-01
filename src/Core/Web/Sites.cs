@@ -84,6 +84,7 @@ namespace KerbalNews.Web
             host = (slash < 0 ? url : url.Substring(0, slash)).ToLowerInvariant();
             path = slash < 0 ? "" : url.Substring(slash + 1).Trim('/');
             if (host == "" || host == "www." + Home) host = Home;
+            if (host == OldForumHost) host = ForumHost;   // the forum's old address, from before it was renamed
         }
 
         public PageResult Render(string url)
@@ -127,7 +128,7 @@ namespace KerbalNews.Web
                         case "telemetry": return Page(url, "telemetry", "index.html", TelemetryModel(), "Telemetry sharing", false);
                     }
                 }
-                if (host == ForumHost) return Snackboard(url, path, query);
+                if (host == ForumHost) return Kerddit(url, path, query);
                 if (host == PressHost) return PressRoom(url);
                 if (host == GalleryHost) return GalleryPage(url, path);
                 if (host == LiveHost) return LivePage(url, path);
@@ -173,6 +174,8 @@ namespace KerbalNews.Web
             string css = (read("_shared/base.css") ?? "") + "\n" + (read(site + "/style.css") ?? "");
             // Where a slow page spent its time after its data was gathered; the browser adds this to its slow-page line.
             LastPageTiming = "template file " + readMs + " ms, shared bar " + (commonMs - readMs) + " ms, filling the template " + (renderMs - commonMs) + " ms, styles " + (sw.ElapsedMilliseconds - renderMs) + " ms, " + html.Length + " characters";
+            // Saves from before the forum was renamed still hold stories and posts that call it by its old name.
+            if (html.IndexOf("nackboard", StringComparison.Ordinal) >= 0) html = html.Replace("Snackboard", "Kerddit").Replace(OldForumHost, ForumHost);
             return new PageResult { Url = url, Title = title, Html = html, Css = css, Live = live };
         }
 
@@ -182,7 +185,7 @@ namespace KerbalNews.Web
 
         static readonly string[][] NetLinks =
         {
-            new[] { "kmail.kb", "Kmail", "kmail" }, new[] { "kerbnet.kb", "Kerbnet", "kerbnet" }, new[] { "snackboard.kb", "Snackboard", "snackboard" }, new[] { "tracker.kb", "Universe", "tracker" },
+            new[] { "kmail.kb", "Kmail", "kmail" }, new[] { "kerbnet.kb", "Kerbnet", "kerbnet" }, new[] { "kerddit.kb", "Kerddit", "kerddit" }, new[] { "tracker.kb", "Universe", "tracker" },
             new[] { "kerbopedia.kb", "Kerbopedia", "wiki" }, new[] { "telemetry.kb", "Telemetry", "telemetry" }, new[] { "pressroom.kb", "Press room", "pressroom" }, new[] { "gallery.kb", "Gallery", "gallery" },
             new[] { "live.kb", "Live", "live" }, new[] { "agency.kb", "Agency", "agency" }, new[] { "engineering.kb", "Engineering", "engineering" }, new[] { "settings.kb", "Settings", "settings" },
         };
@@ -514,6 +517,7 @@ namespace KerbalNews.Web
             m["retro"] = g.Retrospectives;
             m["worldOpts"] = new List<object> { opt("Off", "usage-world/0", g.WorldNews == 0), opt("A little", "usage-world/1", g.WorldNews == 1), opt("Normal", "usage-world/2", g.WorldNews == 2), opt("Lots", "usage-world/3", g.WorldNews == 3) };
             m["worldOn"] = g.WorldNews > 0;
+            m["forumOpts"] = new List<object> { opt("Off", "usage-forum/0", g.ForumPosts == 0), opt("A little", "usage-forum/1", g.ForumPosts == 1), opt("Normal", "usage-forum/2", g.ForumPosts == 2), opt("Lots", "usage-forum/3", g.ForumPosts >= 3) };
             m["aiAmountOpts"] = new List<object> { opt("Nothing", "ai-amount/0", g.AiAmount == 0), opt("Big news only", "ai-amount/1", g.AiAmount == 1), opt("Most", "ai-amount/2", g.AiAmount == 2), opt("Almost everything", "ai-amount/3", g.AiAmount == 3), opt("Everything", "ai-amount/4", g.AiAmount == 4) };
             m["aiAmountHint"] = g.AiAmount == 0 ? "Templates write all the news, posts, comments, chat, world news, mail and encyclopedia pages."
                 : g.AiAmount == 1 ? "The AI writes major and historic stories. Smaller stories, world news, mail, Kerbopedia, replies and livestream chat use templates."

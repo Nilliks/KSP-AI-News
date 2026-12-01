@@ -11,7 +11,7 @@ namespace KerbalNews.KSP
     /// Press photographers. During launches from the home world, a second viewpoint renders the scene the way someone
     /// on the ground (or in a helicopter or chase plane) would see it: a long lens from kilometres away, a little haze,
     /// a little shake. The player's own view is never moved; the game cameras are borrowed for one frame and put back.
-    /// Pictures go to the save's gallery as public press photos, and the best moments get a Snackboard post.
+    /// Pictures go to the save's gallery as public press photos, and the best moments get a Kerddit post.
     /// </summary>
     [KSPAddon(KSPAddon.Startup.Flight, false)]
     public class PressCamera : MonoBehaviour

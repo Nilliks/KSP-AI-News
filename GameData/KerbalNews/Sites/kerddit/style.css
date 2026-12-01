@@ -1,0 +1,107 @@
+body { background: #dfe6e1; font-family: sans; color: #1c2a24; }
+a { color: #1c2a24; }
+a:hover { color: #0f7a5c; }
+.top { background: #ffffff; padding: 8px 22px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #c9d4cc; }
+.logo { font-size: 27px; font-weight: bold; color: #e8501f; }
+.logo-sub { font-size: 13px; color: #6b7f76; margin-right: 10px; }
+.toplink { font-size: 14px; font-weight: bold; color: #12443a; padding: 4px 10px; background: #edf2ee; }
+.toplink.on { background: #12443a; color: #ffffff; }
+.top .spacer { flex: 1; }
+.newpost { background: #e8501f; color: #ffffff; padding: 6px 14px; font-weight: bold; }
+.newpost:hover { background: #ff6a3a; color: #ffffff; }
+.layout { display: flex; gap: 18px; padding: 14px 22px; }
+.main { flex: 1; max-width: 760px; }
+.side { width: 270px; }
+.boardhead { background: #ffffff; padding: 12px 14px; margin-bottom: 10px; border-left: 4px solid #0f7a5c; }
+.boardhead h1 { font-size: 22px; margin-bottom: 2px; }
+.sorts { display: flex; gap: 8px; margin-bottom: 10px; }
+.sort { padding: 4px 12px; background: #d6e3da; color: #12443a; font-size: 13px; font-weight: bold; }
+.sort.on { background: #12443a; color: #ffffff; }
+.post { display: flex; gap: 10px; background: #ffffff; padding: 10px 12px; margin-bottom: 8px; }
+.post:hover { background: #f6faf7; }
+.votes { width: 44px; text-align: center; font-size: 13px; font-weight: bold; color: #3d5249; }
+.votes a { color: #8aa298; font-size: 15px; }
+.votes a.on { color: #e8501f; }
+.votes a.on.dn { color: #5a6fd8; }
+.votes .neg, .neg { color: #5a6fd8; }
+.ptitle { font-size: 17px; font-weight: bold; }
+.pmeta { font-size: 12px; color: #6b7f76; margin-top: 3px; }
+.pmeta a { color: #0f7a5c; font-weight: bold; }
+.flair { font-size: 11px; padding: 1px 6px; background: #ffd166; color: #12443a; font-weight: bold; }
+.flair.official { background: #12443a; color: #ffd166; }
+.excerpt { font-size: 14px; color: #3d5249; margin-top: 4px; }
+.news { font-size: 12px; margin-top: 4px; }
+.news a { color: #1f6aa5; }
+.box { background: #ffffff; padding: 12px 14px; margin-bottom: 10px; }
+.box h3 { font-size: 15px; margin-bottom: 6px; }
+.board { padding-top: 5px; padding-bottom: 5px; border-bottom: 1px solid #e3ebe5; }
+.board a { font-weight: bold; color: #0f7a5c; }
+.board .about { font-size: 12px; color: #6b7f76; }
+.board.on a { color: #12443a; }
+.thread { background: #ffffff; padding: 14px 16px; margin-bottom: 10px; display: flex; gap: 10px; }
+.thread h1 { font-size: 22px; margin-bottom: 6px; }
+.thread .para { margin-bottom: 8px; }
+.discussion { background: #ffffff; padding: 12px 16px; }
+.amahint { background: #fff4d1; padding: 8px 12px; margin-bottom: 10px; font-size: 14px; }
+.form { background: #ffffff; padding: 14px 16px; }
+.form label { font-weight: bold; font-size: 14px; margin-top: 10px; margin-bottom: 4px; }
+.form input, .form textarea { width: 100%; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 4px 10px; background: #d6e3da; color: #12443a; font-size: 13px; }
+.chip.on { background: #12443a; color: #ffffff; }
+.actions { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+.btn { background: #12443a; color: #ffffff; }
+.btn:hover { background: #0f7a5c; }
+.btn.alt { background: #6b7f76; }
+.btn.gold { background: #ffd166; color: #12443a; }
+.empty { padding: 30px; text-align: center; color: #6b7f76; background: #ffffff; }
+
+.shot { margin-top: 8px; margin-bottom: 8px; }
+.thumb { margin-top: 6px; }
+.flair.town { background: #b3261e; color: #ffffff; }
+
+/* Communities, flair, pinned and moderated posts. */
+.subname { font-weight: bold; color: #1c2a24; }
+.user { color: #6b7f76; font-weight: normal; }
+.pmeta a.user { color: #6b7f76; font-weight: normal; }
+.pmeta a.subname { color: #1c2a24; }
+.uflair { font-size: 11px; padding: 1px 6px; background: #e3ebe5; color: #3d5249; font-weight: normal; }
+.post.pinned { border-left: 4px solid #1f9d55; }
+.post.lowpost .ptitle { color: #7d8a84; }
+.flair.pin { background: #1f9d55; color: #ffffff; }
+.flair.lock { background: #c9a227; color: #ffffff; }
+.flair.award { background: #fff1c2; color: #8a6300; }
+.flair.f-plain { background: #e3ebe5; color: #3d5249; }
+.flair.f-mod { background: #12443a; color: #ffffff; }
+.flair.f-warn { background: #fbe0d6; color: #a23a12; }
+.flair.f-fun { background: #e4e0fb; color: #4a3bb0; }
+.flair.f-dark { background: #2b3230; color: #ffffff; }
+.flair.f-spec { background: #d9ecfb; color: #1f5f93; }
+.flairrow { margin-bottom: 8px; }
+.pfoot { font-size: 12px; color: #6b7f76; margin-top: 6px; font-weight: bold; }
+.pfoot a { color: #6b7f76; }
+.site { font-size: 11px; color: #6b7f76; }
+.box.about { border-top: 30px solid #e8501f; }
+.stats { display: flex; gap: 26px; margin-top: 8px; margin-bottom: 10px; }
+.stats .num { font-size: 17px; font-weight: bold; }
+.stats .lbl { font-size: 12px; color: #6b7f76; }
+.stats .dot { color: #1f9d55; }
+.joinrow { display: flex; }
+.joinbtn { flex: 1; text-align: center; background: #e8501f; color: #ffffff; font-weight: bold; padding: 6px; }
+.joinbtn:hover { background: #ff6a3a; color: #ffffff; }
+.rule { font-size: 13px; padding-top: 4px; padding-bottom: 4px; border-bottom: 1px solid #e3ebe5; color: #3d5249; }
+.reg { font-size: 13px; padding-top: 4px; padding-bottom: 4px; display: flex; gap: 6px; align-items: center; }
+.reg a { font-weight: bold; color: #0f7a5c; }
+.reg .spacer { flex: 1; }
+.karma { font-size: 12px; font-weight: bold; color: #3d5249; }
+.karma.low { color: #5a6fd8; }
+.livelink { color: #c22b1c; font-weight: bold; }
+.lockhint { background: #fdf3cf; padding: 8px 12px; margin-bottom: 10px; font-size: 14px; border-left: 4px solid #c9a227; }
+.userhead { background: #ffffff; padding: 14px 16px; margin-bottom: 10px; display: flex; gap: 14px; align-items: center; }
+.userhead h1 { font-size: 22px; }
+.bigav { width: 56px; height: 56px; background: #e8501f; color: #ffffff; font-size: 26px; padding-top: 12px; }
+.said { background: #ffffff; padding: 10px 12px; margin-bottom: 8px; }
+.comment.low p { color: #8b9590; }
+.comment.low .likes { color: #5a6fd8; font-weight: bold; }
+.comment.gone p { color: #8b9590; font-style: italic; }
+.comment .who a { color: #1c2a24; }

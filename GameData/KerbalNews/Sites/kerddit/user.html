@@ -1,0 +1,10 @@
+<html><body>
+{{> _top}}
+<div class="layout"><div class="main">
+  <div class="userhead"><div class="avatar bigav">{{initial}}</div><div style="flex: 1"><h1>u/{{handle}}</h1>{{#flair}}<span class="uflair">{{flair}}</span>{{/flair}}
+    <p class="meta"><b class="{{#karmaLow}}neg{{/karmaLow}}">{{karma}}</b> karma &middot; {{postCount}} &middot; {{commentCount}}</p></div></div>
+  {{#quiet}}<div class="empty">Nothing posted lately.</div>{{/quiet}}
+  {{#threads}}{{> _post}}{{/threads}}
+  {{#said}}<div class="said{{#low}} lowpost{{/low}}"><p class="pmeta">Commented on <a href="{{url}}">{{title}}</a> &middot; {{date}} &middot; <span class="{{#low}}neg{{/low}}">{{likes}} points</span></p><p class="excerpt">{{text}}</p></div>{{/said}}
+</div>{{> _side}}</div>
+</body></html>

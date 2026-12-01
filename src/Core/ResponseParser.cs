@@ -10,7 +10,7 @@ namespace KerbalNews
         public List<SocialPost> Social = new List<SocialPost>();
         /// <summary>The writer's description of a press photo, when one was asked for.</summary>
         public string ImagePrompt = "";
-        /// <summary>A Snackboard thread about the news, for bigger stories.</summary>
+        /// <summary>A Kerddit thread about the news, for bigger stories.</summary>
         public ForumThread Forum;
         /// <summary>A short KTV broadcast segment written in the same call.</summary>
         public TvSegment Tv;
@@ -222,7 +222,7 @@ namespace KerbalNews
                 {
                     Author = Clip(Clean(Json.Str(c, "author", "kerbal_reader")), 40).TrimStart('@'),
                     Text = Clip(text, 1200),
-                    Likes = (int)Math.Max(0, Json.Num(c, "likes", 1)),
+                    Likes = (int)Math.Max(-9999, Json.Num(c, "likes", 1)),   // a bad take can be voted below zero
                 };
                 string rt = Clean(Json.Str(c, "reply_to", "") ?? "");
                 int n;

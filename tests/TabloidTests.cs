@@ -30,7 +30,7 @@ public static class TabloidTests
         Assert(home.Title.Contains("Daily Kraken") && home.Html.Contains(Sites.ArticleUrl(rumor)), "tabloid front page lists its rumor");
         var thread = s.Forum.First(t => t.Body.Contains("[[" + rumor.Id + "]]"));
         var page = sites.Render(Sites.ForumHost + "/t/" + thread.Id).Html;
-        Assert(page.Contains("href=\"" + Sites.ArticleUrl(rumor) + "\"") && page.Contains("class=\"cite\""), "Snackboard thread links the cited article");
+        Assert(page.Contains("href=\"" + Sites.ArticleUrl(rumor) + "\"") && page.Contains("class=\"cite\""), "Kerddit thread links the cited article");
         Assert(!page.Contains("[["), "no raw citation markers");
         var herald = s.Articles.First(a => a.Comments.Any(c => c.Text.Contains("[[" + rumor.Id + "]]")));
         Assert(sites.Render(Sites.ArticleUrl(herald)).Html.Contains("href=\"" + Sites.ArticleUrl(rumor) + "\""), "comment links the cited article");

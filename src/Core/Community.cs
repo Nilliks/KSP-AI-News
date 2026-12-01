@@ -7,7 +7,7 @@ using System.Text;
 namespace KerbalNews
 {
     /// <summary>
-    /// The player's side of the conversation: comments and Snackboard posts as the agency or anonymously,
+    /// The player's side of the conversation: comments and Kerddit posts as the agency or anonymously,
     /// the community's reactions to them, ask-me-anything threads, and press photos.
     /// </summary>
     public partial class NewsEngine
@@ -24,12 +24,14 @@ namespace KerbalNews
 
         // ------------------------------------------------------------ posting
 
-        /// <summary>Adds the player's comment to an article ("a:id") or Snackboard thread ("t:id") and asks the community to react.</summary>
+        /// <summary>Adds the player's comment to an article ("a:id") or Kerddit thread ("t:id") and asks the community to react.</summary>
         public Comment PlayerComment(string target, string text, bool asAgency, string handle, string replyTo, double ut)
         {
             text = (text ?? "").Trim();
             var list = CommentsOf(target);
             if (text == "" || list == null) return null;
+            var locked = ThreadOf(target);
+            if (locked != null && locked.Locked) return null;   // the moderators closed it
             EnsureIds(list);
             var c = new Comment
             {
@@ -43,8 +45,8 @@ namespace KerbalNews
             return c;
         }
 
-        /// <summary>Starts a Snackboard thread. An AMA asks the community for that many questions for the player to answer.</summary>
-        public ForumThread PlayerThread(string board, string title, string body, bool asAgency, string handle, bool ama, int questions, double ut)
+        /// <summary>Starts a Kerddit thread. An AMA asks the community for that many questions for the player to answer.</summary>
+        public ForumThread PlayerThread(string board, string title, string body, bool asAgency, string handle, bool ama, int questions, double ut, string sub = SubAgency)
         {
             title = (title ?? "").Trim();
             if (title == "") return null;
@@ -53,7 +55,7 @@ namespace KerbalNews
             {
                 Id = State.NewId("t"), Board = board, Title = ResponseParser.Clip(title, 200), Body = ResponseParser.Clip((body ?? "").Trim(), 4000),
                 Author = asAgency ? AgencyName : AnonName(handle), UT = ut, Player = true, Agency = asAgency, Score = 1, Vote = 1,
-                Kind = ama ? "ama" : "post",
+                Kind = ama ? "ama" : "post", Sub = sub == SubSpace ? SubSpace : SubAgency,
             };
             State.Forum.Add(t);
             Queue(new CommunityJob { Target = "t:" + t.Id, Mode = ama ? "ama" : "react", Count = ama ? Math.Max(1, Math.Min(20, questions)) : ReplyCount("t:" + t.Id, asAgency), UT = ut });

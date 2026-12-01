@@ -1,0 +1,8 @@
+<div class="post{{#pinned}} pinned{{/pinned}}{{#low}} lowpost{{/low}}"><div class="votes"><a class="{{#up}}on{{/up}}" href="{{upUrl}}">&#9650;</a><div class="{{#low}}neg{{/low}}">{{score}}</div><a class="{{#down}}on dn{{/down}}" href="{{downUrl}}">&#9660;</a></div>
+  <div style="flex: 1"><div class="pmeta"><a class="subname" href="{{subUrl}}">{{sub}}</a> &middot; Posted by {{#authorUrl}}<a class="user" href="{{authorUrl}}">u/{{author}}</a>{{/authorUrl}}{{^authorUrl}}u/{{author}}{{/authorUrl}}{{#authorFlair}} <span class="uflair">{{authorFlair}}</span>{{/authorFlair}} &middot; {{date}}</div>
+    <a class="ptitle" href="{{url}}">{{title}}</a> {{#pinned}}<span class="flair pin">PINNED</span> {{/pinned}}<span class="flair {{flairClass}}">{{flair}}</span>{{#agency}} <span class="flair official">OFFICIAL</span>{{/agency}}{{#locked}} <span class="flair lock">LOCKED</span>{{/locked}}{{#awards}} <span class="flair award">{{awardText}}</span>{{/awards}}
+    {{#image}}<img class="thumb" src="{{image}}" style="width: 240px; aspect-ratio: 16/9">{{/image}}
+    {{#excerpt}}<p class="excerpt">{{excerpt}}</p>{{/excerpt}}
+    {{#news}}<p class="news">{{#newsSite}}<span class="site">{{newsSite}}</span> {{/newsSite}}{{^newsSite}}In the news: {{/newsSite}}<a href="{{newsUrl}}">{{news}}</a></p>{{/news}}
+    <div class="pfoot"><a href="{{url}}">{{commentsText}}</a> &middot; {{ratio}}% upvoted</div>
+  </div></div>

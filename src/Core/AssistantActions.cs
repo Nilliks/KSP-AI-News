@@ -86,10 +86,10 @@ namespace KerbalNews
                     case "forum_post":
                     {
                         bool official = Arg(a, "as", "agency") != "anon";
-                        var t = PlayerThread(Arg(a, "board", "general"), Arg(a, "title"), Arg(a, "body"), official, Arg(a, "handle"), false, 0, ut);
+                        var t = PlayerThread(Arg(a, "board", "general"), Arg(a, "title"), Arg(a, "body"), official, Arg(a, "handle"), false, 0, ut, Arg(a, "community", "agency").ToLowerInvariant().Contains("space") ? SubSpace : SubAgency);
                         if (t == null) return "The thread needed a title, so nothing was posted.";
-                        if (!official) Log("post", "Anonymous Snackboard thread: " + t.Title, 0, true, ut, 0.01);
-                        return "Started the Snackboard thread \"" + t.Title + "\" in b/" + t.Board + ".";
+                        if (!official) Log("post", "Anonymous Kerddit thread: " + t.Title, 0, true, ut, 0.01);
+                        return "Started the Kerddit thread \"" + t.Title + "\" in " + SubName(t.Sub) + ".";
                     }
                     case "kerbnet_post":
                     {
@@ -101,7 +101,7 @@ namespace KerbalNews
                     case "town_hall":
                     {
                         var t = TownHall(Arg(a, "title", "Town hall with the director"), Arg(a, "body"), Math.Max(3, Math.Min(10, (int)ArgNum(a, "questions", 5))), ut);
-                        return t == null ? "Couldn't open the town hall." : "Opened the town hall \"" + t.Title + "\" on Snackboard.";
+                        return t == null ? "Couldn't open the town hall." : "Opened the town hall \"" + t.Title + "\" on Kerddit.";
                     }
                     case "release_photo":
                     {
@@ -455,8 +455,8 @@ namespace KerbalNews
         {
             string rumor = ResponseParser.Clip(Arg(a, "rumor"), 800);
             if (rumor == "") return "I need the rumor to spread.";
-            string where = Arg(a, "where", "snackboard").ToLowerInvariant();
-            var d = Log("rumor", "Planted a rumor" + (where.Contains("kraken") ? " with the Kraken" : " on Snackboard") + ": " + ResponseParser.Clip(rumor, 80), 0, true, ut, 0.025, 30);
+            string where = Arg(a, "where", "kerddit").ToLowerInvariant();
+            var d = Log("rumor", "Planted a rumor" + (where.Contains("kraken") ? " with the Kraken" : " on Kerddit") + ": " + ResponseParser.Clip(rumor, 80), 0, true, ut, 0.025, 30);
             d.Detail = rumor;
             if (where.Contains("kraken") || where.Contains("tabloid"))
             {
@@ -465,12 +465,12 @@ namespace KerbalNews
             }
             else
             {
-                d.Target = "snackboard";
+                d.Target = "kerddit";
                 var handles = new[] { "totally_not_ksc", "orbit_watcher_99", "pad_rat_insider", "quiet_engineer", "munshot_mike" };
                 var t = PlayerThread("general", ResponseParser.Clip(rumor.Split('.')[0], 100), rumor, false, handles[dealRng.Next(handles.Length)], false, 0, ut);
                 if (t != null) d.ArticleId = t.Id;
             }
-            return "The rumor is out" + (d.Target == "kraken" ? " via the Kraken." : " on Snackboard under a throwaway account.") + " If anyone traces it, it'll look bad.";
+            return "The rumor is out" + (d.Target == "kraken" ? " via the Kraken." : " on Kerddit under a throwaway account.") + " If anyone traces it, it'll look bad.";
         }
 
         string FireSpokesperson(Dictionary<string, object> a, double ut)
@@ -559,9 +559,9 @@ namespace KerbalNews
                     if (c.Player && (c.Id == target || c.Text.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0)) { found = c; where = Outlets.NameOf(art.Outlet); }
             foreach (var t in State.Forum)
             {
-                if (t.Player && (t.Id == target || t.Title.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0)) { foundThread = t; where = "Snackboard"; }
+                if (t.Player && (t.Id == target || t.Title.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0)) { foundThread = t; where = "Kerddit"; }
                 foreach (var c in t.Comments)
-                    if (c.Player && (c.Id == target || c.Text.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0)) { found = c; where = "Snackboard"; }
+                    if (c.Player && (c.Id == target || c.Text.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0)) { found = c; where = "Kerddit"; }
             }
             if (found == null && foundThread == null) return "I couldn't find one of our posts matching that.";
             string old = found != null ? found.Text : foundThread.Title + ": " + foundThread.Body;

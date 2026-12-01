@@ -148,6 +148,13 @@ namespace KerbalNews.Web
                     SaveSettings();
                     break;
                 }
+                case "usage-forum":
+                {
+                    int w;
+                    if (int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out w)) g.ForumPosts = Math.Max(0, Math.Min(3, w));
+                    SaveSettings();
+                    break;
+                }
                 case "usage-world":
                 {
                     int w;

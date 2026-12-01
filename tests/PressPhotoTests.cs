@@ -22,7 +22,7 @@ public static class PressPhotoTests
         var pad = eng.AddPressShot("press-pad.jpg", 50, "v1", "Big Bertha", "Kerbin", "PRELAUNCH", "pad", "Gus Kerman for Kerbin Daily Herald, 1200 mm from the bay causeway, about 3.2 km away");
         Assert(pad.Public && pad.IsPress && pad.Caption.Contains("launch pad"), "press shot is public with a caption");
         var thread = s.Forum.FirstOrDefault(t => t.Image == "press-pad.jpg");
-        Assert(thread != null && thread.Title.Contains("isn't saying"), "a spotter posts the silent craft on Snackboard");
+        Assert(thread != null && thread.Title.Contains("isn't saying"), "a spotter posts the silent craft on Kerddit");
         Assert(s.CommunityJobs.Any(j => j.Target == "t:" + thread.Id), "the post draws replies");
         eng.AddPressShot("press-pad2.jpg", 60, "v1", "Big Bertha", "Kerbin", "PRELAUNCH", "pad", "x");
         Assert(s.Forum.Count(t => t.Image != "") == 1, "one spotter post per moment");

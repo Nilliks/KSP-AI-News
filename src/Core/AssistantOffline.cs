@@ -20,7 +20,7 @@ namespace KerbalNews
             "- post: <text>: post on the agency's Kerbnet account\n" +
             "- donate <amount> to <who>: give money (add \"publicly\" to announce it)\n" +
             "- leak to <outlet>: <information>: tip off one outlet anonymously\n" +
-            "- town hall: <title>: open a town hall Q&A on Snackboard\n" +
+            "- town hall: <title>: open a town hall Q&A on Kerddit\n" +
             "Turn the AI on in Settings and I can do anything you ask in plain words.";
 
         static readonly string[] OfflineLookups = { "news", "finances", "ledger", "mood", "crew", "mail", "vessels", "outlets", "reporters", "orders", "lore", "gallery", "forum", "wiki" };
