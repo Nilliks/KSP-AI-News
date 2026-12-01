@@ -161,7 +161,7 @@ namespace KerbalNews.KSP
         public bool Showing { get { return visible && !minimized; } }
         public bool Minimized { get { return visible && minimized; } }
         public string Url { get { return url; } }
-        void MarkDirty() { dirty = true; }
+        void MarkDirty() { dirty = true; arrived = true; }
 
         void AddButton()
         {
@@ -254,9 +254,12 @@ namespace KerbalNews.KSP
             bool pressing = Input.GetMouseButton(0);
             // A page refreshing itself (news arrived, a live page's clock) is a soft redraw: it is only torn down and rebuilt
             // when its shape changed. Anything the player did (navigate, resize, zoom) is a full one.
-            if (dirty && !typing && !pressing && !SpellMenuOpen) { dirty = false; softRender = true; }
+            // The caret being in a chat box must not hold an answer back: the box keeps the keyboard after a send. Redraws
+            // that are only a page's clock (the stream, live craft data) still wait until the player stops typing.
+            LiveRefocus();
+            if (dirty && (!typing || arrived && CanRedrawWhileTyping()) && !pressing && !SpellMenuOpen) { dirty = false; arrived = false; softRender = true; }
             if (wantRender && width > 10) { wantRender = false; softRender = false; Render(true); }
-            else if (softRender && width > 10) { softRender = false; Render(true, false, true, true); }
+            else if (softRender && width > 10) { softRender = false; SoftRenderKeepingCaret(); }
             LoadWaitingImages();
 
             foreach (var f in fields.Values.Concat(chromeFields)) ResetFieldScroll(f);
