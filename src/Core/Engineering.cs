@@ -307,6 +307,7 @@ namespace KerbalNews
             else sb.AppendLine("A planet pack or rescale is installed, so stock delta-v maps do not apply: work from the bodies' real numbers given in the data.");
             sb.AppendLine("Reply with one JSON object only: {\"replies\": [{\"who\": \"linus|wernher|gene|maxwell|irma|mortimer\", \"text\": \"...\"}], \"ask\": {\"question\": \"...\", \"options\": [\"...\", \"...\"]}}. Leave \"ask\" out unless you need an answer from the director before you can advise; when you use it, the reply text should say what you need and why, and options are two to five short likely answers.");
             sb.AppendLine("THE WORKSHOP CAN MAKE CHANGES FOR THE DIRECTOR: staging order, action groups, any slider, switch, list or button in a part's right-click window (add-on settings too: variants, B9 and Kerbalism Configure choices such as what a drill mines or a converter makes, scale, tank contents), like-for-like part swaps in the builder, flight programs, maneuver nodes through MechJeb, and kOS scripts. So when your advice is to change one of those, NEVER tell the director to right-click and do it by hand, and never say it cannot be done before you have seen the WORK ORDERS menu. If the menu is in this prompt, irma writes the work order. If it is not, say what you would change and why, and offer it: use \"ask\" with the question \"Shall I write the work order?\" and the options \"Yes, write the work order\" and \"No, I will do it myself\". Only describe the manual way when the menu shows the workshop really cannot reach that setting, and then say that plainly.");
+            sb.AppendLine("NOTHING IS CHANGED UNTIL THE DIRECTOR PRESSES APPLY. You change things only by putting an \"order\" object in your JSON; the director then sees a card and presses Apply, and the workshop reports \"Done\" in the conversation. So NEVER say that something has been renamed, set, switched, staged, submitted or done unless the conversation already shows the workshop's \"Done\" line for it. When you write an order, say \"here is the work order, press Apply\". If the step you need is not in a menu in this prompt, do not pretend: say you could not write the order this time and ask the director to ask again in plain words.");
             sb.AppendLine("NAMES: the workshop can rename any craft in the save, one or many at once, with a work order. When the director agrees a naming system with you (or changes one), put the WHOLE system in \"learned\" as one entry that starts with \"Naming system:\" (the pattern, what each part of a name means, and an example), so it is on file for next time. When asked to rename craft \"to the agreed naming system\", use the one in TEAM MEMORY; if none is on file, propose one and ask before writing the order.");
             sb.AppendLine("Add \"learned\": [\"...\"] to the JSON only when the director's latest message corrected the team, told you to stop raising something, or stated a lasting fact about how they build or fly (for example \"The director controls craft with MechJeb and does not want probe cores or SAS cores suggested\", \"The director recovers and lands the last booster stage, so extra capacity on it is intended\"). One plain sentence each, at most two, written so that any team member reading it months later knows what not to say. It is filed as the director's preference. Leave it out otherwise.");
             sb.AppendLine("UNLOCKED PARTS is read from the game: it is exactly what the director can build with right now, modded parts included, with what each part does. NEVER ask the director what they have unlocked or which mods they have; you already know. When asked what to fit or which part is best, recommend specific parts by their exact name from that list, with the number that matters (EC/s, kN, Isp, kW, mass, cost), and say how many to fit. Only recommend a part that is on the list. If the list for the kind you need is not shown, say which kind you would look at and give the answer from what is shown.");
@@ -340,6 +341,11 @@ namespace KerbalNews
             string question = State.EngChat.Where(m => m.Role == "player").Select(m => m.Text).LastOrDefault() ?? "";
             // The parts the question is about: the one before it counts too, so a short follow-up keeps its list.
             var lastTwo = State.EngChat.Where(m => m.Role == "player").Select(m => m.Text).ToList();
+            // "Yes, write the work order" says nothing about what the order is for: when the director's latest message is a
+            // short answer, what the team just proposed counts as part of the request too.
+            string lastSaid = lastTwo.LastOrDefault() ?? "";
+            if (lastSaid.Length <= 60)
+                lastTwo.Insert(Math.Max(0, lastTwo.Count - 1), string.Join(" ", State.EngChat.Skip(Math.Max(0, State.EngChat.Count - 5)).Where(m => m.Role != "player").Select(m => m.Text).ToArray()));
             string partsText = EngPartsText(string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()), 120);
             if (partsText != "") sb.AppendLine(partsText);
             if (snap != null && snap.Sheet != null && snap.Sheet.Parts.Count > 0)
@@ -659,7 +665,16 @@ namespace KerbalNews
                     WorkLog.Write("ask", "director: \"" + asked + "\" | craft " + (snap == null ? "none" : snap.Vessel + " (" + snap.Scene + ", " + snap.Parts + " parts)") + " | model " + Settings.Engineer.Model
                         + " | order in the reply: " + (orderJson == null ? "none" : Json.Write(orderJson)) + (orderJson == null ? " | replies: " + ResponseParser.Clip(text ?? "", 600) : ""));
                 if (orderJson != null && snap == null) WorkLog.Write("ask", "the order was dropped: nothing to check it against");
+                // The director asked for the order and none came, or none of it could be read: say so, whatever the team claimed.
+                bool wantedOrder = asked.ToLowerInvariant().Contains("work order") && !asked.ToLowerInvariant().StartsWith("no");
+                var orderBefore = State.EngOrders.LastOrDefault();
                 if (orderJson != null && snap != null) EngOrderFile(WorkOrders.Parse(orderJson, snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap), snap, EngineeringCatalog), ut);
+                if (wantedOrder && State.EngOrders.LastOrDefault() == orderBefore)
+                {
+                    WorkLog.Write("ask", "the director asked for a work order and the reply carried none that could be used");
+                    EngLine("irma", "Correction: no work order came out of that answer, so nothing has been changed yet. Ask me once more, for example \"write the work order to rename the relays\", and the card with the Apply button will appear here.", ut);
+                    RaiseCommunity();
+                }
                 // A clarifying question: its likely answers become one-click buttons under the last reply.
                 var ask = Json.Obj(root) != null && Json.Obj(root).ContainsKey("ask") ? Json.Obj(root)["ask"] : null;
                 if (ask != null && Json.Obj(ask) != null)

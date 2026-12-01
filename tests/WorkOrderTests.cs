@@ -172,6 +172,30 @@ public static class WorkOrderTests
         Assert(many != null && many.Steps.Count == 30 && many.Doable == 30, "thirty renames fit in one order");
     }
 
+    public static void TestAYesToARenameOfferGetsTheFleetListAndNoFalseDone()
+    {
+        // The director's own conversation: a naming pattern typed bare, then the one-click "Yes, write the work order".
+        var st = new NewsState();
+        var t = new CoreTests.FakeTransport();
+        t.Responder = r => Reply("{\"replies\":[{\"who\":\"irma\",\"text\":\"Shall I go ahead and write the workshop order to rename them to Mun Commsat-1 through Mun Commsat-6?\"}],\"ask\":{\"question\":\"Shall I write the work order?\",\"options\":[\"Yes, write the work order\",\"No\"]}}");
+        var eng = new NewsEngine(st, CoreTests.OnlineSettings(), t, new SimpleClock(100000));
+        var snap = new EngSnapshot { Scene = "tracking" };
+        for (int i = 0; i < 7; i++) snap.Fleet.Add(new EngVessel { Id = (300 + i).ToString(), Name = "Delta 10 relay sat setup Relay", Type = "relay", Where = i == 0 ? "orbiting Kerbin" : "orbiting Mun" });
+        eng.EngineeringData = () => snap;
+        eng.EngSend("[Body] Commsat-[ID] (e.g. Mun Commsat-1)", 100000);
+        // The model claims it is done and sends no order.
+        t.Responder = r => Reply("{\"replies\":[{\"who\":\"irma\",\"text\":\"Work order submitted! The active relays have been renamed.\"}]}");
+        eng.EngSend("Yes, write the work order", 100010);
+        var sent = t.Sent.Last().Body;
+        Assert(sent.Contains("RENAMING CRAFT") && sent.Contains("7. Delta 10 relay sat setup Relay"), "a bare yes still gets the fleet list, because the team's offer was about names");
+        Assert(sent.Contains("NOTHING IS CHANGED UNTIL THE DIRECTOR PRESSES APPLY"), "the team is told it cannot claim a change");
+        Assert(st.EngOrders.Count == 0 && st.EngChat.Last().Text.StartsWith("Correction: no work order came out of that answer"), "a claimed rename with no order is corrected: " + st.EngChat.Last().Text);
+        // And when the order does come, no correction.
+        t.Responder = r => Reply("{\"replies\":[{\"who\":\"irma\",\"text\":\"Here is the work order, press Apply.\"}],\"order\":{\"title\":\"Relay names\",\"steps\":[{\"do\":\"rename\",\"id\":1,\"to\":\"Kerbin Commsat-1\"},{\"do\":\"rename\",\"id\":2,\"to\":\"Mun Commsat-1\"}]}}");
+        eng.EngSend("Yes, write the work order", 100020);
+        Assert(st.EngOrders.Count == 1 && st.EngOrders[0].Doable == 2 && !st.EngChat.Last().Text.StartsWith("Correction"), "the order arrives as a card: " + st.EngChat.Last().Text);
+    }
+
     public static void TestAProgramTurnsTheLightsOnBelowThreeHundredFeet()
     {
         var st = new NewsState();
