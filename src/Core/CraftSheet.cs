@@ -80,6 +80,9 @@ namespace KerbalNews
         public List<CraftSetting> Settings = new List<CraftSetting>();
         /// <summary>The buttons in the part's right-click window (read for work orders).</summary>
         public List<CraftAction> Buttons = new List<CraftAction>();
+        /// <summary>What the part's right-click window says right now and nobody can change there ("Status: Nominal",
+        /// "Core Temp: 812 K"): every read-only line, from every module of every mod. Read with the controls, on demand.</summary>
+        public List<string> Status = new List<string>();
         /// <summary>The part's tooltip text per module, as the game shows it in the parts list.</summary>
         public List<string> Info = new List<string>();
 
@@ -98,6 +101,20 @@ namespace KerbalNews
         public double CrashTol, MaxTemp, ChuteArea;
         /// <summary>For parts that fold out (panels, antennas, radiators): 1 extended, 0 retracted, -1 does not fold.</summary>
         public int Deployed = -1;
+
+        /// <summary>
+        /// In flight the right-click window is the last word on whether a part is folded: a part that offers only
+        /// "Retract ..." is out, and one that offers only "Extend ..." or "Deploy ..." is folded, whatever a module's own
+        /// state field says (add-ons replace the folding module and leave the old one behind, still saying "retracted").
+        /// </summary>
+        public void SettleDeployed(IEnumerable<string> buttonLabels)
+        {
+            var labels = (buttonLabels ?? new string[0]).ToList();
+            Func<string, bool> has = w => labels.Any(b => (b ?? "").StartsWith(w, StringComparison.OrdinalIgnoreCase));
+            bool retract = has("Retract"), extend = has("Extend") || has("Deploy");
+            if (retract && !extend) Deployed = 1;
+            else if (extend && !retract && Deployed != -1) Deployed = 0;
+        }
         /// <summary>The stack sizes the part fits ("size1, srf"), as the part file declares them.</summary>
         public string Bulkhead = "";
         /// <summary>For a part still locked: the tech node that unlocks it, its title and its science cost.</summary>

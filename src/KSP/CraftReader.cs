@@ -136,12 +136,27 @@ namespace KerbalNews.KSP
                         object ds = Get(m, "deployState");
                         // A fixed panel reports itself as extended for ever; with no fold animation it does not fold.
                         object anim = ds != null ? Get(m, "animationName") : null;
-                        if (ds != null && !(anim is string && (string)anim == "")) { string st = ds.ToString(); c.Deployed = st == "EXTENDED" || st == "EXTENDING" ? 1 : st == "RETRACTED" || st == "RETRACTING" ? 0 : c.Deployed; }
+                        if (ds != null && !(anim is string && (string)anim == "")) { string st = ds.ToString(); c.Deployed = st == "EXTENDED" || st == "EXTENDING" ? 1 : (st == "RETRACTED" || st == "RETRACTING") && c.Deployed != 1 ? 0 : c.Deployed; }   // a part can carry a spare folding module that is never used: one that is out settles it
                         var cm = ReadModule(m, engines > 1);
                         if (cm != null) c.Modules.Add(cm);
                     }
                     catch (Exception e) { c.Modules.Add(new CraftModule { Name = m.GetType().Name, Label = "unreadable: " + e.GetType().Name }); }
                 }
+                // In flight the buttons the part offers are the last word on whether it is folded.
+                if (HighLogic.LoadedSceneIsFlight)
+                    try
+                    {
+                        var labels = new List<string>();
+                        foreach (PartModule m in p.Modules)
+                        {
+                            var events = m == null ? null : Get(m, "Events") as IEnumerable;
+                            if (events == null) continue;
+                            foreach (var e in events)
+                                if (e != null && Bool(e, "active") && Bool(e, "guiActive")) labels.Add(Clean(Names.Of(Str(e, "guiName"))));
+                        }
+                        c.SettleDeployed(labels);
+                    }
+                    catch (Exception) { }
             }
 
 
@@ -190,12 +205,54 @@ namespace KerbalNews.KSP
             if (p.Modules != null)
                 foreach (PartModule m in p.Modules)
                     if (m != null) AddSettings(Get(m, "Fields") as IEnumerable, m, m.GetType().Name, c, flying);
+            // What the window shows but does not let anyone change: every status line, from every module of every mod.
+            try
+            {
+                AddStatus(Get(p, "Fields") as IEnumerable, p, c, flying);
+                if (p.Modules != null)
+                    foreach (PartModule m in p.Modules)
+                        if (m != null) AddStatus(Get(m, "Fields") as IEnumerable, m, c, flying);
+            }
+            catch (Exception) { }
             // What sits behind a mod's own chooser window, and the tanks: read by name, written the same way.
             try { Switchers.Read(p, c, flying); } catch (Exception e) { WorkLog.Write("workshop", "reading the switchers of " + c.Title + " threw " + e.Message); }
             AddButtons(Get(p, "Events") as IEnumerable, "", c, flying);
             if (p.Modules != null)
                 foreach (PartModule m in p.Modules)
                     if (m != null) AddButtons(Get(m, "Events") as IEnumerable, m.GetType().Name, c, flying);
+        }
+
+        public const int MaxStatus = 40;
+
+        /// <summary>The read-only lines of a right-click window ("Status: Nominal", "Core Temp: 812 K"), as the game words them.</summary>
+        static void AddStatus(IEnumerable fields, object host, CraftPart c, bool flying)
+        {
+            if (fields == null) return;
+            foreach (var f in fields)
+            {
+                if (f == null || c.Status.Count >= MaxStatus) continue;
+                if (!Bool(f, flying ? "guiActive" : "guiActiveEditor")) continue;
+                object ui = Get(f, flying ? "uiControlFlight" : "uiControlEditor");
+                // A control the player can move is a setting, listed elsewhere with its range.
+                if (ui != null && UiKind(ui) != "" && Bool(ui, "controlEnabled")) continue;
+                string label = Clean(Names.Of(Str(f, "guiName")));
+                if (label == "") label = Str(f, "name");
+                if (label == "" || !label.Any(char.IsLetter)) continue;
+                string value = null;
+                try { value = Call(f, "GuiString", host) as string; } catch (Exception) { }
+                if (string.IsNullOrEmpty(value))
+                {
+                    object v = Call(f, "GetValue", host);
+                    if (v == null) continue;
+                    value = v is float || v is double ? CraftSetting.EngNum(ToNum(v)) : v is bool ? ((bool)v ? "yes" : "no") : v.ToString();
+                    string units = Clean(Str(f, "guiUnits"));
+                    if (units != "") value += " " + units;
+                }
+                value = Clean(Names.Of(value));
+                if (value == "" || value.Length > 80) continue;
+                string line = label + ": " + value;
+                if (!c.Status.Contains(line)) c.Status.Add(line);
+            }
         }
 
         /// <summary>Buttons that only open a mod's own window: what is behind them is offered as a setting instead.</summary>

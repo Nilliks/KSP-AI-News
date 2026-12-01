@@ -305,6 +305,34 @@ public static class EngineeringSheetTests
         Assert(same.Parts[3].DropStage == -1 && !sameIssues.Any(x => x.Contains("Terrier")), "and so is firing them together: " + string.Join(" / ", sameIssues.ToArray()));
     }
 
+    public static void TestThePartsOwnWindowSaysWhatItIsDoing()
+    {
+        // A radiator whose old folding module still says "retracted" while the window offers only Retract: it is out.
+        var rad = Part("radiator-universal-1", "XR-175 High Temperature Heat Radiator", -1, 0, "HeatControl", 0.1);
+        rad.Deployed = 0;
+        rad.SettleDeployed(new[] { "Aim Camera", "Retract Radiator" });
+        Assert(rad.Deployed == 1, "a part that offers only Retract is extended");
+        var panel = Part("solarPanels3", "OX-4L Photovoltaic Panels", -1, 0, "stock", 0.02);
+        panel.Deployed = 1;
+        panel.SettleDeployed(new[] { "Extend Solar Panel" });
+        Assert(panel.Deployed == 0, "and one that offers only Extend is folded");
+        var both = Part("x", "Odd Part", -1, 0, "stock", 0.02); both.Deployed = 0; both.SettleDeployed(new[] { "Extend A", "Retract B" });
+        Assert(both.Deployed == 0, "both offered settles nothing");
+
+        var s = new CraftSheet { Flying = true };
+        var core = Part("probeCoreOcto", "Probodobodyne OKTO", -1, -1, "stock", 0.1); core.Modules.Add(Mod("command")); core.Status.Add("Command State: Operational");
+        var reactor = Part("nfe-reactor", "MX-0 'Toaster' Fission Reactor", -1, 0, "NearFutureElectrical", 0.5);
+        reactor.Status.AddRange(new[] { "Reactor Status: Emergency shutdown", "Core Temperature: 1004 K / 750 K", "Loop Temperature: 989 K", "Core Life: 12 y" });
+        rad.Status.AddRange(new[] { "Radiator Status: Rejecting 12.4 kW", "Loop Temperature: 989 K" });
+        s.Parts.AddRange(new[] { core, reactor, rad });
+        s.Prepare();
+        string book = WorkOrders.StatusBook(s, "ok why did the reactor heat up too much?");
+        Assert(book.StartsWith("LIVE PART STATUS") && book.Contains("MX-0 'Toaster' Fission Reactor: Reactor Status: Emergency shutdown; Core Temperature: 1004 K / 750 K") && book.Contains("XR-175 High Temperature Heat Radiator [extended]: Radiator Status: Rejecting 12.4 kW"), "the team is shown what each part says, with whether it is out: " + book);
+        Assert(book.IndexOf("Toaster") < book.IndexOf("OKTO") && book.IndexOf("XR-175") < book.IndexOf("OKTO"), "what the question is about comes first");
+        Assert(WorkOrders.StatusWanted("why is the drill not working") && !WorkOrders.StatusWanted("how much delta-v to Duna"), "in the builder it goes out only when asked about");
+        Assert(WorkOrders.StatusBook(new CraftSheet(), "x") == "", "nothing to say about no craft");
+    }
+
     public static void TestStagingMistakesAreCaught()
     {
         var dv = new List<EngStage> { new EngStage { Stage = 2, DvVac = 1900, TwrAsl = 1.5 }, new EngStage { Stage = 1, DvVac = 2100, TwrVac = 1.1 } };

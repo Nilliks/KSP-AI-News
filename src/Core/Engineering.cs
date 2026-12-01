@@ -379,6 +379,13 @@ namespace KerbalNews
                     string asking = string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()).ToLowerInvariant();
                     if (asking.Contains("kos") || asking.Contains("script") || asking.Contains("kerboscript")) { string kos = WorkOrders.KosHandbook(snap.Sheet); if (kos != "") sb.AppendLine(kos); }
                 }
+                // What every part says about itself right now. In flight it always goes out (that is where things go wrong);
+                // in the builder only when the question is about how a part is set or behaving.
+                {
+                    string about = string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray());
+                    string status = EngInFlight(snap.Scene) ? WorkOrders.StatusBook(snap.Sheet, about, 2600) : WorkOrders.StatusWanted(about) ? WorkOrders.StatusBook(snap.Sheet, about, 1400) : "";
+                    if (status != "") sb.AppendLine(status);
+                }
                 string books = ModKnowledge.BooksText(snap.Sheet);
                 if (books != "") sb.AppendLine(books);
             }

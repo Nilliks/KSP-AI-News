@@ -691,6 +691,58 @@ namespace KerbalNews
             return n;
         }
 
+        /// <summary>Words about a subject, and the kinds of part the subject is about, so "why did it overheat" finds the radiators.</summary>
+        static readonly KeyValuePair<string[], string[]>[] StatusTopics =
+        {
+            new KeyValuePair<string[], string[]>(new[] { "heat", "hot", "overheat", "temperature", "thermal", "cool", "radiator", "reactor", "loop", "meltdown", "shut down", "shutdown" }, new[] { "radiator", "reactor", "heat", "fission", "converter", "drill", "harvester" }),
+            new KeyValuePair<string[], string[]>(new[] { "power", "electric", "battery", "charge", "solar", "generator", "ec " }, new[] { "solar", "generator", "battery", "reactor", "fuelcell", "fuel cell", "rtg" }),
+            new KeyValuePair<string[], string[]>(new[] { "drill", "mine", "mining", "ore", "harvest", "convert", "refin", "smelt", "isru" }, new[] { "drill", "harvester", "converter", "smelter", "isru", "refinery" }),
+            new KeyValuePair<string[], string[]>(new[] { "signal", "antenna", "comms", "relay", "connection", "transmit", "science", "experiment" }, new[] { "antenna", "transmitter", "science", "experiment" }),
+            new KeyValuePair<string[], string[]>(new[] { "engine", "thrust", "flameout", "flame out", "ignit", "fuel" }, new[] { "engine" }),
+            new KeyValuePair<string[], string[]>(new[] { "status", "working", "broken", "wrong", "why", "what happened", "happening", "check", "fail" }, new string[0]),
+        };
+
+        /// <summary>Whether the director's words are about how parts are doing (so their status lines are worth the tokens in the builder).</summary>
+        public static bool StatusWanted(string question) { string q = Norm(question); return StatusTopics.Any(t => t.Key.Any(w => q.Contains(w))); }
+
+        /// <summary>
+        /// What each part's right-click window says right now: every read-only line the game or an add-on shows there.
+        /// Parts the director is talking about come first and in full; the rest follow, shortest first, until the room runs out.
+        /// </summary>
+        public static string StatusBook(CraftSheet sheet, string question, int maxChars = 2600)
+        {
+            if (sheet == null || sheet.Parts.Count == 0) return "";
+            sheet.NeedControls();
+            if (!sheet.Parts.Any(p => p.Status.Count > 0)) return "";
+            string q = Norm(question);
+            var words = q.Split(new[] { ' ', ',', '.', '?', '!', ':', ';', '\'', '"', '(', ')' }, StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length >= 3 && w != "the" && w != "and" && w != "all" && w != "for" && w != "with").Distinct().ToList();
+            var kinds = StatusTopics.Where(t => t.Key.Any(w => q.Contains(w))).SelectMany(t => t.Value).Distinct().ToList();
+            Func<CraftPart, int> score = p =>
+            {
+                int n = Relevance(p, words);
+                string about = (p.Title + " " + p.Name + " " + string.Join(" ", p.Modules.Select(m => m.Kind + " " + m.Name).ToArray())).ToLowerInvariant();
+                n += kinds.Count(k => about.Contains(k)) * 2;
+                n += words.Count(w => p.Status.Any(x => x.ToLowerInvariant().Contains(w)));
+                return n;
+            };
+            var sb = new StringBuilder();
+            sb.AppendLine("LIVE PART STATUS (read this second from each part's right-click window, add-on parts included; these are the game's own words and numbers). This is what IS, and it outranks anything worked out from part descriptions: before you say a part is folded, off, idle, cold, hot, empty or broken, find its line here. A part offering \"Retract\" is extended. If the status you need is not listed, say you cannot see it; do not guess it.");
+            int listed = 0, left = 0;
+            foreach (var g in sheet.Parts.Where(p => p.Status.Count > 0).GroupBy(p => p.Title + "|" + string.Join(";", p.Status.ToArray())).OrderByDescending(g => score(g.First())).ThenBy(g => g.First().Status.Count))
+            {
+                var first = g.First();
+                bool relevant = score(first) > 0;
+                if (sb.Length > maxChars || !relevant && listed >= 6 && sb.Length > maxChars / 2) { left++; continue; }
+                var lines = first.Status.Where(x => !IsClutter(x)).Take(relevant ? 16 : 5).ToArray();
+                if (lines.Length == 0) continue;
+                string fold = first.Deployed == 1 ? " [extended]" : first.Deployed == 0 ? " [folded]" : "";
+                sb.AppendLine("- " + first.Title + (g.Count() > 1 ? " ×" + g.Count() : "") + fold + ": " + string.Join("; ", lines) + (first.Status.Count > lines.Length ? "; (" + (first.Status.Count - lines.Length) + " more lines)" : ""));
+                listed++;
+            }
+            if (left > 0) sb.AppendLine("(" + left + " more kinds of part have status lines; ask about them by name to see them)");
+            return listed == 0 ? "" : sb.ToString().TrimEnd();
+        }
+
         public static string Handbook(CraftSheet sheet, int maxChars = 5200, string question = "")
         {
             if (sheet == null || sheet.Parts.Count == 0) return "";
