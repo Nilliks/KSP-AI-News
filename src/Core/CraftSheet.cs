@@ -74,6 +74,15 @@ namespace KerbalNews
         public int Crew;
         public List<CraftRes> Res = new List<CraftRes>();
         public List<CraftModule> Modules = new List<CraftModule>();
+        /// <summary>What the part can be told to do through an action group (read for work orders).</summary>
+        public List<CraftAction> Actions = new List<CraftAction>();
+        /// <summary>Right-click settings the workshop can change.</summary>
+        public List<CraftSetting> Settings = new List<CraftSetting>();
+        /// <summary>The buttons in the part's right-click window (read for work orders).</summary>
+        public List<CraftAction> Buttons = new List<CraftAction>();
+        /// <summary>What the part's right-click window says right now and nobody can change there ("Status: Nominal",
+        /// "Core Temp: 812 K"): every read-only line, from every module of every mod. Read with the controls, on demand.</summary>
+        public List<string> Status = new List<string>();
         /// <summary>The part's tooltip text per module, as the game shows it in the parts list.</summary>
         public List<string> Info = new List<string>();
 
@@ -84,10 +93,28 @@ namespace KerbalNews
         /// <summary>Centre of mass in the root part's frame (metres), when the reader could get it.</summary>
         public double X, Y, Z;
         public bool HasPos;
+        /// <summary>For a part the craft can be controlled from (pod, probe core, docking port): the way its control point faces,
+        /// in the root part's frame. SAS, the navball and autopilots treat this direction as "forward".</summary>
+        public double Ux, Uy, Uz;
+        public bool HasAim;
         /// <summary>Impact speed the part survives (m/s), hottest it can get (K), and the drag area of its opened parachute (m², raw from the game's drag cube).</summary>
         public double CrashTol, MaxTemp, ChuteArea;
         /// <summary>For parts that fold out (panels, antennas, radiators): 1 extended, 0 retracted, -1 does not fold.</summary>
         public int Deployed = -1;
+
+        /// <summary>
+        /// In flight the right-click window is the last word on whether a part is folded: a part that offers only
+        /// "Retract ..." is out, and one that offers only "Extend ..." or "Deploy ..." is folded, whatever a module's own
+        /// state field says (add-ons replace the folding module and leave the old one behind, still saying "retracted").
+        /// </summary>
+        public void SettleDeployed(IEnumerable<string> buttonLabels)
+        {
+            var labels = (buttonLabels ?? new string[0]).ToList();
+            Func<string, bool> has = w => labels.Any(b => (b ?? "").StartsWith(w, StringComparison.OrdinalIgnoreCase));
+            bool retract = has("Retract"), extend = has("Extend") || has("Deploy");
+            if (retract && !extend) Deployed = 1;
+            else if (extend && !retract && Deployed != -1) Deployed = 0;
+        }
         /// <summary>The stack sizes the part fits ("size1, srf"), as the part file declares them.</summary>
         public string Bulkhead = "";
         /// <summary>For a part still locked: the tech node that unlocks it, its title and its science cost.</summary>
@@ -154,9 +181,23 @@ namespace KerbalNews
     {
         public List<CraftPart> Parts = new List<CraftPart>();
         public int Root;
+        /// <summary>The part the craft is being controlled from right now (flight only); -1 when not known.</summary>
+        public int ControlPart = -1;
+        /// <summary>The root part as the craft was built. <see cref="Root"/> moves to the part the staging tree is anchored on.</summary>
+        public int BuiltRoot = -1;
         /// <summary>Real time (seconds) the sheet was read, for the "updated N s ago" note.</summary>
         public double BuiltAt;
         public bool Flying;
+        /// <summary>Reads each part's actions and right-click settings from the game. They are only needed for work orders, and reading them
+        /// for every part costs time, so the game layer leaves this to be called when they are wanted.</summary>
+        public Action Controls;
+        bool controlsRead;
+        public void NeedControls()
+        {
+            if (controlsRead) return;
+            controlsRead = true;
+            if (Controls != null) try { Controls(); } catch (Exception) { }
+        }
         /// <summary>Numbers about the save the checks need: tracking station range, launch site limits, craft size, day length.</summary>
         public Dictionary<string, double> Facts = new Dictionary<string, double>();
         /// <summary>Which features of installed mods are switched on in this save ("Kerbalism.Reliability" = "on").</summary>
@@ -191,9 +232,11 @@ namespace KerbalNews
         public int MaxStage { get { return Parts.Count == 0 ? -1 : Parts.Max(p => p.Stage); } }
 
         /// <summary>
-        /// Works out the tree and when each part leaves. The game's root part can be anywhere (often a tank), so the tree is
-        /// re-rooted at the part that stays to the end: the root if it can control the craft, otherwise the command part
-        /// behind the most decouplers.
+        /// Works out the tree and when each part leaves. The game's root part can be anywhere (a tank, the bottom engine,
+        /// a truss at the top), so the tree is re-rooted at a part of the section that stays to the end. That section is
+        /// the one where nothing is thrown away before it is used: every engine still aboard when its stage lights it and
+        /// every parachute still aboard when it opens. Where that does not settle it, the root's own section is kept if the
+        /// root can control the craft, and otherwise the command part behind the most decouplers.
         /// </summary>
         public void Prepare()
         {
@@ -204,7 +247,9 @@ namespace KerbalNews
             for (int i = 0; i < n; i++) adj[i] = new List<int>();
             for (int i = 0; i < n; i++) { int p = Parts[i].Parent; if (p >= 0 && p < n && p != i) { adj[i].Add(p); adj[p].Add(i); } }
             if (Root < 0 || Root >= n) Root = 0;
-            int anchor = Root;
+            if (BuiltRoot < 0 || BuiltRoot >= n) BuiltRoot = Root;
+            // The old rule's choice comes first, so it wins every tie.
+            int usual = Root;
             if (!Parts[Root].Has("command"))
             {
                 int best = -1, bestDepth = -1;
@@ -214,9 +259,31 @@ namespace KerbalNews
                     while (at != Root && at >= 0 && guard++ < n) { if (IsDecoupler(Parts[at])) depth++; at = Parts[at].Parent; }
                     if (depth > bestDepth) { bestDepth = depth; best = c.Index; }
                 }
-                if (best >= 0) anchor = best;
+                if (best >= 0) usual = best;
             }
-            // Breadth-first from the anchor: the anchor's side of every decoupler is the side that stays.
+            var candidates = new List<int> { usual };
+            if (!candidates.Contains(Root)) candidates.Add(Root);
+            foreach (var c in Parts.Where(p => p.Has("command"))) if (!candidates.Contains(c.Index)) candidates.Add(c.Index);
+            var staged = Parts.Where(p => p.Modules.Any(m => (m.Kind == "engine" || m.Kind == "chute") && m.Staged)).ToList();
+            if (staged.Count > 0) { int last = staged.OrderBy(p => p.Stage).First().Index; if (!candidates.Contains(last)) candidates.Add(last); }
+            int anchor = usual, fewest = int.MaxValue;
+            foreach (int c in candidates.Take(12))
+            {
+                Anchor(c, adj);
+                // Thrown away before it is used counts double; thrown away in the very stage it fires counts once (a
+                // separation motor does that on purpose, a main engine does not).
+                int wrong = staged.Sum(p => p.DropStage > p.Stage ? 2 : p.DropStage == p.Stage && p.DropStage >= 0 ? 1 : 0);
+                if (wrong < fewest) { fewest = wrong; anchor = c; }
+            }
+            Anchor(anchor, adj);
+            Root = anchor;
+        }
+
+        /// <summary>Lays the tree out from one part: its side of every decoupler is the side that stays.</summary>
+        void Anchor(int anchor, List<int>[] adj)
+        {
+            int n = Parts.Count;
+            for (int i = 0; i < n; i++) { Parts[i].Children.Clear(); Parts[i].DropStage = -1; }
             var seen = new bool[n];
             var queue = new Queue<int>();
             var order = new List<int>();
@@ -234,7 +301,6 @@ namespace KerbalNews
                 // A decoupler leaves with what it drops; it fires first when its stage number is the higher one.
                 p.DropStage = IsDecoupler(p) ? Math.Max(inherited, p.Stage) : inherited;
             }
-            Root = anchor;
         }
 
         static bool IsDecoupler(CraftPart p) { return p.Modules.Any(m => (m.Kind == "decoupler" || m.Kind == "clamp") && m.Staged); }
@@ -610,7 +676,12 @@ namespace KerbalNews
             // An engine lit with the stage below still bolted on: its exhaust hits whatever is attached under it.
             foreach (var e in engines)
             {
-                var under = e.Children.Select(i => Parts[i]).Where(c => !c.Surface && (c.DropStage < e.Stage) && (IsDecoupler(c) || c.Children.Count > 0 || c.DryMass + c.ResMass > 0.2)).ToList();
+                // Only what sits on the exhaust side counts: a nose cone or tank stacked on top of a booster is not in its plume.
+                var em = e.Of("engine").FirstOrDefault(m => m.N("aimed") > 0);
+                Func<CraftPart, bool> inPlume = c => em == null || !e.HasPos || !c.HasPos
+                    ? IsDecoupler(c) || c.Children.Count > 0
+                    : (c.X - e.X) * em.N("dx") + (c.Y - e.Y) * em.N("dy") + (c.Z - e.Z) * em.N("dz") > 0.05;
+                var under = e.Children.Select(i => Parts[i]).Where(c => !c.Surface && (c.DropStage < e.Stage) && (IsDecoupler(c) || c.Children.Count > 0 || c.DryMass + c.ResMass > 0.2) && inPlume(c)).ToList();
                 if (under.Count == 0) continue;
                 var c0 = under[0];
                 r.Add("! " + e.Title + " ignites in stage " + e.Stage + " but the " + c0.Title + " under it " + (c0.DropStage >= 0 ? "is not dropped until stage " + c0.DropStage : "is never dropped") + ", so it fires into the stage below.");
@@ -651,8 +722,20 @@ namespace KerbalNews
                     if (k == burning) continue;
                     var st = dv.FirstOrDefault(x => x.Stage == k);
                     bool laterAlso = dv.Any(x => x.Stage < k && x.DvVac > 1);
-                    if ((st == null || st.DvVac < 1) && !r.Any(x => x.Contains("none aboard")) && engines.Where(e => e.Stage == k).All(e => e.DropStage < k))
-                        r.Add("! The engines in stage " + k + " show no delta-v: they have no fuel they can reach" + (laterAlso ? ", or a later stage is using the same tanks" : "") + ". Check fuel lines and crossfeed.");
+                    if (!((st == null || st.DvVac < 1) && !r.Any(x => x.Contains("none aboard")) && engines.Where(e => e.Stage == k).All(e => e.DropStage < k))) continue;
+                    // The game's delta-v readout keeps the root part's side of every decoupler. With the root on a section
+                    // that is thrown away, the stages after that are counted on the wrong half and read 0 with nothing wrong.
+                    var built = BuiltRoot >= 0 && BuiltRoot < Parts.Count ? Parts[BuiltRoot] : null;
+                    if (built != null && BuiltRoot != Root && built.DropStage >= k)
+                    {
+                        if (!r.Any(x => x.Contains("ROOT PART")))
+                            r.Add("! ROOT PART: stage " + k + " (" + Label(engines.Where(e => e.Stage == k).ToList()) + ") reads 0 m/s, and the most likely cause is the game's own readout, not the fuel. The craft's root part is the " + built.Title + ", which sits on a section thrown away in stage " + built.DropStage
+                                + ", and the game's delta-v readout follows the root part's side of a decoupler, so it miscounts every stage after that. "
+                                + (Flying ? "It cannot be changed in flight; trust the tanks and the engine, not the readout for these stages."
+                                    : "Fix: pick the Re-root tool in the builder (key 4) and click the " + Parts[Root].Title + ", the part that stays to the end; the readout is then right. Say this BEFORE suggesting fuel lines or crossfeed, and do not call it a fuel fault unless the stage still reads 0 after the re-root."));
+                        continue;
+                    }
+                    r.Add("! The engines in stage " + k + " show no delta-v: they have no fuel they can reach" + (laterAlso ? ", or a later stage is using the same tanks" : "") + ". Check fuel lines and crossfeed. If the fuel path looks right, look at the root part: the game's readout miscounts the stages after a decoupler when the root part is on the section that gets dropped, and re-rooting (key 4 in the builder) to the part that stays to the end puts it right.");
                 }
             }
 
@@ -667,6 +750,43 @@ namespace KerbalNews
                 r.Add(Label(g.ToList()) + " has staging turned off, so it will not open with the stages.");
             foreach (var g in Parts.Where(p => p.Modules.Any(m => m.Kind == "decoupler" && !m.Staged)).GroupBy(p => p.Title))
                 r.Add(Label(g.ToList()) + " has staging turned off: it only fires by hand.");
+            return r;
+        }
+
+        /// <summary>
+        /// Craft that are let go and then fly on their own (satellites on a carrier, landers, probes): each group of parts
+        /// dropped together that has its own pod or core. Identical ones fold into one line, so the team sees "11 identical
+        /// satellites, each with one antenna" instead of reading the totals as spares.
+        /// </summary>
+        public List<string> Released()
+        {
+            var r = new List<string>();
+            var seen = new HashSet<int>();
+            var found = new List<List<CraftPart>>();
+            var adj = Parts.Select(p => new List<int>()).ToList();
+            foreach (var p in Parts) if (p.Parent >= 0 && p.Parent < Parts.Count && p.Parent != p.Index) { adj[p.Index].Add(p.Parent); adj[p.Parent].Add(p.Index); }
+            // The craft falls into pieces at its decouplers: each piece with a pod or core of its own is a vehicle.
+            foreach (var start in Parts.Where(p => !IsDecoupler(p)))
+            {
+                if (seen.Contains(start.Index)) continue;
+                var group = new List<CraftPart>();
+                var todo = new Stack<CraftPart>();
+                todo.Push(start); seen.Add(start.Index);
+                while (todo.Count > 0)
+                {
+                    var p = todo.Pop(); group.Add(p);
+                    foreach (var n in adj[p.Index].Select(i => Parts[i])) if (!IsDecoupler(n) && seen.Add(n.Index)) todo.Push(n);
+                }
+                if (group.Any(p => p.Has("command"))) found.Add(group);
+            }
+            foreach (var g in found.GroupBy(f => string.Join(",", f.Select(p => p.Name).OrderBy(x => x).ToArray())).Where(g => g.Count() > 1).OrderByDescending(g => g.Count()))
+            {
+                var one = g.First();
+                string what = string.Join(", ", one.GroupBy(p => p.Title).OrderByDescending(x => x.Sum(p => p.Mass)).Take(8).Select(x => (x.Count() > 1 ? x.Count() + " × " : "") + x.Key).ToArray());
+                r.Add(g.Count() + " identical craft, each with its own pod or core, that fly on their own once let go (judge ONE of them, never the total across all " + g.Count() + "). Each: "
+                    + one.Count + " parts, " + N(one.Sum(p => p.Mass), "0.00") + " t, with " + what + ".");
+            }
+            if (r.Count > 0) r.Insert(0, "CRAFT WITHIN THE CRAFT (identical vehicles carried together, such as satellites on one launcher):");
             return r;
         }
 
@@ -703,6 +823,7 @@ namespace KerbalNews
             var sb = new StringBuilder();
             var groups = Groups();
             sb.AppendLine("CRAFT SHEET (read live from the " + (Flying ? "flying craft" : "vehicle builder") + "; this is the complete parts list): " + Parts.Count + " parts, " + groups.Count + " different lines.");
+            foreach (var cl in CraftChecks.ControlPoint(this)) sb.AppendLine((cl.Bad ? "! CONTROL POINT: " : "Control point: ") + cl.Text);
             sb.AppendLine("Stages (the highest number fires first):");
             foreach (var ev in Stages(dv))
             {
@@ -711,6 +832,7 @@ namespace KerbalNews
                 if (carried.Count > 0) sb.Append(". Drops " + carried.Count + " part" + (carried.Count == 1 ? "" : "s") + ", " + N(carried.Sum(p => p.DryMass + p.ResMass), "0.0#") + " t");
                 sb.AppendLine(".");
             }
+            foreach (var line in Released()) sb.AppendLine(line);
             var everywhere = Everywhere();
             var asked = Mentioned(question).Take(4).ToList();
             if (everywhere.Count > 0) sb.AppendLine("Modules that sit on most parts and are left off the lines below: " + string.Join(", ", everywhere.ToArray()) + ".");

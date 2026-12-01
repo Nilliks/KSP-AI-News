@@ -40,6 +40,11 @@ namespace KerbalNews.KSP
             Engine.Transits = ut => HasGame ? TransitScanner.Scan(ut) : null;
             Engine.EngineeringData = EngineeringCapture.Snapshot;
             Engine.EngineeringCatalog = EngineeringExtras.Catalog;
+            WorkShop.Hook();
+            Engine.EngineeringApply = WorkShop.Apply;
+            Engine.EngineeringUndo = WorkShop.UndoOrder;
+            Engine.EngineeringGlow = WorkShop.Glow;
+            Engine.EngineeringNodeExec = WorkShop.NodeExec;
             Engine.EngineeringLocked = EngineeringExtras.Locked;
             Engine.EngineeringRelays = EngineeringExtras.Relays;
             Engine.EngineeringScience = EngineeringExtras.SciencePoints;
@@ -130,6 +135,7 @@ namespace KerbalNews.KSP
             blackBox.Register();
             GameEvents.onGameSceneLoadRequested.Add(OnSceneRequested);
             ScanMods(true);
+            MechJebProbe.Hook();
             StartWatchdog();
             Debug.Log("[KerbalNews] Kerbal News Network loaded");
         }
@@ -139,6 +145,7 @@ namespace KerbalNews.KSP
             if (Instance != this) return;
             collector.Unregister();
             if (blackBox != null) blackBox.Unregister();
+            WorkShop.Flush();
             GameEvents.onGameSceneLoadRequested.Remove(OnSceneRequested);
             System.Threading.Interlocked.Exchange(ref Crumb.Beat, 0);
             Instance = null;
@@ -147,6 +154,10 @@ namespace KerbalNews.KSP
         void OnSceneRequested(GameScenes s)
         {
             if (s == GameScenes.MAINMENU || s == GameScenes.SETTINGS || s == GameScenes.CREDITS) HasGame = false;
+            WorkLog.Write("scene", "leaving " + HighLogic.LoadedScene + " for " + s);
+            WorkShop.Flush();
+            ProgramRunner.NewScene();
+            if (s == GameScenes.FLIGHT) MechJebProbe.NewFlight();   // MechJeb's log lines belong to one flight
         }
 
         /// <summary>Called by the scenario when a save (or quicksave, or revert) is loaded.</summary>
@@ -265,6 +276,7 @@ namespace KerbalNews.KSP
             transport.Poll();
             // The spending count changes with every call and every minute played; write it now and then, not each time.
             if (Settings != null && Settings.UsageDirty && Time.realtimeSinceStartup - lastUsageSave > 300) { lastUsageSave = Time.realtimeSinceStartup; SaveSettings(); }
+            try { MemoryWatch.Tick(this, "picture cache " + Browser.PictureCacheState + ", stream " + (StreamDriver.Frame != null ? "frame buffer on" : "off") + ", " + FrameGrab.State); } catch (Exception) { }
             if (!HasGame || !InGameScene || HighLogic.CurrentGame == null) return;
             if (GalleryKeyDown()) StartCoroutine(GalleryStore.Capture());
             // Pages start streams and countdowns with the engine's clock, so it must be current even before a stream is on.
@@ -277,6 +289,7 @@ namespace KerbalNews.KSP
                 if (warmedScene == GameScenes.EDITOR || warmedScene == GameScenes.FLIGHT || warmedScene == GameScenes.SPACECENTER || warmedScene == GameScenes.TRACKSTATION) StartCoroutine(EngineeringExtras.Warm());
             }
             TickReplay();
+            WorkShop.Tick();
             if (HighLogic.LoadedSceneIsFlight && blackBox != null) Crumb.Run("black box", () => blackBox.Update());
             try
             {
@@ -285,6 +298,7 @@ namespace KerbalNews.KSP
                 nextTick = Time.realtimeSinceStartup + 0.25f;
                 bool warping = TimeWarp.CurrentRate > 1.01f;
                 Crumb.Run("engine tick", () => Engine.Tick(Planetarium.GetUniversalTime(), Time.realtimeSinceStartup, Settings.GenerateDuringWarp || !warping));
+                if (Settings.EngineeringOn) Crumb.Run("programs", () => ProgramRunner.Tick(Engine));
                 Crumb.Run("mining link", () => MiningLink.Update(Engine, Planetarium.GetUniversalTime(), clock.DaySeconds));
                 if (Time.realtimeSinceStartup > nextCrewSync) { nextCrewSync = Time.realtimeSinceStartup + 15; Crumb.Run("crew sync", SyncRoster); }
                 // A few seconds of flight data for the engineering team, so a crash can be investigated afterwards.

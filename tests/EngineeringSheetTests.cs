@@ -163,6 +163,176 @@ public static class EngineeringSheetTests
         return s;
     }
 
+    /// <summary>The rocket with its engines pushing along +Y, a pod facing the same way, and a probe core on the payload lying on its side.</summary>
+    static CraftSheet RocketWithSidewaysCore(bool flying, int controlFrom)
+    {
+        var s = Rocket();
+        foreach (var p in s.Parts) foreach (var m in p.Of("engine")) { m.Num["aimed"] = 1; m.Num["dx"] = 0; m.Num["dy"] = -1; m.Num["dz"] = 0; }
+        s.Parts[0].HasAim = true; s.Parts[0].Uy = 1;
+        var core = Part("probeCoreOcto", "Probodobodyne OKTO", -1, 0, "stock", 0.1); core.Modules.Add(Mod("command")); core.HasAim = true; core.Ux = 1;
+        var mj = Part("mumech.MJ2.AR202", "MechJeb 2 (AR202 case)", -1, 7, "MechJeb2", 0.01); mj.Modules.Add(new CraftModule { Name = "MechJebCore", Kind = "" });
+        s.Parts.Add(core); s.Parts.Add(mj);
+        s.Flying = flying; s.ControlPart = controlFrom;
+        s.Prepare();
+        return s;
+    }
+
+    public static void TestTheTeamSeesWhatMechJebIsDoing()
+    {
+        var snap = new EngSnapshot { Scene = "flight", Vessel = "Delta 10", VesselId = "v1", Situation = "flying", Body = "Kerbin", ControlFrom = "MechJeb 2 (AR202 case)", ControlTilt = 90 };
+        snap.MechJeb.Add("15 MechJeb units aboard. Only one does the thinking at a time");
+        snap.MechJeb.Add("Ascent Guidance is ENGAGED and flying the craft: target 100 km at 0° inclination");
+        snap.MechJebBrief = "ascent guidance GRAVITY_TURN to 100 km/0°";
+        for (int i = 0; i < 30; i++) snap.MechJebLog.Add("line " + i);
+        string text = NewsEngine.EngDataText(snap);
+        Assert(text.Contains("! CONTROL POINT") && text.Contains("90°"), "the sideways control point leads the data: " + text);
+        Assert(text.Contains("MECHJEB RIGHT NOW") && text.Contains("Ascent Guidance is ENGAGED") && text.Contains("15 MechJeb units"), "MechJeb's own state is in the data");
+        Assert(text.Contains("MECHJEB LOG") && text.Contains("line 29") && !text.Contains("line 5\n"), "only its newest log lines are sent");
+        Assert(!NewsEngine.EngDataText(new EngSnapshot { Scene = "flight", Vessel = "X", Body = "Kerbin" }).Contains("MECHJEB"), "nothing about MechJeb without it");
+        Assert(ModKnowledge.Books.Any(b => b.Title.Contains("MechJeb") && b.Text.ToLowerInvariant().Contains("control point")), "the handbook explains that MechJeb steers the control point");
+    }
+
+    public static void TestAWrongControlPointIsCaught()
+    {
+        var pad = RocketWithSidewaysCore(false, -1);
+        var lines = CraftChecks.ControlPoint(pad);
+        Assert(lines.Count == 2 && !lines.Any(l => l.Bad), "in the builder a sideways payload core is a caution while the root pod is straight: " + string.Join(" / ", lines.Select(l => l.Text).ToArray()));
+        Assert(lines[0].Text.Contains("Mk1 Command Pod") && lines[0].Value == "lined up" && lines[1].Text.Contains("OKTO") && lines[1].Text.Contains("90°") && lines[1].Text.Contains("MechJeb"), "it names both parts, the angle and MechJeb: " + lines[1].Text);
+        Assert(System.Math.Abs(CraftChecks.Tilt(pad, pad.Parts[7]) - 90) < 0.01 && CraftChecks.Tilt(pad, pad.Parts[0]) < 0.01, "the angles are measured against the thrust");
+
+        var wrong = RocketWithSidewaysCore(true, 7);
+        var w = CraftChecks.ControlPoint(wrong);
+        Assert(w.Count >= 1 && w[0].Bad && w[0].Text.Contains("controlled from Probodobodyne OKTO") && w[0].Text.Contains("right-click Mk1 Command Pod") && w[0].Text.Contains("Control From Here"), "in flight, control on the sideways core is a problem with the fix: " + w[0].Text);
+        Assert(wrong.Text(null, "").Contains("! CONTROL POINT:"), "and the team is told at the top of the craft sheet");
+
+        var right = RocketWithSidewaysCore(true, 0);
+        Assert(!CraftChecks.ControlPoint(right).Any(l => l.Bad), "controlled from the pod, nothing is wrong");
+
+        var rootWrong = RocketWithSidewaysCore(false, -1);
+        rootWrong.Parts[0].Ux = 0; rootWrong.Parts[0].Uy = 0; rootWrong.Parts[0].Uz = 1;
+        var rw = CraftChecks.ControlPoint(rootWrong);
+        Assert(rw[0].Bad && rw[0].Text.Contains("root part") && rw[0].Value == "wrong control point", "a sideways root part is a problem before launch: " + rw[0].Text);
+
+        var rover = Rocket();
+        rover.Parts[0].HasAim = true; rover.Parts[0].Ux = 1;
+        Assert(CraftChecks.ControlPoint(rover).Count == 0, "with no engine direction known, nothing is judged");
+    }
+
+    public static void TestTheTeamReadsACarrierOfSatellitesRight()
+    {
+        // A booster whose root is a reaction wheel, carrying two identical satellites, each steered by a MechJeb case on its side.
+        var s = new CraftSheet();
+        var wheel = Part("asasmodule1-2", "Advanced Reaction Wheel Module, Large", -1, -1, "stock", 0.2); wheel.Modules.Add(Mod("wheel"));
+        var tank = Part("fuelTank_long", "FL-T800 Fuel Tank", -1, 0, "stock", 0.5); tank.Res.Add(new CraftRes { Name = "LiquidFuel", Amount = 360, Max = 360 }); tank.Res.Add(new CraftRes { Name = "Oxidizer", Amount = 440, Max = 440 });
+        var engine = Part("liquidEngine2", "LV-T45 \"Swivel\" Liquid Fuel Engine", 1, 1, "stock", 1.5);
+        var em = Mod("engine", true); em.Num["thrust"] = 215; em.Num["aimed"] = 1; em.Num["dy"] = -1; em.Txt["props"] = "LiquidFuel, Oxidizer"; engine.Modules.Add(em);
+        engine.HasPos = true; engine.Y = -3;
+        var cone = Part("noseCone", "Protective Rocket Nose Cone Mk7", -1, 2, "stock", 0.3); cone.HasPos = true; cone.Y = -1;   // a child of the engine in the tree, but stacked above it
+        s.Parts.AddRange(new[] { wheel, tank, engine, cone });
+        for (int i = 0; i < 2; i++)
+        {
+            int at = s.Parts.Count;
+            var dec = Part("Decoupler_1", "TD-12 Decoupler", 0, 0, "stock", 0.04); dec.Modules.Add(Mod("decoupler", true));
+            var bus = Part("probeStackSmall", "Satellite Bus", -1, at, "stock", 0.3);
+            var mj = Part("mumech.MJ2.AR202", "MechJeb 2 (AR202 case)", -1, at + 1, "MechJeb2", 0.01);
+            mj.Modules.Add(Mod("command")); mj.Modules.Add(new CraftModule { Name = "MechJebCore", Kind = "other" }); mj.HasAim = true; mj.Ux = i == 0 ? -1 : 1; mj.Surface = true;
+            var dish = Part("RelayAntenna15", "RA-15 Relay Antenna", -1, at + 1, "stock", 0.3); dish.Modules.Add(Mod("antenna"));
+            s.Parts.AddRange(new[] { dec, bus, mj, dish });
+        }
+        var boosterMj = Part("mumech.MJ2.AR202", "MechJeb 2 (AR202 case)", -1, 1, "MechJeb2", 0.01);
+        boosterMj.Modules.Add(Mod("command")); boosterMj.Modules.Add(new CraftModule { Name = "MechJebCore", Kind = "other" }); boosterMj.HasAim = true; boosterMj.Uy = 1; boosterMj.Surface = true;
+        s.Parts.Add(boosterMj);
+        s.Prepare();
+
+        var staging = s.StagingIssues(null);
+        Assert(!staging.Any(x => x.Contains("fires into")), "a nose cone stacked on top of an engine is not in its exhaust: " + string.Join(" / ", staging.ToArray()));
+        cone.Y = -5;
+        Assert(s.StagingIssues(null).Any(x => x.Contains("fires into")), "the same part under the engine still is");
+        cone.Y = -1;
+
+        var cp = CraftChecks.ControlPoint(s);
+        Assert(cp.Count > 0 && cp[0].Bad && cp[0].Text.Contains("first pod or core that was placed") && cp[0].Text.Contains("90°") && cp[0].Text.Contains("Control From Here"), "with a root that cannot control, the first core placed takes control, and a sideways one is a problem: " + (cp.Count > 0 ? cp[0].Text : "nothing"));
+        var bal = CraftChecks.Balance(new CheckContext { Sheet = s, Editor = true });
+        Assert(bal.Bad && bal.Rating == "problem", "and the Balance check is a problem because of it: " + bal.Rating);
+
+        var rel = s.Released();
+        Assert(rel.Count == 2 && rel[1].Contains("2 identical craft") && rel[1].Contains("judge ONE") && rel[1].Contains("RA-15 Relay Antenna") && rel[1].Contains("MechJeb"), "identical satellites are described once, as separate craft: " + string.Join(" / ", rel.ToArray()));
+        Assert(s.Text(null, "").Contains("CRAFT WITHIN THE CRAFT"), "and that is on the sheet the team reads");
+
+        var crew = CraftChecks.Crew(new CheckContext { Sheet = s, Editor = true });
+        Assert(!crew.Bad && crew.Lines.Any(l => l.Text.Contains("MechJeb is aboard")), "MechJeb counts as attitude hold, so no SAS core is asked for: " + string.Join(" / ", crew.Lines.Select(l => l.Text).ToArray()));
+    }
+
+    /// <summary>The director's Mun driller: re-rooted to a reaction wheel on top of the lander, MechJeb cases as the only command parts.</summary>
+    static CraftSheet Driller(int terrierStage, int td12Stage, int skipperStage, int mainsailStage)
+    {
+        var s = new CraftSheet();
+        Func<string, string, int, int, CraftPart> engine = (name, title, stage, parent) =>
+        {
+            var e = Part(name, title, stage, parent, "stock", 1); var m = Mod("engine", true); m.Num["thrust"] = 60; m.Num["ispVac"] = 345; m.Txt["props"] = "LiquidFuel, Oxidizer"; e.Modules.Add(m); return e;
+        };
+        Func<string, int, CraftPart> tank = (title, parent) => { var t = Part("tank", title, -1, parent, "stock", 0.5); t.Res.Add(new CraftRes { Name = "LiquidFuel", Amount = 180, Max = 180 }); t.Res.Add(new CraftRes { Name = "Oxidizer", Amount = 220, Max = 220 }); return t; };
+        var wheel = Part("asasmodule1-2", "Advanced Reaction Wheel Module, Large", -1, -1, "stock", 0.2);             // 0, the root
+        var lt = tank("FL-T400 Fuel Tank", 0);                                                                          // 1
+        var mj2 = Part("mumech.MJ2.AR202", "MechJeb 2 (AR202 case)", -1, 1, "MechJeb2", 0.01); mj2.Modules.Add(Mod("command")); // 2, on the lander
+        var terrier = engine("liquidEngine3", "LV-909 \"Terrier\" Liquid Fuel Engine", terrierStage, 1);            // 3
+        var td12 = Part("Decoupler_1", "TD-12 Decoupler", td12Stage, 3, "stock", 0.04); td12.Modules.Add(Mod("decoupler", true)); // 4
+        var bus = Part("asasmodule1-2", "Advanced Reaction Wheel Module, Large", -1, 4, "stock", 0.2);                // 5, transfer stage
+        var mj1 = Part("mumech.MJ2.AR202", "MechJeb 2 (AR202 case)", -1, 5, "MechJeb2", 0.01); mj1.Modules.Add(Mod("command")); // 6, on the transfer stage
+        var tt = tank("Rockomax tank", 5);                                                                               // 7
+        var skipper = engine("engineLargeSkipper", "RE-I5 \"Skipper\" Liquid Fuel Engine", skipperStage, 7);         // 8
+        var td37 = Part("Decoupler_3", "TD-37 Decoupler", skipperStage, 8, "stock", 0.1); td37.Modules.Add(Mod("decoupler", true)); // 9
+        var bt = tank("Rockomax Jumbo", 9);                                                                              // 10
+        var mainsail = engine("liquidEngineMainsail", "RE-M3 \"Mainsail\" Liquid Fuel Engine", mainsailStage, 10);   // 11
+        s.Parts.AddRange(new[] { wheel, lt, mj2, terrier, td12, bus, mj1, tt, skipper, td37, bt, mainsail });
+        s.Root = 0;
+        s.Prepare();
+        return s;
+    }
+
+    public static void TestTheSectionThatStaysIsTheOneWhoseEnginesAreStillAboard()
+    {
+        // Root on top of the lander, on a part that is not a command part. The lander is what stays, not the transfer
+        // stage that happens to carry the other MechJeb.
+        var s = Driller(0, 1, 2, 3);
+        Assert(s.Parts[3].DropStage == -1 && s.Parts[2].DropStage == -1 && s.Parts[0].DropStage == -1, "the lander and its Terrier stay to the end: " + s.Parts[3].DropStage);
+        Assert(s.Parts[8].DropStage == 1 && s.Parts[6].DropStage == 1 && s.Parts[11].DropStage == 2, "the transfer stage leaves at the TD-12, the booster at the TD-37: " + s.Parts[8].DropStage + " " + s.Parts[11].DropStage);
+        var issues = s.StagingIssues(null);
+        Assert(issues.Count == 0, "decoupler in stage 1, lander engine in stage 0 is a correct rocket: " + string.Join(" / ", issues.ToArray()));
+        // The decoupler under the lander firing in the same stage as the lander's engine is also fine: it drops what is below.
+        var same = Driller(0, 0, 1, 2);
+        var sameIssues = same.StagingIssues(null);
+        Assert(same.Parts[3].DropStage == -1 && !sameIssues.Any(x => x.Contains("Terrier")), "and so is firing them together: " + string.Join(" / ", sameIssues.ToArray()));
+    }
+
+    public static void TestThePartsOwnWindowSaysWhatItIsDoing()
+    {
+        // A radiator whose old folding module still says "retracted" while the window offers only Retract: it is out.
+        var rad = Part("radiator-universal-1", "XR-175 High Temperature Heat Radiator", -1, 0, "HeatControl", 0.1);
+        rad.Deployed = 0;
+        rad.SettleDeployed(new[] { "Aim Camera", "Retract Radiator" });
+        Assert(rad.Deployed == 1, "a part that offers only Retract is extended");
+        var panel = Part("solarPanels3", "OX-4L Photovoltaic Panels", -1, 0, "stock", 0.02);
+        panel.Deployed = 1;
+        panel.SettleDeployed(new[] { "Extend Solar Panel" });
+        Assert(panel.Deployed == 0, "and one that offers only Extend is folded");
+        var both = Part("x", "Odd Part", -1, 0, "stock", 0.02); both.Deployed = 0; both.SettleDeployed(new[] { "Extend A", "Retract B" });
+        Assert(both.Deployed == 0, "both offered settles nothing");
+
+        var s = new CraftSheet { Flying = true };
+        var core = Part("probeCoreOcto", "Probodobodyne OKTO", -1, -1, "stock", 0.1); core.Modules.Add(Mod("command")); core.Status.Add("Command State: Operational");
+        var reactor = Part("nfe-reactor", "MX-0 'Toaster' Fission Reactor", -1, 0, "NearFutureElectrical", 0.5);
+        reactor.Status.AddRange(new[] { "Reactor Status: Emergency shutdown", "Core Temperature: 1004 K / 750 K", "Loop Temperature: 989 K", "Core Life: 12 y" });
+        rad.Status.AddRange(new[] { "Radiator Status: Rejecting 12.4 kW", "Loop Temperature: 989 K" });
+        s.Parts.AddRange(new[] { core, reactor, rad });
+        s.Prepare();
+        string book = WorkOrders.StatusBook(s, "ok why did the reactor heat up too much?");
+        Assert(book.StartsWith("LIVE PART STATUS") && book.Contains("MX-0 'Toaster' Fission Reactor: Reactor Status: Emergency shutdown; Core Temperature: 1004 K / 750 K") && book.Contains("XR-175 High Temperature Heat Radiator [extended]: Radiator Status: Rejecting 12.4 kW"), "the team is shown what each part says, with whether it is out: " + book);
+        Assert(book.IndexOf("Toaster") < book.IndexOf("OKTO") && book.IndexOf("XR-175") < book.IndexOf("OKTO"), "what the question is about comes first");
+        Assert(WorkOrders.StatusWanted("why is the drill not working") && !WorkOrders.StatusWanted("how much delta-v to Duna"), "in the builder it goes out only when asked about");
+        Assert(WorkOrders.StatusBook(new CraftSheet(), "x") == "", "nothing to say about no craft");
+    }
+
     public static void TestStagingMistakesAreCaught()
     {
         var dv = new List<EngStage> { new EngStage { Stage = 2, DvVac = 1900, TwrAsl = 1.5 }, new EngStage { Stage = 1, DvVac = 2100, TwrVac = 1.1 } };
@@ -176,6 +346,14 @@ public static class EngineeringSheetTests
         // Built from the bottom: the tree is re-rooted at the pod, so the answer is the same.
         var flipped = Rocket(0, 1, 1, true);
         Assert(flipped.Root == 0 && flipped.Parts[6].DropStage == 1 && flipped.Parts[3].DropStage == -1 && flipped.StagingIssues(dv).Count == 0, "root part at the bottom gives the same staging: " + string.Join(" / ", flipped.StagingIssues(dv).ToArray()));
+
+        // The root part on the booster, and the game's readout showing nothing for the upper stage: that is the readout
+        // following the root part, so the team is told to re-root before anybody blames the fuel.
+        var noUpper = new List<EngStage> { new EngStage { Stage = 2, DvVac = 1900, TwrAsl = 1.5 }, new EngStage { Stage = 1, DvVac = 0 } };
+        var rooted = flipped.StagingIssues(noUpper);
+        Assert(rooted.Count == 1 && rooted[0].StartsWith("! ROOT PART: stage 1") && rooted[0].Contains("root part is the LV-T45") && rooted[0].Contains("thrown away in stage 1") && rooted[0].Contains("Re-root tool") && rooted[0].Contains("click the Mk1 Command Pod"), "a zero reading with the root on a dropped section is put down to the root: " + string.Join(" / ", rooted.ToArray()));
+        var plain = good.StagingIssues(noUpper);
+        Assert(plain.Count == 1 && plain[0].Contains("show no delta-v") && plain[0].Contains("look at the root part") && !plain[0].Contains("ROOT PART"), "with the root where it should be it is still a fuel question first: " + string.Join(" / ", plain.ToArray()));
 
         var chutes = Rocket(2).StagingIssues(dv);
         Assert(chutes.Any(x => x.StartsWith("!") && x.Contains("Parachutes deploy in stage 2")), "parachutes staged with the first engines: " + string.Join(" / ", chutes.ToArray()));

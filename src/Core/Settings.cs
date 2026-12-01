@@ -15,6 +15,8 @@ namespace KerbalNews
         public string ProviderId = "deepseek";
         /// <summary>The service that does everything else (the cheap model). "" = the same one as the writer.</summary>
         public string CheapProviderId = "";
+        /// <summary>The service the engineering team runs on; empty = the same as Big stories.</summary>
+        public string EngProviderId = "";
         public bool OfflineMode = true; // no key yet: templates until the player picks a provider
         /// <summary>Press photographers take long-lens shots of launches from a separate camera.</summary>
         public bool PressPhotos = true;
@@ -159,6 +161,8 @@ namespace KerbalNews
         public Dictionary<string, string> BaseUrls = new Dictionary<string, string>();
         public Dictionary<string, string> WriterModels = new Dictionary<string, string>();
         public Dictionary<string, string> CheapModels = new Dictionary<string, string>();
+        /// <summary>The engineering team's model per service; nothing picked = that service's writer model.</summary>
+        public Dictionary<string, string> EngModels = new Dictionary<string, string>();
         /// <summary>
         /// One key per service (Services), by service id. Read with KeyOf and change with SetKey and ForgetKey, which
         /// check a pasted key and reset the service's status.
@@ -233,7 +237,7 @@ namespace KerbalNews
         /// </summary>
         public void ResetToDefaults()
         {
-            var keep = new HashSet<string> { "Keys", "Status", "ProviderId", "CheapProviderId", "VisionProviderId", "VisionModel", "OfflineMode",
+            var keep = new HashSet<string> { "Keys", "Status", "ProviderId", "CheapProviderId", "EngProviderId", "EngModels", "VisionProviderId", "VisionModel", "OfflineMode",
                 "BaseUrls", "WriterModels", "CheapModels", "FetchedModels", "ImageProviderId", "ImageModels", "ImageBaseUrls", "FetchedVoices",
                 "Mods", "ModsScanned", "BrowserRect", "UsageAll", "UsageSession", "UsageDirty" };
             var fresh = new GlobalSettings();
@@ -319,6 +323,7 @@ namespace KerbalNews
         public string BaseUrlOf(string providerId) { return Lookup(BaseUrls, providerId, Providers.Get(providerId).BaseUrl); }
         public string WriterModelOf(string providerId) { return Lookup(WriterModels, providerId, Providers.Get(providerId).WriterModel); }
         public string CheapModelOf(string providerId) { return Lookup(CheapModels, providerId, Providers.Get(providerId).CheapModel); }
+        public string EngModelOf(string providerId) { return Lookup(EngModels, providerId, WriterModelOf(providerId)); }
 
         AiRoute RouteTo(string providerId, string model)
         {
@@ -356,6 +361,17 @@ namespace KerbalNews
             }
         }
 
+        /// <summary>
+        /// The engineering team: its own service and model when picked (a smarter model for the hard questions),
+        /// otherwise the writer's. A pick whose service has no key falls back to the writer's service.
+        /// </summary>
+        public AiRoute Engineer { get { string id = EngServiceId; return RouteTo(id, EngModelOf(id)); } }
+
+        public string EngServiceId
+        {
+            get { return EngProviderId != "" && EngProviderId != ProviderId && Providers.All.Any(p => p.Id == EngProviderId) && ServiceReady(EngProviderId) ? EngProviderId : ProviderId; }
+        }
+
         /// <summary>The service the cheap model really runs on: the pick when it is ready, else the writer's.</summary>
         public string CheapServiceId
         {
@@ -375,7 +391,9 @@ namespace KerbalNews
                 if (!CanCallAi) return null;
                 if (Providers.IsLocal(BaseUrl)) return BaseUrl;
                 string c = Cheap.BaseUrl;
-                return Providers.IsLocal(c) ? c : null;
+                if (Providers.IsLocal(c)) return c;
+                string e = Engineer.BaseUrl;
+                return Providers.IsLocal(e) ? e : null;
             }
         }
 
@@ -389,7 +407,8 @@ namespace KerbalNews
             var l = new List<string>(p.Models);
             foreach (var m in Lookup(FetchedModels, p.Id, "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
                 if (!l.Contains(m)) l.Add(m);
-            string w = WriterModelOf(p.Id), c = CheapModelOf(p.Id);
+            string w = WriterModelOf(p.Id), c = CheapModelOf(p.Id), en = EngModelOf(p.Id);
+            if (!l.Contains(en)) l.Insert(0, en);
             if (!l.Contains(w)) l.Insert(0, w);
             if (!l.Contains(c)) l.Insert(0, c);
             return l;
@@ -404,6 +423,7 @@ namespace KerbalNews
         {
             settings.Add("provider", ProviderId);
             settings.Add("cheapProvider", CheapProviderId);
+            settings.Add("engProvider", EngProviderId);
             settings.Add("offline", OfflineMode);
             settings.Add("maxTokens", MaxTokens);
             settings.Add("timeout", TimeoutSeconds);
@@ -475,6 +495,7 @@ namespace KerbalNews
                 n.AddText("baseUrl", Lookup(BaseUrls, p.Id, ""));
                 n.AddText("writer", Lookup(WriterModels, p.Id, ""));
                 n.AddText("cheap", Lookup(CheapModels, p.Id, ""));
+                n.AddText("eng", Lookup(EngModels, p.Id, ""));
                 n.AddText("fetched", Lookup(FetchedModels, p.Id, ""));
             }
             if (Pricing.Count > 0) settings.AddText("prices", Pricing.Serialize());
@@ -491,6 +512,7 @@ namespace KerbalNews
             {
                 g.ProviderId = settings.Get("provider", g.ProviderId);
                 g.CheapProviderId = settings.Get("cheapProvider", "");
+                g.EngProviderId = settings.Get("engProvider", "");
                 g.OfflineMode = settings.GetBool("offline", true);
                 g.MaxTokens = Math.Max(1000, Math.Min(32000, settings.GetInt("maxTokens", g.MaxTokens)));
                 g.LocalContext = Math.Max(2048, Math.Min(262144, settings.GetInt("localContext", g.LocalContext)));
@@ -575,6 +597,7 @@ namespace KerbalNews
                     g.BaseUrls[id] = n.GetText("baseUrl");
                     g.WriterModels[id] = n.GetText("writer");
                     g.CheapModels[id] = n.GetText("cheap");
+                    if (n.GetText("eng") != "") g.EngModels[id] = n.GetText("eng");
                     g.FetchedModels[id] = n.GetText("fetched");
                 }
             }

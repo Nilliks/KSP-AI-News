@@ -215,6 +215,10 @@ namespace KerbalNews.KSP
                 for (int i = 0; i < 5; i++) CraftReader.Read(EditorLogic.fetch.ship.parts, EditorLogic.fetch.ship.parts[0], false);
                 Log("    reading the craft takes " + ((Time.realtimeSinceStartup - r0) / 5 * 1000).ToString("0.0") + " ms");
             }
+            yield return WorkOrderCheck(sys, "vab");
+            yield return RenameCheck(sys, "vab");
+            yield return ScriptOrderCheck(sys);
+            yield return SwapOrderCheck(sys);
             yield return Go(Sites.EngineeringHost);
             yield return Shot("eng-vab");
             foreach (var tab in new[] { "power", "stages", "parts", "problems", "heat", "comms", "landing", "balance", "launch", "crew", "cost", "gonogo", "windows", "contracts", "science", "efficiency", "swaps", "compare" })
@@ -278,6 +282,28 @@ namespace KerbalNews.KSP
             try { s = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, "eng: flight snapshot threw " + e); yield break; }
             LogSnap("flight", s);
             try { if (s.Sheet != null) foreach (var line in s.Sheet.StagingIssues(s.Stages)) Log("    flight staging: " + line); } catch (Exception e) { Log("    flight staging threw " + e.Message); }
+            // The control point: Kerbal X is steered from its pod, which faces along the engines.
+            try
+            {
+                var cp = s.Sheet != null ? CraftChecks.ControlPoint(s.Sheet) : new List<SheetLine>();
+                foreach (var line in cp) Log("    control point: " + (line.Bad ? "! " : "") + line.Text);
+                Log("    control point: from " + s.ControlFrom + ", " + s.ControlTilt.ToString("0.0") + "° off the thrust; on the sheet part " + (s.Sheet != null ? s.Sheet.ControlPart : -2) + (s.Sheet != null && s.Sheet.ControlPart >= 0 ? " (" + s.Sheet.Parts[s.Sheet.ControlPart].Title + ", " + CraftChecks.Tilt(s.Sheet, s.Sheet.Parts[s.Sheet.ControlPart]).ToString("0.0") + "°)" : ""));
+                Check(s.ControlFrom != "" && s.ControlTilt >= 0 && s.ControlTilt < 10 && s.Sheet != null && s.Sheet.ControlPart >= 0 && !cp.Any(l => l.Bad), "eng: the control point is read in flight and faces along the thrust (" + s.ControlFrom + ", " + s.ControlTilt.ToString("0.0") + "°)");
+            }
+            catch (Exception e) { Check(false, "eng: control point threw " + e.Message); }
+            // MechJeb, when it is installed: what the team is told about it (log only; the test craft may carry no unit).
+            try
+            {
+                foreach (var line in s.MechJeb) Log("    mechjeb: " + line);
+                Log("    mechjeb: brief \"" + s.MechJebBrief + "\", " + s.MechJebLog.Count + " log lines, installed " + (CraftReader.FindType("MuMech.MechJebCore") != null));
+                foreach (var line in s.MechJebLog.Skip(Math.Max(0, s.MechJebLog.Count - 5))) Log("    mechjeb log: " + line);
+            }
+            catch (Exception e) { Check(false, "eng: MechJeb read threw " + e.Message); }
+            // The memory watch: one full count in flight, what it found and what the count cost.
+            yield return sys.StartCoroutine(MemoryWatch.Census("self-test"));
+            foreach (var line in MemoryWatch.LastReport) Log("    memory: " + line);
+            Check(MemoryWatch.Censuses > 0 && MemoryWatch.LastReport.Count > 0 && MemoryWatch.LastReport[0].Contains("pictures"), "memory: the game's memory was counted by owner (longest pause " + MemoryWatch.LastCensusMs.ToString("0") + " ms)");
+            Check(MemoryWatch.LastCensusMs < 500, "memory: the count pauses the game for less than half a second (" + MemoryWatch.LastCensusMs.ToString("0") + " ms)");
             Check(s.Scene == "flight" && s.Body == "Kerbin" && s.Parts > 5 && s.Speed > 10, "eng: flight data (" + s.Situation + ", " + s.Altitude.ToString("0") + " m, " + s.Speed.ToString("0") + " m/s)");
             Check(s.DeltaVReady && s.Stages.Count > 0 && s.TotalDvActual > 100, "eng: flight delta-v by stage (" + s.Stages.Count + " stages, " + s.TotalDvActual.ToString("0") + " m/s actual)");
 
@@ -317,6 +343,10 @@ namespace KerbalNews.KSP
                 try { node.RemoveSelf(); } catch (Exception e) { Log("  could not remove the node: " + e.Message); }
             }
 
+            yield return WorkOrderCheck(sys, "flight");
+            yield return RenameCheck(sys, "flight");
+            yield return NodeOrderCheck(sys);
+
             // What the data costs: it is read every 4 s all flight long.
             var sw = Stopwatch.StartNew();
             for (int i = 0; i < 20; i++) EngineeringCapture.Snapshot();
@@ -334,6 +364,331 @@ namespace KerbalNews.KSP
             foreach (var m in replies) Log("    " + NewsEngine.EngName(m.Role) + ": " + m.Text.Replace("\n", " / "));
             yield return Go(Sites.EngineeringHost);
             yield return Shot("eng-flight");
+
+            // Chats: start a new one, see the old one in the list, open it again.
+            int had = eng.State.EngChat.Count, shelved = eng.State.EngThreads.Count;
+            sys.Sites.Handle("action:eng-chat-new", null);
+            Check(eng.State.EngChat.Count == 0 && eng.State.EngThreads.Count == shelved + (had > 0 ? 1 : 0), "eng chats: New chat starts empty and keeps the old one (" + eng.State.EngThreads.Count + " kept)");
+            eng.State.EngChat.Add(new AssistantMessage { Role = "player", Text = "A second chat, to show the list.", UT = Planetarium.GetUniversalTime() });
+            sys.Sites.Handle("action:eng-chats", null);
+            yield return Go(Sites.EngineeringHost);
+            yield return Shot("eng-chats-list");
+            if (eng.State.EngThreads.Count > 0)
+            {
+                string old = eng.State.EngThreads[eng.State.EngThreads.Count - 1].Id;
+                sys.Sites.Handle("action:eng-chat-open/" + old, null);
+                Check(eng.State.EngChat.Count == had && eng.State.EngThreads.Count == shelved + 1, "eng chats: an earlier chat opens again with its " + had + " messages");
+                yield return Go(Sites.EngineeringHost);
+                yield return Shot("eng-chats-reopened");
+            }
+        }
+
+        /// <summary>A maneuver node planned by MechJeb through a work order, read back from the flight plan, and undone. Nothing is executed.</summary>
+        IEnumerator NodeOrderCheck(NewsSystem sys)
+        {
+            var eng = sys.Engine;
+            string tag = "work orders (nodes): ";
+            EngSnapshot s = null;
+            try { s = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot threw " + e.Message); }
+            if (s == null) yield break;
+            if (!s.Modules.Keys.Any(k => k.StartsWith("MechJeb"))) { Log("  SKIP " + tag + "no MechJeb on this craft"); yield break; }
+            if (!s.HasOrbit) { Log("  SKIP " + tag + "the craft has no trajectory"); yield break; }
+            double ap = Math.Max(s.ApA, 80000) + 150000;
+            string json = "{\"title\":\"Self-test node\",\"steps\":[{\"do\":\"node\",\"type\":\"apoapsis\",\"altitude\":" + ap.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + ",\"at\":\"now\",\"in\":45,\"clear\":true},"
+                + "{\"do\":\"node\",\"type\":\"relays\",\"count\":4},{\"do\":\"node\",\"type\":\"transfer\",\"target\":\"Nowhere\"}]}";
+            Log("    " + tag + "order: " + json);
+            WorkOrder o = null;
+            try { o = eng.EngOrderPropose(json, Planetarium.GetUniversalTime()); } catch (Exception e) { Check(false, tag + "filing the order threw " + e); }
+            if (o == null) { Check(false, tag + "the order was not filed"); yield break; }
+            foreach (var st in o.Steps) Log("    " + tag + (st.Problem != "" ? "NOT POSSIBLE: " + st.Problem + " [" + st.Text + "]" : st.Text + " / " + st.Detail));
+            Check(o.Steps[0].Ok && o.Steps[0].Text.Contains("apoapsis"), tag + "a burn is put in plain words (" + o.Steps[0].Text + ")");
+            Log("    " + tag + "MechJeb's node executor: " + WorkShop.NodeExecProbe());
+            Check(WorkShop.NodeExecProbe().StartsWith("reachable"), tag + "MechJeb's node executor can be reached for the Execute button");
+            foreach (var st in o.Steps.Skip(1)) st.Skip = true;      // only the first is flown; the others show the checks
+            sys.Sites.Handle("action:eng-order-apply/" + o.Id, null);
+            yield return new WaitForSeconds(1.5f);
+            Log("    " + tag + "result: " + o.Steps[0].Result);
+            EngSnapshot after = null;
+            try { after = EngineeringCapture.Snapshot(); } catch { }
+            bool placed = after != null && after.Node != null && after.Node.Dv > 1;
+            Check(o.Steps[0].Result.StartsWith("done") && placed, tag + "MechJeb's planner placed the node (" + o.Steps[0].Result + (placed ? "; read back " + after.Node.Dv.ToString("0") + " m/s in " + after.Node.TimeTo.ToString("0") + " s, apoapsis after " + after.Node.AfterApA.ToString("0") + " m against " + ap.ToString("0") + " asked" : "; no node on the plan") + ")");
+            if (placed) Check(Math.Abs(after.Node.AfterApA - ap) < ap * 0.05 + 2000, tag + "the node does what was asked (apoapsis after the burn within 5%)");
+            var said = eng.State.EngChat.LastOrDefault();
+            Log("    " + tag + "team: " + (said != null ? said.Text.Replace("\n", " / ") : ""));
+            yield return Go(Sites.EngineeringHost);
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("eng-order-node-applied");
+            sys.Sites.Handle("action:eng-order-undo/" + o.Id, null);
+            yield return new WaitForSeconds(1);
+            try { after = EngineeringCapture.Snapshot(); } catch { }
+            Check(o.Status == "undone" && after != null && after.Node == null, tag + "Undo takes the node off the plan");
+        }
+
+        /// <summary>A like-for-like part swap in the builder: tries engines of the same size until the workshop accepts one, reads the craft back, and undoes it.</summary>
+        IEnumerator SwapOrderCheck(NewsSystem sys)
+        {
+            var eng = sys.Engine;
+            string tag = "work orders (swap): ";
+            EngSnapshot s = null;
+            try { s = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot threw " + e.Message); }
+            if (s == null || s.Sheet == null) yield break;
+            List<CraftPart> catalog = null;
+            try { catalog = EngineeringExtras.Catalog(); } catch (Exception e) { Check(false, tag + "catalogue threw " + e.Message); }
+            if (catalog == null || catalog.Count == 0) { Check(false, tag + "no parts catalogue"); yield break; }
+            var namesBefore = s.Sheet.Parts.Select(p => p.Name).ToList();
+            Func<string, string[]> profiles = b => (b ?? "").Split(',').Select(x => x.Trim().ToLowerInvariant()).Where(x => x != "" && x != "srf").ToArray();
+            int tries = 0; bool swappedOk = false; string tried = "";
+            foreach (var old in s.Sheet.Parts.Where(p => p.Has("engine")).GroupBy(p => p.Title).Select(g => g.First()).ToList())
+            {
+                foreach (var cand in catalog.Where(c => c.Has("engine") && c.Name != old.Name && profiles(c.Bulkhead).Any(x => profiles(old.Bulkhead).Contains(x))).Take(4).ToList())
+                {
+                    if (tries++ >= 8 || swappedOk) break;
+                    WorkOrder o = null;
+                    try { o = eng.EngOrderPropose("{\"title\":\"Self-test swap\",\"steps\":[{\"do\":\"swap\",\"part\":" + Quote(old.Title) + ",\"with\":" + Quote(cand.Title) + "}]}", Planetarium.GetUniversalTime()); } catch (Exception e) { Log("    " + tag + "propose threw " + e.Message); }
+                    if (o == null) continue;
+                    var st = o.Steps[0];
+                    if (!st.Ok) { Log("    " + tag + old.Title + " for " + cand.Title + ": not possible: " + st.Problem); tried += old.Title + " for " + cand.Title + " (" + st.Problem + "); "; eng.EngOrderCancel(o.Id); continue; }
+                    Log("    " + tag + st.Text + " / " + st.Detail);
+                    int count = st.Parts.Count; var idx = st.Parts.ToList();
+                    sys.Sites.Handle("action:eng-order-apply/" + o.Id, null);
+                    yield return new WaitForSeconds(3);
+                    Log("    " + tag + "result: " + st.Result);
+                    tried += old.Title + " for " + cand.Title + " (" + st.Result + "); ";
+                    if (!st.Result.StartsWith("done")) continue;
+                    EngSnapshot after = null;
+                    try { after = EngineeringCapture.Snapshot(); } catch { }
+                    bool there = after != null && after.Sheet != null && after.Sheet.Parts.Count == namesBefore.Count && idx.All(i => after.Sheet.Parts[i].Name == cand.Name)
+                        && Enumerable.Range(0, namesBefore.Count).Where(i => !idx.Contains(i)).All(i => after.Sheet.Parts[i].Name == namesBefore[i]);
+                    bool whole = after != null && after.Sheet != null && after.Sheet.Parts.Count(p => p.Parent < 0) == 1;
+                    Check(there && whole, tag + st.Text + ": the builder now has " + count + "× " + cand.Title + " there, every other part as before, and the craft in one piece (" + (after != null && after.Sheet != null ? after.Sheet.Parts.Count + " parts, delta-v " + after.TotalDvVac.ToString("0") + " against " + s.TotalDvVac.ToString("0") : "unreadable") + ")");
+                    yield return Go(Sites.EngineeringHost);
+                    yield return new WaitForSeconds(0.5f);
+                    yield return Shot("eng-order-swap-applied");
+                    sys.Sites.Handle("action:eng-order-undo/" + o.Id, null);
+                    yield return new WaitForSeconds(3);
+                    EngSnapshot undone = null;
+                    try { undone = EngineeringCapture.Snapshot(); } catch { }
+                    Check(o.Status == "undone" && undone != null && undone.Sheet != null && undone.Sheet.Parts.Select(p => p.Name).SequenceEqual(namesBefore), tag + "Undo puts the old parts back");
+                    swappedOk = true;
+                }
+                if (tries >= 8 || swappedOk) break;
+            }
+            Check(swappedOk, tag + "a like-for-like engine swap was carried out (" + tries + " tried: " + (tried.Length > 600 ? tried.Substring(0, 600) + "..." : tried) + ")");
+        }
+
+        /// <summary>A kOS script through a work order: written to the kOS script folder, made the craft's boot file, and removed again by Undo.</summary>
+        IEnumerator ScriptOrderCheck(NewsSystem sys)
+        {
+            var eng = sys.Engine;
+            string tag = "work orders (kOS): ";
+            if (!WorkOrders.KosInstalled) { Log("  SKIP " + tag + "kOS is not installed"); yield break; }
+            bool editor;
+            var live = WorkShop.Live(out editor);
+            var procPart = live != null ? live.FirstOrDefault(p => WorkShop.KosProcessors(p).Count > 0) : null;
+            Check(procPart != null, tag + "a part on the craft has a kOS processor (" + (procPart != null ? WorkShop.NameOf(procPart) + ", boot files offered: " + string.Join(", ", WorkShop.BootOptions(WorkShop.KosProcessors(procPart)[0])) : "none: the patch that adds one to command parts did not apply") + ")");
+            if (procPart == null) yield break;
+            string file = System.IO.Path.Combine(KSPUtil.ApplicationRootPath, "Ships/Script/boot/kn_selftest.ks");
+            string json = "{\"title\":\"Self-test script\",\"steps\":[{\"do\":\"script\",\"name\":\"selftest\",\"boot\":true,\"code\":\"// Kerbal News self-test\\nprint \\\"hello from the workshop\\\".\\nwait until altitude > 100.\\nlights on.\"},"
+                + "{\"do\":\"script\",\"name\":\"broken\",\"code\":\"when altitude > 100 then { lights on.\"}]}";
+            WorkOrder o = null;
+            try { o = eng.EngOrderPropose(json, Planetarium.GetUniversalTime()); } catch (Exception e) { Check(false, tag + "filing the order threw " + e); }
+            if (o == null) { Check(false, tag + "the order was not filed"); yield break; }
+            foreach (var st in o.Steps) Log("    " + tag + (st.Problem != "" ? "NOT POSSIBLE: " + st.Problem : st.Text + " / " + st.Detail));
+            Check(o.Steps[0].Ok && !o.Steps[1].Ok && o.Steps[1].Problem.Contains("curly brackets"), tag + "a script is accepted and one with unmatched brackets is refused");
+            yield return Go(Sites.EngineeringHost);
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("eng-order-script-proposed");
+            object proc = WorkShop.KosProcessors(procPart)[0];
+            string bootBefore = Convert.ToString(CraftReader.Get(proc, "bootFile"));
+            sys.Sites.Handle("action:eng-order-apply/" + o.Id, null);
+            yield return new WaitForSeconds(2);
+            string bootNow = Convert.ToString(CraftReader.Get(proc, "bootFile"));
+            var options = WorkShop.BootOptions(proc);
+            Log("    " + tag + "result: " + o.Steps[0].Result + "; boot file " + bootBefore + " -> " + bootNow + "; kOS offers: " + string.Join(", ", options));
+            Check(o.Steps[0].Result.StartsWith("done") && System.IO.File.Exists(file) && System.IO.File.ReadAllText(file).Contains("hello from the workshop"), tag + "the script is written to the kOS boot folder");
+            Check(bootNow.EndsWith("kn_selftest.ks") && options.Contains(bootNow), tag + "it is the craft's boot file, and kOS lists it (" + bootNow + ")");
+            sys.Sites.Handle("action:eng-order-undo/" + o.Id, null);
+            yield return new WaitForSeconds(1);
+            Check(o.Status == "undone" && !System.IO.File.Exists(file) && Convert.ToString(CraftReader.Get(proc, "bootFile")) == bootBefore, tag + "Undo removes the script and puts the boot file back (" + CraftReader.Get(proc, "bootFile") + ")");
+            try { CraftReader.Call(CraftReader.FindType("kOS.Module.kOSProcessor"), "SetBootListDirty"); } catch { }
+        }
+
+        /// <summary>The craft on the bench is renamed by a work order and Undo gives it its old name back.</summary>
+        IEnumerator RenameCheck(NewsSystem sys, string where)
+        {
+            string tag = "work orders (" + where + " names): ";
+            var eng = sys.Engine;
+            EngSnapshot s0 = null;
+            EngineeringCapture.Invalidate();
+            try { s0 = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot threw " + e.Message); }
+            if (s0 == null) yield break;
+            var me = s0.Fleet.FirstOrDefault(v => v.Current);
+            Check(me != null, tag + "the fleet list has the craft on the bench (" + s0.Fleet.Count + " craft: " + string.Join("; ", s0.Fleet.Take(6).Select(v => v.Name + " | " + v.Type + " | " + v.Where).ToArray()) + ")");
+            if (me == null) yield break;
+            const string fresh = "KN Self-Test Name 7";
+            WorkOrder o = null;
+            try { o = eng.EngOrderPropose("{\"title\":\"Self-test names\",\"steps\":[{\"do\":\"rename\",\"craft\":" + Quote(me.Name) + ",\"to\":" + Quote(fresh) + "},{\"do\":\"rename\",\"craft\":\"No Such Craft 123\",\"to\":\"X\"}]}", Planetarium.GetUniversalTime()); }
+            catch (Exception e) { Check(false, tag + "filing the order threw " + e); }
+            if (o == null) { Check(false, tag + "the order was not filed"); yield break; }
+            Check(o.Steps.Count == 2 && o.Steps[0].Ok && !o.Steps[1].Ok, tag + "checked against the save: " + o.Steps[0].Text + (o.Steps[0].Problem != "" ? " NOT POSSIBLE: " + o.Steps[0].Problem : "") + "; the made-up craft is refused (" + o.Steps[1].Problem + ")");
+            yield return Go(Sites.EngineeringHost);
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("eng-order-" + where + "-rename");
+            sys.Sites.Handle("action:eng-order-apply/" + o.Id, null);
+            yield return new WaitForSeconds(1);
+            string game = where == "flight" ? (FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.vesselName : "") : (EditorLogic.fetch != null && EditorLogic.fetch.ship != null ? EditorLogic.fetch.ship.shipName : "");
+            Check(o.Steps[0].Result == "done" && game == fresh && FleetNames.NameOf(me.Id) == fresh, tag + o.Steps[0].Text + " (" + o.Steps[0].Result + "; the game now calls it \"" + game + "\")");
+            sys.Sites.Handle("action:eng-order-undo/" + o.Id, null);
+            yield return new WaitForSeconds(1);
+            game = where == "flight" ? (FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.vesselName : "") : (EditorLogic.fetch != null && EditorLogic.fetch.ship != null ? EditorLogic.fetch.ship.shipName : "");
+            Check(Names.Of(game) == me.Name, tag + "Undo gives the craft its old name back (\"" + Names.Of(game) + "\")");
+        }
+
+        static string Quote(string s) { return "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
+
+        /// <summary>
+        /// Work orders on the real craft, with no AI: an order is written here as the team would write it, shown on the page,
+        /// applied, read back from the game, and undone. One staging move and one action group, in the builder and in flight.
+        /// </summary>
+        IEnumerator WorkOrderCheck(NewsSystem sys, string where)
+        {
+            var eng = sys.Engine;
+            string tag = "work orders (" + where + "): ";
+            EngSnapshot s = null;
+            try { s = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot threw " + e.Message); }
+            if (s == null || s.Sheet == null) { Check(false, tag + "no craft sheet"); yield break; }
+            var sheet = s.Sheet;
+            var c0 = Stopwatch.StartNew();
+            sheet.NeedControls();
+            Log("    " + tag + "reading every part's actions and settings took " + c0.Elapsed.TotalMilliseconds.ToString("0.0") + " ms (done only when a change is asked for)");
+            bool editor;
+            var live = WorkShop.Live(out editor);
+            Log("    " + tag + "staging before: " + (live != null ? WorkShop.StagingLine(live) : "no craft"));
+            int withActs = sheet.Parts.Count(p => p.Actions.Count > 0);
+            Check(withActs > 3, tag + "the actions each part can do are read (" + withActs + " parts, e.g. " + string.Join("; ", sheet.Parts.Where(p => p.Actions.Count > 0).GroupBy(p => p.Title).Take(3).Select(g => g.Key + ": " + string.Join(", ", g.First().Actions.Select(a => a.Label + (a.Groups != "" ? " [" + a.Groups + "]" : "")).Take(4).ToArray())).ToArray()) + ")");
+
+            // A staging move: one kind of part that shares its stage with another kind goes to a new stage of its own just above.
+            string stageStep = "", movedTitle = ""; int fromStage = -1;
+            int current = where == "flight" && FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.currentStage : int.MaxValue;
+            foreach (var st in sheet.Parts.Where(p => p.Stage >= 0 && p.Stage < current && p.Modules.Any(m => m.Staged)).GroupBy(p => p.Stage).OrderBy(g => g.Key))
+            {
+                var kinds = st.GroupBy(p => p.Title).ToList();
+                if (kinds.Count < 2) continue;
+                movedTitle = kinds[0].Key; fromStage = st.Key;
+                stageStep = "{\"do\":\"stage\",\"part\":" + Quote(movedTitle) + ",\"in\":" + fromStage + ",\"to\":" + (fromStage + 1) + ",\"new\":true}";
+                break;
+            }
+            if (stageStep == "")
+            {
+                // No stage holds two kinds of part: move one kind into the stage below it instead.
+                var cand = sheet.Parts.Where(p => p.Stage >= 1 && p.Stage < current && p.Modules.Any(m => m.Staged)).OrderBy(p => p.Stage).FirstOrDefault();
+                if (cand != null) { movedTitle = cand.Title; fromStage = cand.Stage; stageStep = "{\"do\":\"stage\",\"part\":" + Quote(movedTitle) + ",\"in\":" + fromStage + ",\"to\":" + (fromStage - 1) + "}"; }
+            }
+            // An action group: an action that is on no key goes on key 7.
+            var actPart = sheet.Parts.FirstOrDefault(p => p.Actions.Any(a => a.Groups == ""));
+            var action = actPart != null ? actPart.Actions.First(a => a.Groups == "") : null;
+            string groupStep = action != null ? "{\"do\":\"group\",\"part\":" + Quote(actPart.Title) + ",\"action\":" + Quote(action.Label) + ",\"group\":\"7\"}" : "";
+            // A setting: a slider goes to the middle of its range (or a quarter, when it is in the middle already).
+            var setPart = sheet.Parts.FirstOrDefault(p => p.Settings.Any(x => x.Kind == "range" && x.Label.Contains("Thrust"))) ?? sheet.Parts.FirstOrDefault(p => p.Settings.Any(x => x.Kind == "range"));
+            var setting = setPart != null ? (setPart.Settings.FirstOrDefault(x => x.Kind == "range" && x.Label.Contains("Thrust")) ?? setPart.Settings.First(x => x.Kind == "range")) : null;
+            string setValue = "";
+            if (setting != null)
+            {
+                setValue = CraftSetting.EngNum(Math.Round(setting.Min + (setting.Max - setting.Min) / 2));
+                if (setValue == setting.Value) setValue = CraftSetting.EngNum(Math.Round(setting.Min + (setting.Max - setting.Min) / 4));
+            }
+            string setStep = setting != null ? "{\"do\":\"set\",\"part\":" + Quote(setPart.Title) + ",\"setting\":" + Quote(setting.Label) + ",\"value\":" + setValue + "}" : "";
+            int withSets = sheet.Parts.Count(p => p.Settings.Count > 0);
+            Check(withSets > 3, tag + "the settings each part has are read (" + withSets + " parts, e.g. " + string.Join("; ", sheet.Parts.Where(p => p.Settings.Count > 0).GroupBy(p => p.Title).Take(3).Select(g => g.Key + ": " + string.Join(", ", g.First().Settings.Select(x => x.Label + " (" + x.Range + ", now " + x.Value + ")").Take(4).ToArray())).ToArray()) + ")");
+            // A program. In the builder: the director's own example, kept with the design. In flight: one whose test already holds, so it fires at once.
+            string progStep = where == "flight"
+                ? "{\"do\":\"program\",\"name\":\"Self-test lights\",\"when\":[{\"reading\":\"altitude\",\"above\":1,\"unit\":\"ft\"}],\"then\":[{\"do\":\"group\",\"group\":\"lights\",\"state\":\"on\"},{\"do\":\"message\",\"text\":\"Self-test program fired\"}],\"repeat\":false}"
+                : "{\"do\":\"program\",\"name\":\"Landing lights\",\"when\":[{\"reading\":\"radar\",\"below\":300,\"unit\":\"ft\"}],\"then\":[{\"do\":\"group\",\"group\":\"lights\",\"state\":\"on\"}],\"otherwise\":[{\"do\":\"group\",\"group\":\"lights\",\"state\":\"off\"}]}";
+            int progsBefore = eng.State.EngPrograms.Count;
+            string bad = "{\"do\":\"stage\",\"part\":\"Part That Is Not There\",\"to\":0}";
+            string json = "{\"title\":\"Self-test work order\",\"steps\":[" + string.Join(",", new[] { stageStep, groupStep, setStep, progStep, bad }.Where(x => x != "").ToArray()) + "]}";
+            Log("    " + tag + "order: " + json);
+            int chatBefore = eng.State.EngChat.Count;
+            WorkOrder o = null;
+            try { o = eng.EngOrderPropose(json, Planetarium.GetUniversalTime()); } catch (Exception e) { Check(false, tag + "filing the order threw " + e); }
+            if (o == null) { Check(false, tag + "the order was not filed"); yield break; }
+            foreach (var st in o.Steps) Log("    " + tag + st.Do + ": " + (st.Problem != "" ? "NOT POSSIBLE: " + st.Problem : st.Text + " / " + st.Detail));
+            int want = (stageStep != "" ? 1 : 0) + (groupStep != "" ? 1 : 0) + (setStep != "" ? 1 : 0) + 1;
+            Check(want == 4 && o.Doable == want && o.Steps.Last().Problem.Contains("no part called"), tag + "the order is checked against the craft (" + o.Doable + " of " + o.Steps.Count + " steps can be done, the made-up part is refused)");
+            yield return Go(Sites.EngineeringHost);
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("eng-order-" + where + "-proposed");
+
+            var stagesBefore = sheet.Parts.Select(p => p.Stage).ToList();
+            sys.Sites.Handle("action:eng-order-apply/" + o.Id, null);
+            yield return new WaitForSeconds(1);
+            foreach (var st in o.Steps) Log("    " + tag + st.Do + " result: " + (st.Result == "" ? "(none)" : st.Result));
+            live = WorkShop.Live(out editor);
+            Log("    " + tag + "staging after: " + (live != null ? WorkShop.StagingLine(live) : "no craft"));
+            EngSnapshot aft = null;
+            try { aft = EngineeringCapture.Snapshot(); } catch (Exception e) { Check(false, tag + "snapshot after apply threw " + e.Message); }
+            if (aft != null && aft.Sheet != null && aft.Sheet.Parts.Count == sheet.Parts.Count)
+            {
+                aft.Sheet.NeedControls();
+                if (stageStep != "")
+                {
+                    var st = o.Steps[0];
+                    var now = st.Parts.Select(i => aft.Sheet.Parts[i].Stage).Distinct().ToList();
+                    var others = sheet.Parts.Select((p, i) => i).Where(i => stagesBefore[i] == fromStage && !st.Parts.Contains(i) && sheet.Parts[i].Modules.Any(m => m.Staged)).Select(i => aft.Sheet.Parts[i].Stage).Distinct().ToList();
+                    bool apart = now.Count == 1 && !others.Contains(now[0]) && live != null && st.Parts.All(i => live[i].inverseStage == now[0]);
+                    Check(st.Result.StartsWith("done") && apart, tag + "staging: " + st.Text + " (the game now has it in stage " + string.Join("/", now.Select(x => x.ToString()).ToArray()) + (others.Count > 0 ? ", its old stage-mates in " + string.Join("/", others.Select(x => x.ToString()).ToArray()) : ", it was alone in its old stage") + "; " + st.Result + ")");
+                }
+                if (groupStep != "")
+                {
+                    var st = o.Steps[stageStep != "" ? 1 : 0];
+                    bool onKey = st.Parts.Count > 0 && st.Parts.All(i => aft.Sheet.Parts[i].Actions.Any(x => x.Name == action.Name && x.Groups.Contains("Custom07")));
+                    Check(st.Result.StartsWith("done") && onKey, tag + "action group: " + st.Text + " (" + st.Result + ")");
+                }
+                if (setStep != "")
+                {
+                    var st = o.Steps.First(x => x.Do == "set");
+                    var now = st.Parts.Select(i => aft.Sheet.Parts[i].Settings.Where(x => x.Name == setting.Name).Select(x => x.Value).FirstOrDefault()).Distinct().ToList();
+                    Check(st.Result.StartsWith("done") && now.Count == 1 && now[0] == setValue, tag + "setting: " + st.Text + " (was " + setting.Value + ", the game now reads " + string.Join("/", now.ToArray()) + "; " + st.Result + ")");
+                }
+            }
+            else Check(false, tag + "the craft could not be read after Apply");
+            // The program: on file in the builder; in flight it should have fired by now and switched the lights group on.
+            var prog = eng.State.EngPrograms.Skip(progsBefore).FirstOrDefault();
+            var progStepDone = o.Steps.First(x => x.Do == "program");
+            if (where != "flight") Check(prog != null && prog.IsDesign && progStepDone.Result == "done", tag + "program on file with the design: " + progStepDone.Text);
+            else
+            {
+                float p0 = Time.realtimeSinceStartup;
+                while (prog != null && prog.Fired == 0 && Time.realtimeSinceStartup - p0 < 6) yield return new WaitForSeconds(0.5f);
+                bool lights = false;
+                try { object ag = CraftReader.Get(FlightGlobals.ActiveVessel, "ActionGroups"); object on = CraftReader.Call(ag, "get_Item", Enum.Parse(CraftReader.FindType("KSPActionGroup"), "Light")); lights = on is bool && (bool)on; } catch (Exception e) { Log("    " + tag + "lights group read threw " + e.Message); }
+                Check(prog != null && prog.Fired == 1 && lights, tag + "the program fired in flight and switched the lights on (" + (prog != null ? "fired " + prog.Fired + "×, " + prog.LastNote : "not on file") + ", lights group " + (lights ? "on" : "off") + ")");
+                sys.Sites.Handle("action:eng-tab/programs", null);
+                yield return Go(Sites.EngineeringHost);
+                yield return new WaitForSeconds(0.5f);
+                yield return Shot("eng-programs-flight");
+                sys.Sites.Handle("action:eng-tab/overview", null);
+            }
+            var said = eng.State.EngChat.Skip(chatBefore).LastOrDefault();
+            Check(o.Status == "applied" && said != null && said.Text.StartsWith("Done:"), tag + "the team reports what was done (" + (said != null ? said.Text.Replace("\n", " / ") : "nothing said") + ")");
+            yield return Go(Sites.EngineeringHost);
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("eng-order-" + where + "-applied");
+
+            sys.Sites.Handle("action:eng-order-undo/" + o.Id, null);
+            yield return new WaitForSeconds(1);
+            EngSnapshot u = null;
+            try { u = EngineeringCapture.Snapshot(); } catch { }
+            if (u != null && u.Sheet != null) u.Sheet.NeedControls();
+            bool back = u != null && u.Sheet != null && u.Sheet.Parts.Count == sheet.Parts.Count
+                && Enumerable.Range(0, sheet.Parts.Count).All(i => u.Sheet.Parts[i].Stage == stagesBefore[i])
+                && (action == null || o.Steps[stageStep != "" ? 1 : 0].Parts.All(i => u.Sheet.Parts[i].Actions.Any(x => x.Name == action.Name && !x.Groups.Contains("Custom07"))))
+                && (setting == null || o.Steps.First(x => x.Do == "set").Parts.All(i => u.Sheet.Parts[i].Settings.Any(x => x.Name == setting.Name && x.Value == setting.Value)));
+            live = WorkShop.Live(out editor);
+            Log("    " + tag + "staging after undo: " + (live != null ? WorkShop.StagingLine(live) : "no craft"));
+            Check(o.Status == "undone" && back && eng.State.EngPrograms.Count == progsBefore, tag + "Undo puts the staging, the action group and the setting back as they were and takes the program off file");
+            WorkShop.Flush();
+            Check(System.IO.File.Exists(WorkShop.LogFile) && new System.IO.FileInfo(WorkShop.LogFile).Length > 200, tag + "the work log file is written (" + (System.IO.File.Exists(WorkShop.LogFile) ? new System.IO.FileInfo(WorkShop.LogFile).Length / 1024 + " KB" : "missing") + ")");
         }
 
         IEnumerator CrashCheck(NewsSystem sys, Vessel v)

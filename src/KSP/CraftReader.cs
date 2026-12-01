@@ -51,6 +51,7 @@ namespace KerbalNews.KSP
         public static CraftSheet Read(IList<Part> parts, Part root, bool flying)
         {
             var sheet = new CraftSheet { Flying = flying, BuiltAt = Time.realtimeSinceStartup };
+            readingFlight = flying;
             if (parts == null) return sheet;
             var index = new Dictionary<Part, int>();
             var live = parts.Where(p => p != null).ToList();
@@ -65,6 +66,16 @@ namespace KerbalNews.KSP
                 if (c.Title == "") c.Title = c.Name != "" ? c.Name : "Unknown part";
                 sheet.Parts.Add(c);
             }
+            // Actions and settings are read on demand (work orders only): see CraftSheet.NeedControls.
+            sheet.Controls = () =>
+            {
+                for (int i = 0; i < live.Count && i < sheet.Parts.Count; i++)
+                {
+                    if (live[i] == null) continue;
+                    try { Actions(live[i], sheet.Parts[i]); } catch { }
+                    try { Settings(live[i], sheet.Parts[i], flying); } catch { }
+                }
+            };
             int r;
             sheet.Root = root != null && index.TryGetValue(root, out r) ? r : 0;
             try { sheet.Prepare(); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Craft tree: " + e.Message); }
@@ -97,6 +108,7 @@ namespace KerbalNews.KSP
             c.Bulkhead = Str(info, "bulkheadProfiles");
             c.MaxTemp = Num(p, "maxTemp");
             try { Place(p, c); } catch { }
+            try { Aim(p, c); } catch { }
             try { c.ChuteArea = ChuteArea(p); } catch { }
             c.Stage = p.inverseStage;
             c.Crew = p.CrewCapacity;
@@ -124,13 +136,29 @@ namespace KerbalNews.KSP
                         object ds = Get(m, "deployState");
                         // A fixed panel reports itself as extended for ever; with no fold animation it does not fold.
                         object anim = ds != null ? Get(m, "animationName") : null;
-                        if (ds != null && !(anim is string && (string)anim == "")) { string st = ds.ToString(); c.Deployed = st == "EXTENDED" || st == "EXTENDING" ? 1 : st == "RETRACTED" || st == "RETRACTING" ? 0 : c.Deployed; }
+                        if (ds != null && !(anim is string && (string)anim == "")) { string st = ds.ToString(); c.Deployed = st == "EXTENDED" || st == "EXTENDING" ? 1 : (st == "RETRACTED" || st == "RETRACTING") && c.Deployed != 1 ? 0 : c.Deployed; }   // a part can carry a spare folding module that is never used: one that is out settles it
                         var cm = ReadModule(m, engines > 1);
                         if (cm != null) c.Modules.Add(cm);
                     }
                     catch (Exception e) { c.Modules.Add(new CraftModule { Name = m.GetType().Name, Label = "unreadable: " + e.GetType().Name }); }
                 }
+                // In flight the buttons the part offers are the last word on whether it is folded.
+                if (HighLogic.LoadedSceneIsFlight)
+                    try
+                    {
+                        var labels = new List<string>();
+                        foreach (PartModule m in p.Modules)
+                        {
+                            var events = m == null ? null : Get(m, "Events") as IEnumerable;
+                            if (events == null) continue;
+                            foreach (var e in events)
+                                if (e != null && Bool(e, "active") && Bool(e, "guiActive")) labels.Add(Clean(Names.Of(Str(e, "guiName"))));
+                        }
+                        c.SettleDeployed(labels);
+                    }
+                    catch (Exception) { }
             }
+
 
             // The tooltip the game shows for this part, one entry per module.
             var infos = Get(info, "moduleInfos") as IEnumerable;
@@ -145,6 +173,220 @@ namespace KerbalNews.KSP
                 }
         }
 
+        /// <summary>What the part can be told to do from an action group, and the groups each of those is in now.</summary>
+        static void Actions(Part p, CraftPart c)
+        {
+            AddActions(Get(p, "Actions") as IEnumerable, "", c);
+            if (p.Modules == null) return;
+            foreach (PartModule m in p.Modules)
+                if (m != null) AddActions(Get(m, "Actions") as IEnumerable, m.GetType().Name, c);
+        }
+
+        static void AddActions(IEnumerable list, string module, CraftPart c)
+        {
+            if (list == null) return;
+            foreach (var a in list)
+            {
+                if (a == null || c.Actions.Count >= 40) continue;
+                string label = Clean(Names.Of(Str(a, "guiName")));
+                if (label == "" || !Bool(a, "active")) continue;
+                object g = Get(a, "actionGroup");
+                string groups = g == null ? "" : g.ToString();
+                c.Actions.Add(new CraftAction { Module = module, Name = Str(a, "name"), Label = label, Groups = groups == "None" || groups == "0" ? "" : groups });
+            }
+        }
+
+        static bool readingFlight;
+
+        /// <summary>The sliders, switches and choices in the part's right-click window that can be changed where the craft is now.</summary>
+        static void Settings(Part p, CraftPart c, bool flying)
+        {
+            AddSettings(Get(p, "Fields") as IEnumerable, p, "", c, flying);
+            if (p.Modules != null)
+                foreach (PartModule m in p.Modules)
+                    if (m != null) AddSettings(Get(m, "Fields") as IEnumerable, m, m.GetType().Name, c, flying);
+            // What the window shows but does not let anyone change: every status line, from every module of every mod.
+            try
+            {
+                AddStatus(Get(p, "Fields") as IEnumerable, p, c, flying);
+                if (p.Modules != null)
+                    foreach (PartModule m in p.Modules)
+                        if (m != null) AddStatus(Get(m, "Fields") as IEnumerable, m, c, flying);
+            }
+            catch (Exception) { }
+            // What sits behind a mod's own chooser window, and the tanks: read by name, written the same way.
+            try { Switchers.Read(p, c, flying); } catch (Exception e) { WorkLog.Write("workshop", "reading the switchers of " + c.Title + " threw " + e.Message); }
+            AddButtons(Get(p, "Events") as IEnumerable, "", c, flying);
+            if (p.Modules != null)
+                foreach (PartModule m in p.Modules)
+                    if (m != null) AddButtons(Get(m, "Events") as IEnumerable, m.GetType().Name, c, flying);
+        }
+
+        public const int MaxStatus = 40;
+
+        /// <summary>The read-only lines of a right-click window ("Status: Nominal", "Core Temp: 812 K"), as the game words them.</summary>
+        static void AddStatus(IEnumerable fields, object host, CraftPart c, bool flying)
+        {
+            if (fields == null) return;
+            foreach (var f in fields)
+            {
+                if (f == null || c.Status.Count >= MaxStatus) continue;
+                if (!Bool(f, flying ? "guiActive" : "guiActiveEditor")) continue;
+                object ui = Get(f, flying ? "uiControlFlight" : "uiControlEditor");
+                // A control the player can move is a setting, listed elsewhere with its range.
+                if (ui != null && UiKind(ui) != "" && Bool(ui, "controlEnabled")) continue;
+                string label = Clean(Names.Of(Str(f, "guiName")));
+                if (label == "") label = Str(f, "name");
+                if (label == "" || !label.Any(char.IsLetter)) continue;
+                string value = null;
+                try { value = Call(f, "GuiString", host) as string; } catch (Exception) { }
+                if (string.IsNullOrEmpty(value))
+                {
+                    object v = Call(f, "GetValue", host);
+                    if (v == null) continue;
+                    value = v is float || v is double ? CraftSetting.EngNum(ToNum(v)) : v is bool ? ((bool)v ? "yes" : "no") : v.ToString();
+                    string units = Clean(Str(f, "guiUnits"));
+                    if (units != "") value += " " + units;
+                }
+                value = Clean(Names.Of(value));
+                if (value == "" || value.Length > 80) continue;
+                string line = label + ": " + value;
+                if (!c.Status.Contains(line)) c.Status.Add(line);
+            }
+        }
+
+        /// <summary>Buttons that only open a mod's own window: what is behind them is offered as a setting instead.</summary>
+        static readonly string[] WindowButtons = { "ModuleB9PartSwitch.ShowSubtypesWindow", "Configure.ToggleWindow" };
+
+        /// <summary>The buttons in the part's right-click window that can be pressed where the craft is now.</summary>
+        static void AddButtons(IEnumerable list, string module, CraftPart c, bool flying)
+        {
+            if (list == null) return;
+            foreach (var e in list)
+            {
+                if (e == null || c.Buttons.Count >= MaxButtons) continue;
+                if (!Bool(e, "active") || !Bool(e, flying ? "guiActive" : "guiActiveEditor")) continue;
+                string name = Str(e, "name"), label = Clean(Names.Of(Str(e, "guiName")));
+                if (name == "" || !label.Any(char.IsLetter) || WindowButtons.Contains(module + "." + name)) continue;
+                if (c.Buttons.Any(x => x.Label == label)) continue;
+                c.Buttons.Add(new CraftAction { Module = module, Name = name, Label = label });
+            }
+        }
+
+        public const int MaxSettings = 60, MaxButtons = 30;
+
+        static bool Finite(double v) { return !double.IsNaN(v) && !double.IsInfinity(v) && Math.Abs(v) < 1e9; }
+
+        /// <summary>Every kind of right-click control the workshop can read and write. A mod's own control counts as the game's control it is built on.</summary>
+        public static readonly string[] ControlKinds = { "UI_FloatRange", "UI_FloatEdit", "UI_Toggle", "UI_ChooseOption", "UI_Cycle", "UI_FieldFloatRange", "UI_ScaleEdit", "UI_VariantSelector" };
+
+        public static string UiKind(object ui)
+        {
+            if (ui == null) return "";
+            for (var t = ui.GetType(); t != null && t != typeof(object); t = t.BaseType)
+                if (ControlKinds.Contains(t.Name)) return t.Name;
+            return "";
+        }
+
+        /// <summary>The names a list control shows, in order. raw is what the field holds for each when it holds a word rather than a position.</summary>
+        internal static string[] Choices(object ui, object host, out string[] raw)
+        {
+            raw = null;
+            string kind = UiKind(ui);
+            if (kind == "UI_ChooseOption")
+            {
+                var options = Get(ui, "options") as string[]; var display = Get(ui, "display") as string[];
+                if (options == null) return null;
+                raw = options;
+                var shown = display != null && display.Length == options.Length ? display : options;
+                return shown.Select(x => Clean(Names.Of(x ?? ""))).ToArray();
+            }
+            if (kind == "UI_Cycle")
+            {
+                var names = Get(ui, "stateNames") as string[];
+                return names == null ? null : names.Select(x => Clean(Names.Of(x ?? ""))).ToArray();
+            }
+            if (kind == "UI_VariantSelector")
+            {
+                var list = Get(host, "variantList") as IEnumerable;
+                if (list == null) return null;
+                var names = new List<string>();
+                foreach (var v in list) { string d = Clean(Names.Of(Str(v, "DisplayName"))); names.Add(d != "" ? d : Str(v, "Name")); }
+                return names.ToArray();
+            }
+            return null;
+        }
+
+        /// <summary>The lowest and highest value a slider allows, whichever kind of slider it is.</summary>
+        internal static bool Limits(object ui, object host, out double min, out double max, out double step)
+        {
+            min = max = step = 0;
+            string kind = UiKind(ui);
+            if (kind == "UI_FloatRange" || kind == "UI_FloatEdit")
+            {
+                min = Num(ui, "minValue"); max = Num(ui, "maxValue");
+                step = kind == "UI_FloatRange" ? Num(ui, "stepIncrement") : 0;
+            }
+            else if (kind == "UI_FieldFloatRange")
+            {
+                // The limits live in two other fields of the same module.
+                min = Num(host, Str(ui, "minValue"), double.NaN); max = Num(host, Str(ui, "maxValue"), double.NaN);
+            }
+            else if (kind == "UI_ScaleEdit")
+            {
+                var at = Get(ui, "intervals") as float[];
+                if (at == null || at.Length < 2) return false;
+                min = at[0]; max = at[at.Length - 1];
+            }
+            else return false;
+            return Finite(min) && Finite(max) && max > min;
+        }
+
+        static void AddSettings(IEnumerable fields, object host, string module, CraftPart c, bool flying)
+        {
+            if (fields == null) return;
+            foreach (var f in fields)
+            {
+                if (f == null || c.Settings.Count >= MaxSettings) continue;
+                if (!Bool(f, flying ? "guiActive" : "guiActiveEditor")) continue;
+                object ui = Get(f, flying ? "uiControlFlight" : "uiControlEditor");
+                if (ui == null || !Bool(ui, "controlEnabled")) continue;
+                string kind = UiKind(ui), name = Str(f, "name");
+                if (kind == "" || name == "") continue;
+                string label = Clean(Names.Of(Str(f, "guiName")));
+                if (label == "" || label == name) label = kind == "UI_VariantSelector" ? "Variant" : name;
+                if (c.Settings.Any(x => x.Label == label)) continue;
+                object value = Call(f, "GetValue", host);
+                var set = new CraftSetting { Module = module, Name = name, Label = label, Units = Clean(Str(f, "guiUnits")) };
+                if (kind == "UI_Toggle")
+                {
+                    if (!(value is bool)) continue;
+                    set.Kind = "toggle"; set.Value = (bool)value ? "on" : "off";
+                    // What the switch says in the game ("Locked" / "Free"), so nobody has to guess which way "on" is.
+                    string onText = Clean(Names.Of(Str(ui, "enabledText"))), offText = Clean(Names.Of(Str(ui, "disabledText")));
+                    if (onText != "" && offText != "" && onText != offText && onText.Length < 24 && offText.Length < 24) { set.Options.Add(offText); set.Options.Add(onText); }
+                }
+                else if (kind == "UI_ChooseOption" || kind == "UI_Cycle" || kind == "UI_VariantSelector")
+                {
+                    string[] raw;
+                    var shown = Choices(ui, host, out raw);
+                    if (shown == null || shown.Length < 2 || shown.Length > 40) continue;
+                    set.Kind = "option"; set.Options.AddRange(shown);
+                    int at = -1;
+                    try { at = value is string ? (raw != null ? Array.IndexOf(raw, (string)value) : -1) : value == null ? -1 : Convert.ToInt32(value); } catch { }
+                    set.Value = at >= 0 && at < shown.Length ? shown[at] : value == null ? "" : value.ToString();
+                }
+                else
+                {
+                    if (!Limits(ui, host, out set.Min, out set.Max, out set.Step)) continue;
+                    set.Kind = "range";
+                    set.Value = CraftSetting.EngNum(ToNum(value));
+                    if (set.Units == "") set.Units = Clean(Str(ui, "unit"));
+                }
+                c.Settings.Add(set);
+            }
+        }
+
         static CraftModule ReadModule(PartModule m, bool manyEngines)
         {
             var type = m.GetType();
@@ -155,6 +397,14 @@ namespace KerbalNews.KSP
             c.Staged = StagedKinds.Contains(kind) && (!(staging is bool) || (bool)staging);
             Handler(m, c);
             try { Groups(m, c); } catch { }
+            // Two add-ons each ship a class called SystemHeatRadiatorKerbalism. One is a real System Heat radiator; the other
+            // only keeps Kerbalism's books and takes no heat out of the loop while the craft is being flown.
+            if (name == "SystemHeatRadiatorKerbalism")
+            {
+                bool real = false;
+                for (var t = type.BaseType; t != null && t != typeof(object); t = t.BaseType) if (t.Name == "ModuleSystemHeatRadiator") real = true;
+                if (!real) c.Num["helperOnly"] = 1;
+            }
 
             switch (kind)
             {
@@ -274,7 +524,46 @@ namespace KerbalNews.KSP
             }
             // A mod's own subclass of a stock module (a heat-loop radiator, a fusion engine): its extra config fields.
             if (kind != "other" && type.Assembly != typeof(PartModule).Assembly) Config(m, c, false);
+            if (type.Assembly != typeof(PartModule).Assembly) try { ConfigCurves(m, c); } catch { }
             return c;
+        }
+
+        /// <summary>
+        /// Curves a mod keeps in a plain field are not copied from the part's definition to the part on the craft (Kerbalism's
+        /// radiator keeps its heat curve that way), so a curve the live module does not hold is read from the part's config.
+        /// </summary>
+        static void ConfigCurves(PartModule m, CraftModule c)
+        {
+            object part = Get(m, "part");
+            object cfg = Get(Get(part, "partInfo"), "partConfig");
+            var modules = Call(cfg, "GetNodes", "MODULE") as IEnumerable;
+            if (modules == null) return;
+            foreach (var node in modules)
+            {
+                if (node == null || Call(node, "GetValue", "name") as string != c.Name) continue;
+                var subs = Call(node, "GetNodes") as IEnumerable;
+                if (subs == null) return;
+                int added = 0;
+                foreach (var sub in subs)
+                {
+                    string name = Str(sub, "name");
+                    if (name == "" || c.Txt.ContainsKey(name) || added >= 4) continue;
+                    var keys = Call(sub, "GetValues", "key") as string[];
+                    if (keys == null || keys.Length == 0) continue;
+                    var pts = new List<string>(); double max = 0;
+                    foreach (var k in keys)
+                    {
+                        var xy = k.Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+                        double x, y;
+                        if (xy.Length < 2 || !double.TryParse(xy[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x) || !double.TryParse(xy[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out y)) continue;
+                        if (pts.Count == 0 || y > max) max = y;
+                        if (pts.Count < 10) pts.Add(x.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ":" + y.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                    if (pts.Count == 0) continue;
+                    c.Txt[name] = string.Join(";", pts.ToArray()); c.Num[name + ".max"] = max; added++;
+                }
+                return;
+            }
         }
 
         // ------------------------------------------------------------ pieces
@@ -441,7 +730,7 @@ namespace KerbalNews.KSP
 
         static object rootT;
 
-        static double[] Vec(object v) { return v == null ? null : new[] { Num(v, "x"), Num(v, "y"), Num(v, "z") }; }
+        internal static double[] Vec(object v) { return v == null ? null : new[] { Num(v, "x"), Num(v, "y"), Num(v, "z") }; }
 
         /// <summary>The part's centre of mass in the root part's frame.</summary>
         static void Place(Part p, CraftPart c)
@@ -453,6 +742,50 @@ namespace KerbalNews.KSP
             var v = Vec(Call(rootT, "InverseTransformPoint", world));
             if (v == null) return;
             c.X = v[0]; c.Y = v[1]; c.Z = v[2]; c.HasPos = true;
+        }
+
+        /// <summary>
+        /// For a part the craft can be controlled from (a pod, a probe core, a docking port): the way its control point
+        /// faces, in the root part's frame. The game's "forward" for SAS, the navball and autopilots is the up axis of
+        /// the control part's reference transform, which follows the control-point option picked on the part.
+        /// </summary>
+        static void Aim(Part p, CraftPart c)
+        {
+            if (rootT == null || p.Modules == null) return;
+            bool can = false;
+            foreach (PartModule m in p.Modules) { if (m == null) continue; string k = Kind(m.GetType()); if (k == "command" || k == "dock") { can = true; break; } }
+            if (!can) return;
+            AimFrom(Call(p, "GetReferenceTransform") ?? Get(p, "transform"), c);
+        }
+
+        static void AimFrom(object t, CraftPart c)
+        {
+            if (t == null || rootT == null) return;
+            var d = Vec(Call(rootT, "InverseTransformDirection", Get(t, "up")));
+            if (d == null) return;
+            double len = Math.Sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            if (len < 1e-6) return;
+            c.Ux = d[0] / len; c.Uy = d[1] / len; c.Uz = d[2] / len; c.HasAim = true;
+        }
+
+        /// <summary>Marks the part the flying craft is controlled from, and reads the way it faces right now.</summary>
+        public static void Control(CraftSheet sheet, IList<Part> parts, Part root, object vessel)
+        {
+            if (sheet == null || parts == null || vessel == null) return;
+            sheet.ControlPart = -1;
+            var at = Call(vessel, "GetReferenceTransformPart") as Part;
+            if (at == null) return;
+            var live = parts.Where(x => x != null).ToList();
+            int i = live.IndexOf(at);
+            if (i < 0 || i >= sheet.Parts.Count) return;
+            sheet.ControlPart = i;
+            var keep = rootT;
+            try
+            {
+                rootT = Get(root ?? (live.Count > 0 ? live[0] : null), "transform");
+                AimFrom(Get(vessel, "ReferenceTransform") ?? Call(at, "GetReferenceTransform"), sheet.Parts[i]);
+            }
+            finally { rootT = keep; }
         }
 
         /// <summary>Where the engine pushes from and which way its exhaust points (root frame), and the electric charge it

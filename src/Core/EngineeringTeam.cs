@@ -224,7 +224,7 @@ namespace KerbalNews
         // ------------------------------------------------------------------ team memory
 
         public const int EngNotesKeep = 3000;
-        static readonly string[] PreferenceWords = { "i prefer", "i like ", "i always", "i never", "from now on", "always ", "never ", "i want you to", "remember that", "remember:", "keep in mind", "i hate", "i don't like", "i dont like", "my rule", "don't suggest", "dont suggest", "stop suggesting" };
+        static readonly string[] PreferenceWords = { "i prefer", "i like ", "i always", "i never", "from now on", "always ", "never ", "i want you to", "remember that", "remember:", "keep in mind", "i hate", "i don't like", "i dont like", "my rule", "don't suggest", "dont suggest", "stop suggesting", "stop bringing", "stop bringning", "stop telling", "stop saying", "stop mentioning", "is all we need", "i plan on", "we dont need", "we don't need" };
         static readonly string[] RecallWords = { "remember", "last time", "did we", "have we", "what did", "earlier", "before", "previous", "on file", "history", "again" };
 
         /// <summary>Files something with the team. The same text is not kept twice.</summary>
@@ -282,7 +282,7 @@ namespace KerbalNews
         {
             switch (kind)
             {
-                case "preference": return "director's preference"; case "qa": return "asked and answered"; case "review": return "design review"; case "meeting": return "meeting";
+                case "preference": return "director's preference"; case "order": return "work order"; case "qa": return "asked and answered"; case "review": return "design review"; case "meeting": return "meeting";
                 case "plan": return "mission plan"; case "snapshot": return "snapshot"; case "flight": return "flight result"; case "investigation": return "investigation"; case "note": return "note";
                 default: return kind;
             }
@@ -533,7 +533,7 @@ namespace KerbalNews
                     tokens = 1500;
                     break;
             }
-            AskJson("Engineering team", Settings.Writer, sys.ToString(), u.ToString(), tokens, 0, (root, err, text, res) =>
+            AskJson("Engineering team", Settings.Engineer, sys.ToString(), u.ToString(), tokens, 0, (root, err, text, res) =>
             {
                 if (run != meetRun) return;
                 if (root == null)

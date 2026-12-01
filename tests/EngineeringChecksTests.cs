@@ -63,6 +63,44 @@ public static class EngineeringChecksTests
         return c;
     }
 
+    public static void TestARadiatorAnotherModReplacedStillCoolsItsLoop()
+    {
+        // Kerbalism swaps System Heat's radiator module for its own plain module: same loop, same curve, different name and kind.
+        var s = new CraftSheet();
+        s.Parts.Add(Core());
+        s.Parts.Add(HeatMaker("MN-2 'Kerbopower' Fission Reactor", 50, 750, 0, "ProcessControllerSystemHeat", "other"));
+        for (int i = 0; i < 3; i++)
+            s.Parts.Add(Part("radiator-fixed-1", "GR-25 High Temperature Heat Radiator", 0.2, "HeatControl")
+                .With(new CraftModule { Name = "ModuleSystemHeat", Kind = "other" }.Text("moduleID", "default").Set("currentLoopID", 0))
+                .With(Mod("other", "SystemHeatRadiatorKerbalism").Text("temperatureCurve", "0:0;1000:25").Set("maxEnergyTransfer", 2500).Text("systemHeatModuleID", "default")));
+        s.Prepare();
+        var heat = ModKnowledge.Heat(s);
+        Assert(!heat.Lines.Any(l => l.Text.Contains("no radiator")) && heat.Lines.Any(l => l.Text.Contains("Loop 0: makes 50 kW") && l.Text.Contains("3 radiators shed 56")), "the replaced radiators are counted on the reactor's loop: " + heat.Text());
+        Assert(heat.Lines.Any(l => l.Text.StartsWith("On Loop 0 (read from the craft): MN-2 'Kerbopower' Fission Reactor, 3 × GR-25 High Temperature Heat Radiator")), "the report says which loop every part is on: " + heat.Text());
+        Assert(heat.Rating == "tight", "56 kW against 50 kW is tight: " + heat.Rating);
+    }
+
+    public static void TestRadiatorsThatOnlyKeepKerbalismsBooksAreNotCounted()
+    {
+        // The director's driller: the radiator module was renamed by one add-on and bound to another add-on's helper class,
+        // which takes no heat out of the loop on a craft being flown. The reactor overheated with all five extended.
+        var s = new CraftSheet { Flying = true };
+        s.Parts.Add(Core());
+        s.Parts.Add(HeatMaker("MX-0 'Toaster' Fission Reactor", 150, 750, 0, "ProcessControllerSystemHeat", "other"));
+        for (int i = 0; i < 5; i++)
+            s.Parts.Add(Part("radiator-universal-1", "XR-175 High Temperature Heat Radiator", 0.2, "HeatControl")
+                .With(new CraftModule { Name = "ModuleSystemHeat", Kind = "other" }.Text("moduleID", "default").Set("currentLoopID", 0))
+                .With(Mod("other", "SystemHeatRadiatorKerbalism").Text("temperatureCurve", "0:0;1000:175").Set("helperOnly", 1)));
+        s.Prepare();
+        var heat = ModKnowledge.Heat(s);
+        Assert(heat.Lines.Any(l => l.Text.StartsWith("INSTALL FAULT") && l.Text.Contains("5 × XR-175") && l.Text.Contains("zKerbalismSystemHeat") && l.Bad), "the team is told the radiators cannot cool and why: " + heat.Text());
+        Assert(heat.Lines.Any(l => l.Text.Contains("Loop 0 makes 150 kW and has no working radiator")) && !heat.Lines.Any(l => l.Text.Contains("radiators shed")), "and no cooling is credited: " + heat.Text());
+        // With System Heat's own module back beside the helper, they count again.
+        foreach (var p in s.Parts.Where(p => p.Title.StartsWith("XR-175"))) p.With(Mod("other", "ModuleSystemHeatRadiator").Text("temperatureCurve", "0:0;1000:175"));
+        var fixedHeat = ModKnowledge.Heat(s);
+        Assert(!fixedHeat.Lines.Any(l => l.Text.StartsWith("INSTALL FAULT")) && fixedHeat.Lines.Any(l => l.Text.Contains("5 radiators shed")), "the real module beside the helper cools: " + fixedHeat.Text());
+    }
+
     public static void TestHeatLoopsAreJudgedBothWays()
     {
         // A reactor at 800 K making 600 kW with two radiators that shed about 147 kW each at 800 K: short.

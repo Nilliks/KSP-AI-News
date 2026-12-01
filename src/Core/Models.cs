@@ -771,11 +771,22 @@ namespace KerbalNews
         public List<CrewAppearance> Appearances = new List<CrewAppearance>();
         /// <summary>The engineering team's group chat and what they remember about the director's plans.</summary>
         public List<AssistantMessage> EngChat = new List<AssistantMessage>();
+        /// <summary>Earlier conversations with the engineering team, oldest first. The open one is EngChat and is not in this list.</summary>
+        public List<EngThread> EngThreads = new List<EngThread>();
+        public const int MaxEngThreads = 40;
         /// <summary>The mission the director last asked the team to plan, and every crash or failure with its investigation.</summary>
         public string EngMission = "";
         public List<Incident> Incidents = new List<Incident>();
         /// <summary>Saved versions of craft, for the engineering team's compare, and the margin the director wants on budgets (percent).</summary>
         public List<CraftSnap> EngSnaps = new List<CraftSnap>();
+        /// <summary>Work orders the team has written, oldest first: the work log.</summary>
+        public List<WorkOrder> EngOrders = new List<WorkOrder>();
+        public const int MaxEngOrders = 60;
+        /// <summary>Rules the engineering team has set up on craft: design programs (no vessel) and their running copies.</summary>
+        public List<CraftProgram> EngPrograms = new List<CraftProgram>();
+        /// <summary>Vessels that have already been given their design's programs, so a deleted one does not come back.</summary>
+        public List<string> EngProgramBound = new List<string>();
+        public bool EngProgramsPaused;
         public int EngMargin = 10;
         /// <summary>Everything the engineering team keeps on file, its meetings, rockets that have reached orbit, what flights were expected to do, and how much explaining the director wants.</summary>
         public List<EngNote> EngNotes = new List<EngNote>();
@@ -783,6 +794,8 @@ namespace KerbalNews
         public List<ProvenRocket> EngProven = new List<ProvenRocket>();
         public List<EngPrediction> EngPredictions = new List<EngPrediction>();
         public string EngLevel = "normal";
+        /// <summary>How hard the engineering team's model thinks before it answers: "low", "medium" or "high".</summary>
+        public string EngThinking = "low";
         /// <summary>Contracts the news sparked.</summary>
         public List<TieIn> TieIns = new List<TieIn>();
         /// <summary>KTV news segments, newest last.</summary>
@@ -925,11 +938,17 @@ namespace KerbalNews
             foreach (var seg in Tv.Skip(Math.Max(0, Tv.Count - MaxTv))) seg.Save(tvn.AddNode("SEGMENT"));
             var eng = n.AddNode("ENGINEERING");
             foreach (var m in EngChat) m.Save(eng.AddNode("MSG"));
+            foreach (var t in EngThreads.Skip(Math.Max(0, EngThreads.Count - MaxEngThreads))) t.Save(eng.AddNode("CHAT"));
             eng.AddText("mission", EngMission);
             foreach (var inc in Incidents) inc.Save(eng.AddNode("INCIDENT"));
             foreach (var sn in EngSnaps) sn.Save(eng.AddNode("SNAP"));
+            foreach (var wo in EngOrders.Skip(Math.Max(0, EngOrders.Count - MaxEngOrders))) wo.Save(eng.AddNode("WORKORDER"));
+            foreach (var prog in EngPrograms.Skip(Math.Max(0, EngPrograms.Count - Programs.MaxPrograms))) prog.Save(eng.AddNode("PROGRAM"));
+            if (EngProgramBound.Count > 0) eng.Add("programsBound", string.Join(",", EngProgramBound.Skip(Math.Max(0, EngProgramBound.Count - 200)).ToArray()));
+            eng.Add("programsPaused", EngProgramsPaused ? "1" : "0");
             eng.Add("margin", EngMargin);
             eng.Add("level", EngLevel);
+            eng.Add("thinking", EngThinking);
             foreach (var x in EngNotes) x.Save(eng.AddNode("NOTE"));
             foreach (var x in EngMeetings) x.Save(eng.AddNode("MEETING"));
             foreach (var x in EngProven) x.Save(eng.AddNode("PROVEN"));
@@ -1049,13 +1068,19 @@ namespace KerbalNews
             if (engNode != null)
             {
                 foreach (var mn in engNode.GetNodes("MSG")) s.EngChat.Add(AssistantMessage.Load(mn));
+                foreach (var cn in engNode.GetNodes("CHAT")) s.EngThreads.Add(EngThread.Load(cn));
                 s.EngMission = engNode.GetText("mission");
                 foreach (var inn in engNode.GetNodes("INCIDENT")) s.Incidents.Add(Incident.Load(inn));
                 foreach (var sn in engNode.GetNodes("SNAP")) s.EngSnaps.Add(CraftSnap.Load(sn));
+                foreach (var wn in engNode.GetNodes("WORKORDER")) s.EngOrders.Add(WorkOrder.Load(wn));
+                foreach (var pn in engNode.GetNodes("PROGRAM")) s.EngPrograms.Add(CraftProgram.Load(pn));
+                s.EngProgramBound.AddRange((engNode.Get("programsBound", "") ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+                s.EngProgramsPaused = engNode.Get("programsPaused", "0") == "1";
                 int margin;
                 if (int.TryParse(engNode.Get("margin", "10"), out margin) && margin >= 0 && margin <= 100) s.EngMargin = margin;
                 string level = engNode.Get("level", "normal");
                 s.EngLevel = level == "short" || level == "teach" ? level : "normal";
+                s.EngThinking = Providers.ThinkLevel(engNode.Get("thinking", "low"));
                 foreach (var x in engNode.GetNodes("NOTE")) s.EngNotes.Add(EngNote.Load(x));
                 foreach (var x in engNode.GetNodes("MEETING")) s.EngMeetings.Add(EngMeeting.Load(x));
                 foreach (var x in engNode.GetNodes("PROVEN")) s.EngProven.Add(ProvenRocket.Load(x));

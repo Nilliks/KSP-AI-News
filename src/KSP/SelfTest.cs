@@ -38,6 +38,9 @@ namespace KerbalNews.KSP
             modeEng = mode.Contains("eng");
             modeCareer = mode.Contains("career");
             modeImg = mode.Contains("img");
+            modeAsks = mode.Contains("asks") || mode.Contains("scramble");
+            AskMode(mode);
+            SwitchMode(mode);
             StartCoroutine(Run(mode.Contains("ai"), mode.Contains("flight") || modeCareer || modeImg, !mode.Contains("stay")));
         }
 
@@ -49,6 +52,8 @@ namespace KerbalNews.KSP
             yield return new WaitForSeconds(4);
             var sys = NewsSystem.Instance;
             if (sys == null) { Log("FAIL NewsSystem missing"); Finish(quit); yield break; }
+            if (modeSwitch) { yield return SwitchRun(sys, quit); yield break; }
+            if (modeAsks) { yield return AsksRun(sys, quit); yield break; }
             var g = NewsSystem.Settings;
             bool wasOffline = g.OfflineMode;
             var oldDigest = sys.Engine.Digest;
@@ -523,6 +528,7 @@ namespace KerbalNews.KSP
 
         IEnumerator Shot(string name)
         {
+            if (name.StartsWith("eng-order-") && Browser.Instance != null) { Browser.Instance.ScrollTo(1); yield return null; }
             yield return new WaitForEndOfFrame();
             string file = Path.Combine(outDir, (++shot).ToString("00") + "-" + name + ".png");
             ScreenCapture.CaptureScreenshot(file);

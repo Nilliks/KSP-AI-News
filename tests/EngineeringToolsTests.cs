@@ -210,6 +210,47 @@ public static class EngineeringToolsTests
         Assert(eng.EngPartsText("which engine?", 50).Contains("LV-909 Terrier") && eng.EngPartsText("which engine?", 50).Contains("60 kN"), "the engine hands the list to the prompt");
     }
 
+    public static void TestEngineeringChatsCanBeStartedAndReopened()
+    {
+        var st = new NewsState();
+        var eng = new NewsEngine(st, CoreTests.OnlineSettings(), new CoreTests.FakeTransport(), new SimpleClock(100000));
+        var snap = Craft(); snap.DeltaVReady = true; snap.Situation = "being built in the VAB";
+        eng.EngineeringData = () => snap;
+        string dir = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "GameData/KerbalNews/Sites");
+        var sites = new Sites(eng, rel => { var f = System.IO.Path.Combine(dir, rel); return System.IO.File.Exists(f) ? System.IO.File.ReadAllText(f) : null; });
+        sites.Now = () => 100000;
+        Func<string, string, AssistantMessage> msg = (role, text) => new AssistantMessage { Role = role, Text = text, UT = 100000 };
+
+        st.EngChat.Add(msg("player", "Can this relay carrier reach a 600 km orbit?")); st.EngChat.Add(msg("flight", "Yes, with 400 m/s to spare."));
+        st.EngMission = "relay network";
+        eng.EngRemember("preference", "", "The director controls craft with MechJeb and does not want probe cores suggested.", 100000);
+        string first = sites.Render("engineering.kb").Html;
+        Assert(first.Contains("action:eng-chat-new") && !first.Contains("action:eng-chats\"") && !first.Contains("Clear chat"), "a first chat shows New chat and no list yet");
+
+        sites.Handle("action:eng-chat-new", null);
+        Assert(st.EngChat.Count == 0 && st.EngMission == "" && st.EngThreads.Count == 1 && st.EngThreads[0].Title == "Can this relay carrier reach a 600 km orbit?" && st.EngThreads[0].Mission == "relay network", "the old chat is kept under what was first asked");
+        sites.Handle("action:eng-chat-new", null);
+        Assert(st.EngThreads.Count == 1, "an empty chat is not kept");
+        Assert(eng.EngMemoryText(snap, "what core should I use?").Contains("MechJeb"), "what the director corrected still reaches the team in a new chat");
+
+        st.EngChat.Add(msg("player", "Second chat about the lander legs")); st.EngChat.Add(msg("structures", "They hold."));
+        sites.Handle("action:eng-chats", null);
+        string list = sites.Render("engineering.kb").Html;
+        string id = st.EngThreads[0].Id;
+        Assert(list.Contains("Earlier chats (1)") && list.Contains("Can this relay carrier reach a 600 km orbit?") && list.Contains("action:eng-chat-open/" + id) && list.Contains("open now") && list.Contains("Second chat about the lander legs"), "the list shows the earlier chat and the open one");
+
+        sites.Handle("action:eng-chat-open/" + id, null);
+        Assert(st.EngChat.Count == 2 && st.EngChat[0].Text.StartsWith("Can this relay") && st.EngMission == "relay network" && st.EngThreads.Count == 1 && st.EngThreads[0].Title == "Second chat about the lander legs", "opening an old chat swaps it with the open one");
+        Assert(sites.Render("engineering.kb").Html.Contains("Yes, with 400 m/s to spare."), "the reopened chat is on the page");
+
+        var n = new DataNode("STATE"); st.Save(n);
+        var back = NewsState.Load(n);
+        Assert(back.EngThreads.Count == 1 && back.EngThreads[0].Messages.Count == 2 && back.EngThreads[0].Title == "Second chat about the lander legs" && back.EngChat.Count == 2, "chats survive a save");
+
+        sites.Handle("action:eng-chat-del/" + st.EngThreads[0].Id, null);
+        Assert(st.EngThreads.Count == 0 && st.EngChat.Count == 2, "an old chat can be deleted without touching the open one");
+    }
+
     public static void TestTheToolTabsShowOnThePage()
     {
         var st = new NewsState();

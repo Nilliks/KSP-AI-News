@@ -43,20 +43,60 @@ namespace KerbalNews.Web
             new[] { "needs", "What it needs" }, new[] { "timeline", "Timeline" }, new[] { "ascent", "Ascent" }, new[] { "aerobrake", "Aerobraking" }, new[] { "relays", "Relays" },
             new[] { "mining", "Mining" }, new[] { "docking", "Docking" }, new[] { "plane", "Plane" }, new[] { "rover", "Rover" }, new[] { "setup", "Setup" }, new[] { "reliability", "Reliability" },
             new[] { "tech", "Tech advice" }, new[] { "launcher", "Launcher" }, new[] { "predicted", "Predicted vs actual" },
-            new[] { "meeting", "Meeting" }, new[] { "notes", "Team notes" }, new[] { "saved", "Saved craft" },
+            new[] { "programs", "Programs" }, new[] { "meeting", "Meeting" }, new[] { "notes", "Team notes" }, new[] { "saved", "Saved craft" },
         };
         /// <summary>Tabs that work with no craft open.</summary>
-        static readonly string[] NoCraftTabs = { "overview", "needs", "timeline", "relays", "predicted", "meeting", "notes", "saved" };
+        static readonly string[] NoCraftTabs = { "overview", "needs", "timeline", "relays", "predicted", "programs", "meeting", "notes", "saved" };
         /// <summary>Tabs with their own layout, so they are always offered when there is a craft.</summary>
-        static readonly string[] OwnTabs = { "overview", "parts", "stages", "problems", "power", "compare", "swaps", "tech", "meeting", "notes", "saved" };
+        static readonly string[] OwnTabs = { "overview", "parts", "stages", "problems", "power", "compare", "swaps", "tech", "programs", "meeting", "notes", "saved" };
         /// <summary>Which drop-down is open ("" = none): a tab group ("tabs:Checks") or a mission choice ("dest", "goal", "trip", "margin", "level").</summary>
         public string EngMenu = "";
+        /// <summary>The work order under a chat message, as the page shows it; an empty list when the message has none.</summary>
+        /// <summary>Under an applied order that placed nodes (while it has not been undone): the link that hands them to MechJeb.</summary>
+        string NodeExecLink(AssistantMessage x)
+        {
+            if (!x.Actions.StartsWith("applied:")) return "";
+            var o = State.EngOrders.FirstOrDefault(w => w.Id == x.Actions.Substring(8));
+            if (o == null || o.Status != "applied") return "";
+            int nodes = o.Steps.Count(s => s.Do == "node" && s.Ok && s.Result.StartsWith("done"));
+            return nodes == 0 ? "" : "action:eng-node-exec/" + (nodes > 1 || o.Steps.Any(s => s.Do == "node" && s.Result.Contains(" nodes")) ? "all" : "one");
+        }
+
+        List<object> OrderCard(AssistantMessage x)
+        {
+            var list = new List<object>();
+            if (!x.Actions.StartsWith("order:")) return list;
+            var o = State.EngOrders.FirstOrDefault(w => w.Id == x.Actions.Substring(6));
+            if (o == null) return list;
+            bool open = o.Status == "proposed";
+            int doable = o.Doable;
+            list.Add(new Dictionary<string, object>
+            {
+                { "id", o.Id }, { "title", o.Title != "" ? o.Title : "Work order" }, { "craft", o.Craft },
+                { "count", o.Steps.Count + (o.Steps.Count == 1 ? " change" : " changes") },
+                { "open", open && doable > 0 }, { "none", open && doable == 0 },
+                { "status", o.Status == "applied" ? "Applied" : o.Status == "undone" ? "Applied, then undone" : o.Status == "cancelled" ? "Cancelled" : o.Status == "stale" ? "Not applied: the craft changed" : "" },
+                { "applyLabel", doable == o.Steps.Count ? (doable == 1 ? "Apply" : "Apply all " + doable) : "Apply the " + doable + " that can be done" },
+                { "flagged", open && o.Steps.Any(s => s.Ok && s.Flag) },
+                { "steps", o.Steps.Select((s, i) => (object)new Dictionary<string, object>
+                {
+                    { "n", i + 1 }, { "text", s.Text }, { "detail", s.Detail }, { "problem", s.Problem }, { "flag", s.Flag && s.Problem == "" }, { "skipped", s.Skip }, { "result", s.Result }, { "failed", s.Result.StartsWith("failed") },
+                    { "code", s.Do == "script" && s.Arg("code") != "" ? s.Arg("code").Replace("\r", "").Split('\n').Take(60).Select(l => (object)(l.Length - l.TrimStart(' ', '\t').Length > 0 ? new string('\u00a0', (l.Length - l.TrimStart(' ', '\t').Length) * 2) + l.TrimStart(' ', '\t') : l == "" ? "\u00a0" : l)).ToList() : new List<object>() },
+                    { "codeMore", s.Do == "script" && s.Arg("code").Split('\n').Length > 60 ? "(" + (s.Arg("code").Split('\n').Length - 60) + " more lines, in Ships/Script once applied)" : "" },
+                    { "skipUrl", open && s.Problem == "" && o.Steps.Count > 1 ? "action:eng-order-skip/" + o.Id + "/" + i : "" }, { "skipLabel", s.Skip ? "Put back" : "Leave out" },
+                }).ToList() },
+            });
+            return list;
+        }
+
+        /// <summary>Whether the list of earlier chats is showing.</summary>
+        public bool EngChatsOpen;
         public string EngMeetView = "", EngNotesFilter = "all", EngNoteEdit = "";
         public int EngMeetLen = 10;
         /// <summary>The tabs in rows by what they are for.</summary>
         static readonly string[][] EngTabGroups =
         {
-            new[] { "Craft", "overview", "parts", "stages", "problems" },
+            new[] { "Craft", "overview", "parts", "stages", "problems", "programs" },
             new[] { "Checks", "power", "heat", "comms", "landing", "balance", "launch", "crew", "cost", "setup", "reliability" },
             new[] { "Mission", "needs", "timeline", "gonogo", "flight", "windows", "ascent", "aerobrake", "relays", "contracts", "science", "mining", "docking", "plane", "rover" },
             new[] { "Improve", "efficiency", "swaps", "tech", "launcher", "compare", "predicted" },
@@ -103,6 +143,8 @@ namespace KerbalNews.Web
                 .Select(g => (object)new Dictionary<string, object> { { "name", g + "%" }, { "on", State.EngMargin == g }, { "url", "action:eng-margin/" + g } }).ToList();
             var levels = new[] { new[] { "short", "Short" }, new[] { "normal", "Normal" }, new[] { "teach", "Teach me" } }
                 .Select(g => (object)new Dictionary<string, object> { { "name", g[1] }, { "on", State.EngLevel == g[0] }, { "url", "action:eng-level/" + g[0] } }).ToList();
+            var thinks = new[] { new[] { "low", "Light" }, new[] { "medium", "Medium" }, new[] { "high", "Deep" } }
+                .Select(g => (object)new Dictionary<string, object> { { "name", g[1] }, { "on", State.EngThinking == g[0] }, { "url", "action:eng-think/" + g[0] } }).ToList();
             // One row of drop-downs; the open one lists its choices underneath.
             Func<string, string, string, object> menu = (key, label, value) => new Dictionary<string, object> { { "label", label + (value != "" ? ": " + value : "") }, { "open", EngMenu == key }, { "url", "action:eng-menu/" + key } };
             var menus = new List<object>();
@@ -114,7 +156,18 @@ namespace KerbalNews.Web
                 menus.Add(menu("margin", "Margin", State.EngMargin + "%"));
             }
             menus.Add(menu("level", "Answers", State.EngLevel == "short" ? "Short" : State.EngLevel == "teach" ? "Teach me" : "Normal"));
+            menus.Add(menu("think", "Thinking", State.EngThinking == "high" ? "Deep" : State.EngThinking == "medium" ? "Medium" : "Light"));
             m["pickMenus"] = menus;
+            string pickNote = "";
+            if (EngMenu == "think")
+            {
+                AiRoute route = null;
+                try { route = Engine.Settings.Engineer; } catch { }
+                pickNote = route != null && route.Preset != null && !Providers.ThinkingApplies(route.Preset, route.Model)
+                    ? "The team's model (" + route.Model + ") has no thinking setting the mod can reach, so this changes nothing for now. It applies to Gemini, OpenAI and OpenRouter models that reason."
+                    : "How long the team's model thinks before it answers. Light is fastest and cheapest. Deep takes longest and costs the most, for hard questions.";
+            }
+            m["pickNote"] = pickNote;
             // The destination list, a line for each planet with its moons after it.
             var destRows = new List<object>();
             if (EngMenu == "dest" && s != null && s.Home != null)
@@ -127,8 +180,8 @@ namespace KerbalNews.Web
                     destRows.Add(new Dictionary<string, object> { { "head", "" }, { "items", new[] { planet }.Concat(s.Bodies.Where(b2 => b2.Parent == planet.Name).OrderBy(b2 => b2.Sma)).Select(chip).ToList() } });
             }
             m["destRows"] = destRows;
-            m["pickOpen"] = EngMenu == "dest" || EngMenu == "goal" || EngMenu == "trip" || EngMenu == "margin" || EngMenu == "level";
-            m["pickItems"] = EngMenu == "goal" ? goals : EngMenu == "trip" ? trips : EngMenu == "margin" ? margins : EngMenu == "level" ? levels : new List<object>();
+            m["pickOpen"] = EngMenu == "dest" || EngMenu == "goal" || EngMenu == "trip" || EngMenu == "margin" || EngMenu == "level" || EngMenu == "think";
+            m["pickItems"] = EngMenu == "goal" ? goals : EngMenu == "trip" ? trips : EngMenu == "margin" ? margins : EngMenu == "level" ? levels : EngMenu == "think" ? thinks : new List<object>();
         }
 
         /// <summary>Changes one choice of the mission picker and rewrites the mission text. No AI call.</summary>
@@ -287,6 +340,24 @@ namespace KerbalNews.Web
                 saved = saved ?? new List<string[]>();
                 m["savedList"] = saved.Take(80).Select((x, i) => (object)new Dictionary<string, object> { { "name", x[0] }, { "where", x.Length > 1 ? x[1] : "" }, { "url", "action:eng-saved/" + i } }).ToList();
                 m["hasSaved"] = saved.Count > 0;
+            }
+            if (EngTab == "programs")
+            {
+                var mine = Engine.EngProgramsOn(s);
+                Func<CraftProgram, object> row = p => new Dictionary<string, object>
+                {
+                    { "name", p.Name }, { "rule", p.Rule }, { "on", p.On }, { "flag", p.Flagged },
+                    { "where", p.IsDesign ? "design: " + p.Craft : p.Craft + " (in flight)" },
+                    { "status", !p.On ? (p.LastNote.Contains("finished") ? "Finished: " + p.LastNote : !p.Repeat && p.Fired > 0 ? "Fired once, done" + (p.LastNote != "" ? " (" + p.LastNote + ")" : "") : "Switched off") : State.EngProgramsPaused ? "Paused with all programs" : p.IsDesign ? "Starts on the next launch of this design" : p.Fired > 0 ? "Fired " + p.Fired + "×, last " + Date(p.LastUT) + (p.LastNote != "" ? ": " + p.LastNote : "") : "Armed, has not fired yet" },
+                    { "toggle", "action:eng-prog-toggle/" + p.Id }, { "del", "action:eng-prog-del/" + p.Id },
+                };
+                m["progMine"] = mine.Select(row).ToList();
+                m["hasProgMine"] = mine.Count > 0;
+                var others = State.EngPrograms.Where(p => !mine.Contains(p)).Reverse().Take(40).ToList();
+                m["progOthers"] = others.Select(row).ToList();
+                m["hasProgOthers"] = others.Count > 0;
+                m["progPaused"] = State.EngProgramsPaused;
+                m["progCraft"] = s != null && s.Vessel != "" ? s.Vessel : "";
             }
             if (EngTab == "notes")
             {
@@ -461,8 +532,21 @@ namespace KerbalNews.Web
                     ? x.Actions.Substring(4).Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Select(o => (object)new Dictionary<string, object> { { "text", o }, { "url", "action:eng-ask/" + Uri.EscapeDataString(o) } }).ToList()
                     : new List<object>() },
                 { "lines", x.Text.Split('\n').Where(l => l.Trim() != "").Select(l => (object)l).ToList() },
+                { "order", OrderCard(x) }, { "hasOrder", OrderCard(x).Count > 0 },
+                { "exec", NodeExecLink(x) }, { "execStop", NodeExecLink(x) != "" ? "action:eng-node-exec/abort" : "" },
+                { "undo", x.Actions.StartsWith("applied:") && State.EngOrders.Any(o => o.Id == x.Actions.Substring(8) && o.Status == "applied") ? "action:eng-order-undo/" + x.Actions.Substring(8) : "" },
             }).ToList();
             m["empty"] = State.EngChat.Count == 0;
+            // Earlier chats, newest first; the open one leads the list so it is clear where you are.
+            m["chatCount"] = State.EngThreads.Count;
+            m["hasChats"] = State.EngThreads.Count > 0;
+            m["chatsOpen"] = EngChatsOpen && State.EngThreads.Count > 0;
+            m["chatTitle"] = State.EngChat.Count > 0 ? NewsEngine.EngChatTitle(State.EngChat) : "New chat";
+            m["chats"] = State.EngThreads.AsEnumerable().Reverse().Select(t => (object)new Dictionary<string, object>
+            {
+                { "id", t.Id }, { "title", t.Title }, { "date", Date(t.LastUT) }, { "count", t.Messages.Count },
+                { "last", ResponseParser.Clip((t.Messages.LastOrDefault(x => x.Role != "player") ?? t.Messages.Last()).Text.Replace('\n', ' '), 110) },
+            }).ToList();
             m["quick"] = QuickAsks(s).Select(q => (object)new Dictionary<string, object> { { "text", q }, { "url", "action:eng-ask/" + Uri.EscapeDataString(q) } }).ToList();
             return m;
         }

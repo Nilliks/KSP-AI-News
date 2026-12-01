@@ -22,6 +22,16 @@ namespace KerbalNews
     /// What the engineering team can see right now, filled in by the KSP layer: the scene, the active craft
     /// (in flight or being built), its orbit and target, and its stages. Everything the AI says about numbers comes from here.
     /// </summary>
+    /// <summary>A craft in the save, as the team sees it on the fleet list.</summary>
+    public class EngVessel
+    {
+        /// <summary>The game's own lasting id for the craft ("editor" for the design in the builder).</summary>
+        public string Id = "";
+        public string Name = "", Type = "", Where = "";
+        /// <summary>The craft being flown or built now.</summary>
+        public bool Current;
+    }
+
     public class EngSnapshot
     {
         /// <summary>spacecenter, tracking, flight, map, vab or sph.</summary>
@@ -37,6 +47,26 @@ namespace KerbalNews
         public bool HasOrbit;
         public double ApA, PeA, Inclination, Eccentricity, Period, Sma, Altitude, Speed;   // m, m, deg, -, s, m, m, m/s
         public double VerticalSpeed, GForce, Throttle = -1;
+        /// <summary>The part the craft is controlled from in flight, and the angle (degrees) between where it faces and where the
+        /// engines push; -1 when it could not be read. SAS and autopilots steer by this part.</summary>
+        /// <summary>What MechJeb says about itself right now, one fact per line (which unit is thinking, what is switched on, targets); empty without MechJeb.</summary>
+        public List<string> MechJeb = new List<string>();
+        /// <summary>The newest lines MechJeb wrote to the game log this flight, oldest first.</summary>
+        public List<string> MechJebLog = new List<string>();
+        /// <summary>MechJeb's state in a few words for the flight recorder ("ascent autopilot, autostage"); empty when idle or absent.</summary>
+        public string MechJebBrief = "";
+        public string ControlFrom = "";
+        public double ControlTilt = -1;
+        /// <summary>The control point as one sentence when it faces away from the thrust, else empty.</summary>
+        public string ControlWarning
+        {
+            get
+            {
+                if (ControlTilt <= 20 || ControlFrom == "") return "";
+                return "the craft is controlled from " + ControlFrom + ", which faces " + (ControlTilt > 150 ? "backwards (" : "") + EngMath.N(ControlTilt) + "° " + (ControlTilt > 150 ? "from the thrust line)" : "away from the direction the engines push")
+                    + ", so SAS and any autopilot (MechJeb included) steer it the wrong way; the fix is Control From Here on a pod, core or docking port that faces along the rocket";
+            }
+        }
         /// <summary>The first maneuver node, if the director placed one.</summary>
         public EngNode Node;
         /// <summary>Part modules on the craft by name (count), and resource capacity by name: the design review reads these.</summary>
@@ -61,6 +91,8 @@ namespace KerbalNews
 
         /// <summary>At the space center or tracking station: one line per active vessel.</summary>
         public List<string> Vessels = new List<string>();
+        /// <summary>Every craft in the save that can be renamed (no debris, flags or asteroids), in a steady order.</summary>
+        public List<EngVessel> Fleet = new List<EngVessel>();
         /// <summary>True when the bodies are the stock Kerbol system (the reference delta-v map only applies then).</summary>
         public bool StockSystem = true;
 
@@ -221,6 +253,10 @@ namespace KerbalNews
             {
                 sb.AppendLine((s.Scene == "vab" || s.Scene == "sph" ? "Craft being built: " : "Active vessel: ") + s.Vessel + (s.Situation != "" ? " (" + s.Situation + ")" : "") + ". Mass " + EngMath.N(s.Mass, "0.0#") + " t, " + s.Parts + " parts, crew " + s.Crew + "/" + s.CrewCapacity + ".");
             }
+            if (s.ControlWarning != "") sb.AppendLine("! CONTROL POINT: " + s.ControlWarning + ".");
+            else if (s.ControlFrom != "" && s.ControlTilt >= 0) sb.AppendLine("Controlled from " + s.ControlFrom + ", which faces along the thrust (" + EngMath.N(s.ControlTilt) + "° off).");
+            if (s.MechJeb.Count > 0) sb.AppendLine("MECHJEB RIGHT NOW (read from MechJeb itself):\n- " + string.Join("\n- ", s.MechJeb.ToArray()));
+            if (s.MechJebLog.Count > 0) sb.AppendLine("MECHJEB LOG (its newest lines in the game log, oldest first):\n- " + string.Join("\n- ", s.MechJebLog.Skip(Math.Max(0, s.MechJebLog.Count - 12)).ToArray()));
             if (s.Body != "" && s.BodyMu > 0)
                 sb.AppendLine(s.Body + ": radius " + EngMath.Dist(s.BodyRadius) + ", surface gravity " + EngMath.N(s.BodyGravity, "0.00") + " m/s², " + (s.BodyAtmosphere > 0 ? "atmosphere up to " + EngMath.Dist(s.BodyAtmosphere) : "no atmosphere") + (s.BodySoi > 0 ? ", sphere of influence " + EngMath.Dist(s.BodySoi) : "") + ", mu " + s.BodyMu.ToString("0.###e0", CultureInfo.InvariantCulture) + ".");
             if (s.HasOrbit)
@@ -262,11 +298,19 @@ namespace KerbalNews
             sb.AppendLine("Answer like real, friendly flight engineers: practical, concrete, step by step when asked how to do something, with numbers. Use the live data and the computed numbers you are given; do not invent craft data you were not given. If a number is missing, say what you would need (for example a target set, or staging set up). Explain orbital mechanics simply when the director seems new to it.");
             sb.AppendLine("You can see the whole craft. The CRAFT SHEET is the complete, live parts list read from the game: every part, which mod it is from, its stage, what it holds and what its modules do, including modded parts. Never say you cannot see the parts list. Modules you do not recognise are listed by their class name with their config values and resource rates: reason from those and from the mod's name. The POWER BUDGET, STAGING CHECK, COMPUTED CHECKS (heat, comms, landing, balance, launch, crew, cost) and DESIGN REVIEW are computed from that sheet: quote their numbers rather than redoing the sums, and point the director to the matching tab on the left when it helps. The MOD HANDBOOKS say how the mods on this craft behave and which of their features are switched on in this save: follow them, never advise about a mod feature that is off, and say so plainly when a modded part does something neither the handbooks nor its listed values explain. Judge in both directions: say when something is short, and also when the craft carries far more than the mission needs, with what trimming it would save.");
             sb.AppendLine("ASK BEFORE YOU GUESS. If the answer depends on something you were not told (where it is landing, where it is going, whether crew are aboard, whether it comes home, what will be running), do not assume: ask the director, at most two short questions, and offer likely answers as options. Only ask when the answer would change your advice. If the gap is minor, state the assumption in one clause and answer.");
+            sb.AppendLine("THE DIRECTOR KNOWS THEIR OWN CRAFT. Before you answer, read the whole conversation and TEAM MEMORY: what the director told any one of you binds all of you. When the director corrects a point or tells you to drop it, accept it in one short clause, never argue or repeat it, and no team member raises it again, now or in later conversations. If a computed check disagrees with what the director says about their own craft, the check may be misreading the parts: look at the actual parts on the CRAFT SHEET, say in one sentence what the check saw, and take the director's word. Never give the same fix twice after the director said it does not apply. Before you suggest a fix, make sure the sheet shows the part can do it (a nose cone has no decoupler; a part with no staging icon cannot be moved between stages).");
+            sb.AppendLine("ANSWER WHAT WAS ASKED. Do not add findings the director did not ask about unless they are \"!\" problems that would stop this flight, and mention each of those once. \"Oversized\" or \"more than needed\" is a one-line note at most, and never after the director has said it is intended (reusable, recovered, spare capacity). When the director says a craft is a payload, a satellite or will ride on another booster, judge it as a payload: do not point out that it has no engine or cannot reach orbit by itself. When the sheet lists CRAFT WITHIN THE CRAFT, those are separate vehicles after release: judge one of them on what it carries, and never count parts across all of them as spares. Any part with a command module can control a craft, including a MechJeb case; where MechJeb is aboard it holds attitude, so do not ask for a probe core or SAS.");
+            sb.AppendLine("WHEN SOMETHING IS GOING WRONG IN FLIGHT (losing control, will not turn, flying the wrong way, spinning), find the cause before you explain the symptom, in this order: the CONTROL POINT line on the craft sheet (a craft controlled from a part that does not face along the thrust is steered sideways by SAS and by MechJeb, and telling the director to hold prograde makes it worse: the fix is Control From Here on a part that faces along the rocket); then heading and inclination against what was intended (a launch that ends up far from due east, or retrograde, when nothing else was planned means guidance is steering by the wrong axis); then staging, thrust balance and aerodynamics. If the director says the craft normally flies fine, believe it and look for what is different this time.");
             sb.AppendLine("Usually one specialist answers; add a second only when they add something real (at most three). Keep each reply short: two to six sentences, or a short numbered list for procedures. Name KSP parts and features by their stock names (Terrier, Poodle, maneuver node, SAS prograde) unless the mods list says otherwise.");
             if (snap != null && snap.Bodies.Count > 0 && snap.Home != null) sb.AppendLine(DvPlanner.Table(snap.Bodies, snap.Home) + " These are worked out from the real bodies in this save, so they hold even if the system is rescaled or has extra planets. Add 10-20% margin.");
             else if (snap == null || snap.StockSystem) sb.AppendLine(StockDvMap);
             else sb.AppendLine("A planet pack or rescale is installed, so stock delta-v maps do not apply: work from the bodies' real numbers given in the data.");
             sb.AppendLine("Reply with one JSON object only: {\"replies\": [{\"who\": \"linus|wernher|gene|maxwell|irma|mortimer\", \"text\": \"...\"}], \"ask\": {\"question\": \"...\", \"options\": [\"...\", \"...\"]}}. Leave \"ask\" out unless you need an answer from the director before you can advise; when you use it, the reply text should say what you need and why, and options are two to five short likely answers.");
+            sb.AppendLine("THE WORKSHOP CAN MAKE CHANGES FOR THE DIRECTOR: staging order, action groups, any slider, switch, list or button in a part's right-click window (add-on settings too: variants, B9 and Kerbalism Configure choices such as what a drill mines or a converter makes, scale, tank contents), like-for-like part swaps in the builder, flight programs, maneuver nodes through MechJeb, and kOS scripts. So when your advice is to change one of those, NEVER tell the director to right-click and do it by hand, and never say it cannot be done before you have seen the WORK ORDERS menu. If the menu is in this prompt, irma writes the work order. If it is not, say what you would change and why, and offer it: use \"ask\" with the question \"Shall I write the work order?\" and the options \"Yes, write the work order\" and \"No, I will do it myself\". Only describe the manual way when the menu shows the workshop really cannot reach that setting, and then say that plainly.");
+            sb.AppendLine("NOTHING IS CHANGED UNTIL THE DIRECTOR PRESSES APPLY. You change things only by putting an \"order\" object in your JSON; the director then sees a card and presses Apply, and the workshop reports \"Done\" in the conversation. So NEVER say that something has been renamed, set, switched, staged, submitted or done unless the conversation already shows the workshop's \"Done\" line for it. When you write an order, say \"here is the work order, press Apply\". If the step you need is not in a menu in this prompt, do not pretend: say you could not write the order this time and ask the director to ask again in plain words.");
+            sb.AppendLine("NAMES: the workshop can rename any craft in the save, one or many at once, with a work order. When the director agrees a naming system with you (or changes one), put the WHOLE system in \"learned\" as one entry that starts with \"Naming system:\" (the pattern, what each part of a name means, and an example), so it is on file for next time. When asked to rename craft \"to the agreed naming system\", use the one in TEAM MEMORY; if none is on file, propose one and ask before writing the order.");
+            sb.AppendLine("Never put in \"learned\" how a part is right now (open, folded, running, hot) or a guess about why a reading was wrong: those change by the minute and LIVE PART STATUS is read fresh every time. When the director says a reading was wrong, the state may well have changed between your reading and their reply: say what you read and when, and compare with LIVE PART STATUS now, before deciding who was mistaken.");
+            sb.AppendLine("Add \"learned\": [\"...\"] to the JSON only when the director's latest message corrected the team, told you to stop raising something, or stated a lasting fact about how they build or fly (for example \"The director controls craft with MechJeb and does not want probe cores or SAS cores suggested\", \"The director recovers and lands the last booster stage, so extra capacity on it is intended\"). One plain sentence each, at most two, written so that any team member reading it months later knows what not to say. It is filed as the director's preference. Leave it out otherwise.");
             sb.AppendLine("UNLOCKED PARTS is read from the game: it is exactly what the director can build with right now, modded parts included, with what each part does. NEVER ask the director what they have unlocked or which mods they have; you already know. When asked what to fit or which part is best, recommend specific parts by their exact name from that list, with the number that matters (EC/s, kN, Isp, kW, mass, cost), and say how many to fit. Only recommend a part that is on the list. If the list for the kind you need is not shown, say which kind you would look at and give the answer from what is shown.");
             sb.AppendLine("TEAM MEMORY, when given, is what the team has on file from earlier: answers, decisions, meeting minutes, flight results and the director's stated preferences. Use it: do not ask again for something on file, keep to the director's preferences, and say \"as we found last time\" when you lean on it. If the director asks what was said or decided before, answer from it and say plainly when nothing is on file.");
             string level = EngLevelText();
@@ -298,6 +342,11 @@ namespace KerbalNews
             string question = State.EngChat.Where(m => m.Role == "player").Select(m => m.Text).LastOrDefault() ?? "";
             // The parts the question is about: the one before it counts too, so a short follow-up keeps its list.
             var lastTwo = State.EngChat.Where(m => m.Role == "player").Select(m => m.Text).ToList();
+            // "Yes, write the work order" says nothing about what the order is for: when the director's latest message is a
+            // short answer, what the team just proposed counts as part of the request too.
+            string lastSaid = lastTwo.LastOrDefault() ?? "";
+            if (lastSaid.Length <= 60)
+                lastTwo.Insert(Math.Max(0, lastTwo.Count - 1), string.Join(" ", State.EngChat.Skip(Math.Max(0, State.EngChat.Count - 5)).Where(m => m.Role != "player").Select(m => m.Text).ToArray()));
             string partsText = EngPartsText(string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()), 120);
             if (partsText != "") sb.AppendLine(partsText);
             if (snap != null && snap.Sheet != null && snap.Sheet.Parts.Count > 0)
@@ -320,8 +369,42 @@ namespace KerbalNews
                 }).ToList();
                 string checks = EngChecksText(checkList.Concat(send).ToList(), question);
                 if (checks != "") sb.AppendLine(checks);
+                // The menu of changes and what each part can be told to do, when the director is asking for a change.
+                if (WorkOrders.Wanted(string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()), EngInFlight(snap.Scene)))
+                {
+                    // "Can you set them to 0?": what "them" is was said a message or two ago, so the last few lines of the chat count too.
+                    string about = question + " " + string.Join(" ", State.EngChat.Skip(Math.Max(0, State.EngChat.Count - 4)).Select(m => m.Text).ToArray());
+                    sb.AppendLine(WorkOrders.Handbook(snap.Sheet, 5200, about)); sb.AppendLine(Programs.Handbook(snap.Sheet, EngProgramsOn(snap)));
+                    string nodes = WorkNodes.Handbook(snap);
+                    if (nodes != "") sb.AppendLine(nodes);
+                    string asking = string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray()).ToLowerInvariant();
+                    if (asking.Contains("kos") || asking.Contains("script") || asking.Contains("kerboscript")) { string kos = WorkOrders.KosHandbook(snap.Sheet); if (kos != "") sb.AppendLine(kos); }
+                }
+                // What every part says about itself right now. In flight it always goes out (that is where things go wrong);
+                // in the builder only when the question is about how a part is set or behaving.
+                {
+                    string about = string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray());
+                    string status = EngInFlight(snap.Scene) ? WorkOrders.StatusBook(snap.Sheet, about, 2600) : WorkOrders.StatusWanted(about) ? WorkOrders.StatusBook(snap.Sheet, about, 1400) : "";
+                    if (status != "") sb.AppendLine(status);
+                    // On record, so a reading the director disputes can be checked afterwards.
+                    if (EngInFlight(snap.Scene) || status != "")
+                        try
+                        {
+                            int withStatus = snap.Sheet.Parts.Count(p => p.Status.Count > 0), lines = snap.Sheet.Parts.Sum(p => p.Status.Count);
+                            var folds = snap.Sheet.Parts.Where(p => p.Deployed >= 0).GroupBy(p => p.Title + (p.Deployed == 1 ? " out" : " folded")).Select(g => (g.Count() > 1 ? g.Count() + "x " : "") + g.Key).Take(12).ToArray();
+                            WorkLog.Write("status", "sent to the team: " + status.Length + " chars from " + withStatus + " parts with " + lines + " status lines" + (folds.Length > 0 ? " | folding parts: " + string.Join(", ", folds) : "")
+                                + (status != "" ? " | " + ResponseParser.Clip(status.Substring(Math.Min(status.Length, status.IndexOf('\n') + 1)).Replace("\n", " / "), 900) : ""));
+                        }
+                        catch (Exception) { }
+                }
                 string books = ModKnowledge.BooksText(snap.Sheet);
                 if (books != "") sb.AppendLine(books);
+            }
+            // Renaming works from anywhere, with or without a craft on the bench: the fleet list goes out when names are the subject.
+            if (snap != null && WorkOrders.RenameWanted(string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray())))
+            {
+                string fleet = WorkOrders.FleetHandbook(snap);
+                if (fleet != "") sb.AppendLine(fleet);
             }
             var review = EngReview(snap, plan);
             if (review.Count > 0) sb.AppendLine("DESIGN REVIEW (computed from the craft sheet):\n- " + string.Join("\n- ", review.ToArray()));
@@ -334,7 +417,11 @@ namespace KerbalNews
             sb.AppendLine();
             sb.AppendLine("The conversation so far (newest last):");
             foreach (var m in State.EngChat.Skip(Math.Max(0, State.EngChat.Count - 12)))
+            {
                 sb.AppendLine((m.Role == "player" ? "Director" : EngName(m.Role)) + ": " + m.Text);
+                var wo = m.Actions.StartsWith("order:") ? State.EngOrders.FirstOrDefault(o => o.Id == m.Actions.Substring(6)) : null;
+                if (wo != null) sb.AppendLine(WorkOrders.Summary(wo));
+            }
             return sb.ToString();
         }
 
@@ -545,13 +632,14 @@ namespace KerbalNews
 
         void EngStep(int run, EngSnapshot snap, double ut, int failures)
         {
-            AskJson("Engineering team", Settings.Writer, EngSystem(snap), EngUser(snap, ut), 1600, 0, (root, err, text, res) =>
+            AskJson("Engineering team", Settings.Engineer, EngSystem(snap), EngUser(snap, ut), 1600, 0, (root, err, text, res) =>
             {
                 if (run != engRun) return;
                 if (root == null && text.Trim() != "" && !text.Contains("{")) root = new Dictionary<string, object> { { "replies", new List<object> { new Dictionary<string, object> { { "who", "linus" }, { "text", text.Trim() } } } } };
                 if (root == null)
                 {
                     LastError = err ?? "No reply";
+                    WorkLog.Write("ask", "NO USABLE REPLY from the team (attempt " + (failures + 1) + "): " + (err ?? "no error text") + " | raw: " + ResponseParser.Clip(text ?? "", 800));
                     if (failures < 1 && !IsPermanent(res)) { EngStep(run, snap, ut, failures + 1); return; }
                     EngBusy = false;
                     EngLine("gene", "(We lost the connection to the team. Try again in a moment.)", ut);
@@ -579,6 +667,32 @@ namespace KerbalNews
                     EngLine("linus", single == "" ? "..." : ResponseParser.Clip(single, 2000), ut);
                 }
                 if (State.EngChat.Count > chatBefore) EngFileAnswer(snap, ut);
+                // What the director just corrected or laid down goes on file as a preference, so nobody raises it again.
+                var learned = Json.Obj(root) != null && Json.Obj(root).ContainsKey("learned") ? Json.Arr(Json.Obj(root)["learned"]) : null;
+                if (learned != null)
+                    foreach (var l in learned.Take(2))
+                    {
+                        string fact = (l == null ? "" : l.ToString()).Trim();
+                        // A naming system has to be kept whole to be followed later.
+                        if (fact.Length >= 12) EngRemember("preference", "", ResponseParser.Clip(fact, fact.ToLowerInvariant().Contains("naming") ? 900 : 240), ut);
+                    }
+                // A work order: checked against the craft here, shown as a card under the reply, applied only by the director.
+                var orderJson = Json.Obj(root) != null && Json.Obj(root).ContainsKey("order") ? Json.Obj(root)["order"] : null;
+                string asked = State.EngChat.Where(m => m.Role == "player").Select(m => m.Text).LastOrDefault() ?? "";
+                if (orderJson != null || WorkOrders.Wanted(asked, snap != null && EngInFlight(snap.Scene)))
+                    WorkLog.Write("ask", "director: \"" + asked + "\" | craft " + (snap == null ? "none" : snap.Vessel + " (" + snap.Scene + ", " + snap.Parts + " parts)") + " | model " + Settings.Engineer.Model
+                        + " | order in the reply: " + (orderJson == null ? "none" : Json.Write(orderJson)) + (orderJson == null ? " | replies: " + ResponseParser.Clip(text ?? "", 600) : ""));
+                if (orderJson != null && snap == null) WorkLog.Write("ask", "the order was dropped: nothing to check it against");
+                // The director asked for the order and none came, or none of it could be read: say so, whatever the team claimed.
+                bool wantedOrder = asked.ToLowerInvariant().Contains("work order") && !asked.ToLowerInvariant().StartsWith("no");
+                var orderBefore = State.EngOrders.LastOrDefault();
+                if (orderJson != null && snap != null) EngOrderFile(WorkOrders.Parse(orderJson, snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap), snap, EngineeringCatalog), ut);
+                if (wantedOrder && State.EngOrders.LastOrDefault() == orderBefore)
+                {
+                    WorkLog.Write("ask", "the director asked for a work order and the reply carried none that could be used");
+                    EngLine("irma", "Correction: no work order came out of that answer, so nothing has been changed yet. Ask me once more, for example \"write the work order to rename the relays\", and the card with the Apply button will appear here.", ut);
+                    RaiseCommunity();
+                }
                 // A clarifying question: its likely answers become one-click buttons under the last reply.
                 var ask = Json.Obj(root) != null && Json.Obj(root).ContainsKey("ask") ? Json.Obj(root)["ask"] : null;
                 if (ask != null && Json.Obj(ask) != null)
@@ -597,6 +711,310 @@ namespace KerbalNews
             });
         }
 
+        // ------------------------------------------------------------ work orders
+
+        /// <summary>Carries out the doable steps of an order on the live craft and fills in each step's Result. Set by the game layer.</summary>
+        public Func<WorkOrder, bool> EngineeringApply = o => false;
+        /// <summary>Puts the craft back as it was before that order. False when the game layer no longer has the record.</summary>
+        public Func<WorkOrder, bool> EngineeringUndo = o => false;
+        /// <summary>Makes those parts glow on the craft (an empty list switches the glow off).</summary>
+        public Action<List<int>> EngineeringGlow = parts => { };
+        /// <summary>Hands the planned node(s) to MechJeb ("one", "all") or stops it ("abort"); returns what to tell the director.</summary>
+        public Func<string, string> EngineeringNodeExec = what => "MechJeb is not reachable from here.";
+
+        public void EngNodeExec(string what, double ut)
+        {
+            string said;
+            try { said = EngineeringNodeExec(what); } catch (Exception e) { said = "MechJeb could not take the node: " + e.Message; }
+            WorkLog.Write("node", "director pressed " + (what == "abort" ? "Stop MechJeb" : "Execute with MechJeb (" + what + ")") + " -> " + said);
+            EngLine("irma", said, ut);
+            RaiseCommunity();
+        }
+
+        void EngOrderFile(WorkOrder order, double ut)
+        {
+            if (order == null) { WorkLog.Write("ask", "the order had no usable steps"); return; }
+            WorkLog.Order(order, "proposed");
+            // Only one order waits for an answer at a time: an older one still open is withdrawn.
+            foreach (var old in State.EngOrders.Where(o => o.Status == "proposed")) old.Status = "cancelled";
+            State.EngOrders.Add(order);
+            if (State.EngOrders.Count > NewsState.MaxEngOrders) State.EngOrders.RemoveRange(0, State.EngOrders.Count - NewsState.MaxEngOrders);
+            var last = State.EngChat.LastOrDefault();
+            if (last == null || last.Role == "player") last = EngLine("irma", "Here is the work order.", ut);
+            last.Actions = "order:" + order.Id;
+            try { EngineeringGlow(order.Steps.Where(s => s.Ok).SelectMany(s => s.Parts).Distinct().ToList()); } catch { }
+            RaiseCommunity();
+        }
+
+        /// <summary>Files an order written as JSON against the craft as it is now (the team's reply uses the same path). Null when there is no craft or no usable step.</summary>
+        public WorkOrder EngOrderPropose(string json, double ut)
+        {
+            EngSnapshot snap = null;
+            try { snap = EngineeringData(); } catch { }
+            if (snap == null) return null;
+            var order = WorkOrders.Parse(Json.Parse(json), snap.Sheet, snap.Vessel, snap.VesselId, snap.Scene, ut, EngProgramsOn(snap), snap, EngineeringCatalog);
+            EngOrderFile(order, ut);
+            return order;
+        }
+
+        // ------------------------------------------------------------ programs
+
+        /// <summary>The programs that belong to the craft in this snapshot: its own running ones in flight, the design's in the builder.</summary>
+        public List<CraftProgram> EngProgramsOn(EngSnapshot snap)
+        {
+            if (snap == null) return new List<CraftProgram>();
+            bool flying = EngInFlight(snap.Scene);
+            return State.EngPrograms.Where(p => flying ? p.VesselId != "" && p.VesselId == snap.VesselId : p.IsDesign && p.Craft == snap.Vessel).ToList();
+        }
+
+        readonly Dictionary<string, List<CraftProgram>> engRemovedPrograms = new Dictionary<string, List<CraftProgram>>();
+
+        /// <summary>Carries out the steps of an order that only put a rule on file or take one off.</summary>
+        void EngOrderPrograms(WorkOrder o, EngSnapshot snap, double ut)
+        {
+            bool flying = EngInFlight(snap.Scene);
+            foreach (var s in o.Steps.Where(x => x.Ok && (x.Do == "program" || x.Do == "unprogram")))
+            {
+                var mine = EngProgramsOn(snap);
+                if (s.Do == "unprogram")
+                {
+                    var gone = mine.Where(p => string.Equals(p.Name.Trim(), s.Arg("name").Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+                    foreach (var p in gone) State.EngPrograms.Remove(p);
+                    if (!engRemovedPrograms.ContainsKey(o.Id)) engRemovedPrograms[o.Id] = new List<CraftProgram>();
+                    engRemovedPrograms[o.Id].AddRange(gone);
+                    s.Result = gone.Count > 0 ? "done" : "failed: no program with that name";
+                    WorkLog.Write("program", "removed \"" + s.Arg("name") + "\" from " + o.Craft + " (" + gone.Count + " on file)");
+                    continue;
+                }
+                string problem;
+                var prog = Programs.Parse(s, snap.Sheet, out problem);
+                if (problem != "") { s.Result = "failed: " + problem; continue; }
+                prog.Craft = o.Craft; prog.VesselId = flying ? snap.VesselId : ""; prog.CreatedUT = ut;
+                // A new program with the name of an old one replaces it.
+                var same = mine.Where(p => string.Equals(p.Name, prog.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+                foreach (var p in same) State.EngPrograms.Remove(p);
+                if (same.Count > 0) { if (!engRemovedPrograms.ContainsKey(o.Id)) engRemovedPrograms[o.Id] = new List<CraftProgram>(); engRemovedPrograms[o.Id].AddRange(same); }
+                State.EngPrograms.Add(prog);
+                if (State.EngPrograms.Count > Programs.MaxPrograms) State.EngPrograms.RemoveRange(0, State.EngPrograms.Count - Programs.MaxPrograms);
+                s.Args["programid"] = prog.Id;
+                s.Result = "done";
+                WorkLog.Write("program " + prog.Id, "ON FILE for " + (flying ? "vessel " + prog.VesselId + " (" + o.Craft + ")" : "the design \"" + o.Craft + "\"") + ": \"" + prog.Name + "\": " + prog.Rule + (same.Count > 0 ? " (replaces the old one of that name)" : ""));
+            }
+        }
+
+        bool EngOrderProgramsUndo(WorkOrder o)
+        {
+            foreach (var s in o.Steps.Where(x => x.Do == "program" && x.Arg("programid") != ""))
+            {
+                string id = s.Arg("programid");
+                int n = State.EngPrograms.RemoveAll(p => p.Id == id || p.TemplateId == id);
+                WorkLog.Write("program " + id, "taken off file by Undo (" + n + " removed)");
+            }
+            List<CraftProgram> back;
+            if (engRemovedPrograms.TryGetValue(o.Id, out back)) { State.EngPrograms.AddRange(back); engRemovedPrograms.Remove(o.Id); }
+            return true;
+        }
+
+        /// <summary>Whether anything could fire for this vessel (so the game layer only gathers readings when it must).</summary>
+        public bool EngProgramsWanted(string vesselId, string craft)
+        {
+            if (State.EngProgramsPaused || State.EngPrograms.Count == 0) return false;
+            return State.EngPrograms.Any(p => p.On && (p.VesselId == vesselId || p.IsDesign && p.Craft == craft && !State.EngProgramBound.Contains(vesselId)));
+        }
+
+        /// <summary>The resources this vessel's programs test, so only those are measured.</summary>
+        public List<string> EngProgramResources(string vesselId)
+        {
+            return State.EngPrograms.Where(p => p.On && p.VesselId == vesselId).SelectMany(p => p.When).Where(c => c.Reading.StartsWith("res:")).Select(c => c.Reading.Substring(4)).Distinct().ToList();
+        }
+
+        /// <summary>
+        /// One look at the programs of the vessel being flown. On the pad a craft is given its design's programs (once).
+        /// Returns what the game layer must carry out now; every firing goes in the work log with the readings that caused it.
+        /// </summary>
+        public List<ProgFiring> EngProgramsTick(string vesselId, string craft, bool onPad, Dictionary<string, double> readings, Dictionary<string, string> words, double ut)
+        {
+            if (State.EngProgramsPaused || string.IsNullOrEmpty(vesselId)) return new List<ProgFiring>();
+            if (onPad && !State.EngProgramBound.Contains(vesselId))
+            {
+                var designs = State.EngPrograms.Where(p => p.IsDesign && p.Craft == craft).ToList();
+                if (designs.Count > 0)
+                {
+                    State.EngProgramBound.Add(vesselId);
+                    foreach (var d in designs) { var c = d.CopyFor(vesselId); State.EngPrograms.Add(c); WorkLog.Write("program " + c.Id, "given to vessel " + vesselId + " (" + craft + ") from its design: \"" + c.Name + "\"" + (c.On ? "" : " (switched off)")); }
+                }
+            }
+            var mine = State.EngPrograms.Where(p => p.VesselId == vesselId).ToList();
+            if (mine.Count == 0) return new List<ProgFiring>();
+            var fired = Programs.Tick(mine, readings, words, ut);
+            foreach (var f in fired)
+                WorkLog.Write("program " + f.Program.Id, "\"" + f.Program.Name + "\" on " + craft + (f.Rising ? " FIRED" : " STOPPED HOLDING") + " at UT " + ut.ToString("0.0") + " with " + f.Why + " -> " + string.Join("; ", f.Actions.Select(a => a.Text).ToArray()) + " (fired " + f.Program.Fired + "×)");
+            return fired;
+        }
+
+        /// <summary>Drops the running programs of vessels that no longer exist.</summary>
+        public void EngProgramsPrune(ICollection<string> liveVesselIds)
+        {
+            int n = State.EngPrograms.RemoveAll(p => !p.IsDesign && !liveVesselIds.Contains(p.VesselId));
+            State.EngProgramBound.RemoveAll(id => !liveVesselIds.Contains(id));
+            if (n > 0) WorkLog.Write("program", n + " program(s) of vessels that no longer exist were dropped");
+        }
+
+        static bool EngInFlight(string scene) { return scene == "flight" || scene == "map"; }
+
+        static string EngOrderState(EngSnapshot s)
+        {
+            if (s == null) return "";
+            return (s.DeltaVReady && s.Stages.Count > 0 ? EngMath.N(s.TotalDvVac) + " m/s in " + s.Stages.Count + " stage" + (s.Stages.Count == 1 ? "" : "s") : s.Parts + " parts")
+                + (s.Sheet != null ? ", top stage " + s.Sheet.MaxStage : "");
+        }
+
+        /// <summary>Leaves a step out of the order (or puts it back) before it is applied.</summary>
+        public void EngOrderSkip(string id, int step)
+        {
+            var o = State.EngOrders.FirstOrDefault(x => x.Id == id);
+            if (o == null || o.Status != "proposed" || step < 0 || step >= o.Steps.Count) return;
+            o.Steps[step].Skip = !o.Steps[step].Skip;
+            WorkLog.Step(o, step);
+            try { EngineeringGlow(o.Steps.Where(s => s.Ok).SelectMany(s => s.Parts).Distinct().ToList()); } catch { }
+        }
+
+        public void EngOrderCancel(string id)
+        {
+            var o = State.EngOrders.FirstOrDefault(x => x.Id == id);
+            if (o == null || o.Status != "proposed") return;
+            o.Status = "cancelled";
+            WorkLog.Write("order " + o.Id, "cancelled by the director");
+            try { EngineeringGlow(new List<int>()); } catch { }
+        }
+
+        /// <summary>
+        /// The director pressed Apply. The order is checked once more against the craft as it is now (it may have been
+        /// edited since), carried out, and then read back so the team can say what really changed.
+        /// </summary>
+        public bool EngOrderApply(string id, double ut)
+        {
+            var o = State.EngOrders.FirstOrDefault(x => x.Id == id);
+            if (o == null || o.Status != "proposed") return false;
+            EngSnapshot before = null;
+            try { before = EngineeringData(); } catch { }
+            try { EngineeringGlow(new List<int>()); } catch { }
+            // An order that only renames craft does not depend on what is on the bench.
+            bool namesOnly = o.Steps.Any(x => x.Ok) && o.Steps.Where(x => x.Ok).All(x => x.Do == "rename");
+            if (before == null || !namesOnly && (before.Sheet == null || before.Sheet.Parts.Count != o.PartCount || o.VesselId != "" && before.VesselId != o.VesselId || o.Scene != "" && EngInFlight(before.Scene) != EngInFlight(o.Scene)))
+            {
+                o.Status = "stale";
+                WorkLog.Write("order " + o.Id, "APPLY REFUSED, craft changed: order was for " + o.PartCount + " parts / vessel " + o.VesselId + " / " + o.Scene + ", craft now " + (before == null ? "unreadable" : (before.Sheet == null ? "no sheet" : before.Sheet.Parts.Count + " parts") + " / vessel " + before.VesselId + " / " + before.Scene));
+                EngLine("irma", "I did not apply that work order: the craft has changed since I wrote it (it had " + o.PartCount + " parts then). Ask again and I will write it for the craft as it is now.", ut);
+                return false;
+            }
+            WorkOrders.CheckAll(o.Steps.Where(x => !x.Skip), before.Sheet, EngProgramsOn(before), before, EngineeringCatalog);
+            if (o.Doable == 0)
+            {
+                o.Status = "stale";
+                WorkLog.Order(o, "APPLY REFUSED, nothing doable on a re-check");
+                EngLine("irma", "None of that work order can be done on the craft as it is now: " + string.Join("; ", o.Steps.Where(s => s.Problem != "").Select(s => s.Problem).Distinct().Take(3).ToArray()) + ".", ut);
+                return false;
+            }
+            o.Before = namesOnly ? "" : EngOrderState(before);
+            bool ok = false;
+            WorkLog.Order(o, "applying (before: " + o.Before + ")");
+            foreach (var s in o.Steps) s.Result = "";
+            EngOrderPrograms(o, before, ut);
+            try { ok = EngineeringApply(o); } catch (Exception e) { LastError = "Work order: " + e.Message; WorkLog.Write("order " + o.Id, "THE WORKSHOP THREW: " + e); }
+            o.Status = "applied"; o.AppliedUT = ut;
+            EngSnapshot after = null;
+            try { after = EngineeringData(); } catch { }
+            o.After = namesOnly ? "" : EngOrderState(after);
+            o.Warnings.Clear();
+            if (after != null && after.Sheet != null)
+            {
+                // Read back: a staging change is judged by the same check the team uses, on the craft as it now is.
+                if (o.Steps.Any(s => s.Ok && s.Do == "stage")) o.Warnings.AddRange(after.Sheet.StagingIssues(null).Take(4));   // not the delta-v readout: the game has not recounted it yet, and its stage numbers are the old ones
+            }
+            var done = o.Steps.Where(s => s.Ok && (s.Result == "done" || s.Result.StartsWith("done"))).ToList();
+            var failed = o.Steps.Where(s => s.Ok && !(s.Result == "done" || s.Result.StartsWith("done"))).ToList();
+            var sb = new StringBuilder();
+            sb.Append(done.Count == 0 ? "The workshop could not make any of the changes." : namesOnly ? "Done: " + done.Count + " craft renamed." : "Done: " + done.Count + " change" + (done.Count == 1 ? "" : "s") + " applied and checked on the craft.");
+            foreach (var s in done.Where(x => x.Result.Length > 5)) sb.Append(" " + s.Text + ": " + s.Result.Substring(4).TrimStart(':', ' ', '(').TrimEnd(')') + ".");
+            if (done.Any(x => x.Do == "node") && after != null && after.Node != null)
+                try { foreach (var l in EngNodeCheck(after).Take(3)) sb.Append("\nNode check: " + l.TrimStart('!', ' ')); } catch { }
+            if (failed.Count > 0) sb.Append(" Not done: " + string.Join("; ", failed.Select(s => s.Text + " (" + (s.Result == "" ? "no answer from the workshop" : s.Result) + ")").ToArray()) + ".");
+            if (o.Before != "" && o.After != "" && o.Before != o.After) sb.Append(" Before: " + o.Before + ". Now: " + o.After + ".");
+            if (o.Warnings.Count > 0) sb.Append("\nCheck the staging: " + string.Join(" ", o.Warnings.ToArray()));
+            WorkLog.Order(o, "applied, workshop said " + (ok ? "ok" : "NOT ok") + " (after: " + o.After + ")");
+            foreach (var w in o.Warnings) WorkLog.Write("order " + o.Id, "  read-back warning: " + w);
+            var line = EngLine("irma", sb.ToString(), ut);
+            line.Actions = "applied:" + o.Id;
+            EngRemember("order", o.Craft, "Work order applied: " + string.Join("; ", done.Select(s => s.Text).ToArray()) + ".", ut);
+            RaiseCommunity();
+            return ok && done.Count > 0;
+        }
+
+        public bool EngOrderUndo(string id, double ut)
+        {
+            var o = State.EngOrders.FirstOrDefault(x => x.Id == id);
+            if (o == null || o.Status != "applied") return false;
+            bool ok = false;
+            // Steps that only put a rule on file are undone here; the rest is the workshop's to put back.
+            bool onFile = EngOrderProgramsUndo(o);
+            // A step the workshop called failed can still have touched the craft, so it is asked to put back whatever it recorded.
+            if (o.Steps.Where(s => s.Ok).All(s => s.Do == "program" || s.Do == "unprogram")) ok = onFile;
+            else try { ok = EngineeringUndo(o); } catch (Exception e) { LastError = "Work order undo: " + e.Message; }
+            if (ok) o.Status = "undone";
+            WorkLog.Order(o, ok ? "undone" : "UNDO FAILED");
+            bool pressed = o.Steps.Any(s => s.Ok && s.Do == "press" && s.Result.StartsWith("done"));
+            EngLine("irma", ok ? (pressed ? "Undone, except the button press: a press cannot be taken back, so press the same or the opposite button if it needs reversing. Everything else on that work order is back as it was." : o.Steps.Where(s => s.Ok).All(s => s.Do == "rename") ? "Undone: the old names are back." : "Undone: the craft is back as it was before that work order.") : "I could not undo that work order: the record of how the craft was before is gone (the craft was reloaded or changed since). In the builder, Ctrl+Z still steps back.", ut);
+            return ok;
+        }
+
         public void EngClear() { State.EngChat.Clear(); State.EngMission = ""; engRun++; EngBusy = false; }
+
+        /// <summary>A chat's name in the list: what the director first asked, cut to a line.</summary>
+        public static string EngChatTitle(List<AssistantMessage> chat)
+        {
+            string first = chat.Where(m => m.Role == "player").Select(m => m.Text).FirstOrDefault() ?? chat.Select(m => m.Text).FirstOrDefault() ?? "";
+            first = first.Replace('\n', ' ').Trim();
+            return first == "" ? "Chat" : first.Length > 60 ? first.Substring(0, 57).TrimEnd() + "..." : first;
+        }
+
+        /// <summary>Puts the open chat away in the list of earlier chats (nothing to put away when it is empty).</summary>
+        void EngShelve()
+        {
+            if (State.EngChat.Count == 0) return;
+            State.EngThreads.Add(new EngThread
+            {
+                Id = "c" + Guid.NewGuid().ToString("N").Substring(0, 8), Title = EngChatTitle(State.EngChat), Mission = State.EngMission,
+                StartedUT = State.EngChat[0].UT, LastUT = State.EngChat[State.EngChat.Count - 1].UT, Messages = new List<AssistantMessage>(State.EngChat),
+            });
+            if (State.EngThreads.Count > NewsState.MaxEngThreads) State.EngThreads.RemoveRange(0, State.EngThreads.Count - NewsState.MaxEngThreads);
+        }
+
+        /// <summary>
+        /// Starts a fresh conversation. The old one is kept in the list. What the team has learned (the director's
+        /// corrections and preferences, notes, snapshots) is team memory, not chat, so it carries into every chat.
+        /// </summary>
+        public void EngNewChat()
+        {
+            if (EngBusy) return;
+            EngShelve();
+            EngClear();
+        }
+
+        /// <summary>Opens an earlier conversation to read or carry on; the one that was open goes into the list.</summary>
+        public bool EngOpenChat(string id)
+        {
+            if (EngBusy) return false;
+            var t = State.EngThreads.FirstOrDefault(x => x.Id == id);
+            if (t == null) return false;
+            State.EngThreads.Remove(t);
+            EngShelve();
+            EngClear();
+            State.EngChat.AddRange(t.Messages);
+            State.EngMission = t.Mission;
+            return true;
+        }
+
+        public void EngDeleteChat(string id) { State.EngThreads.RemoveAll(x => x.Id == id); }
     }
 }

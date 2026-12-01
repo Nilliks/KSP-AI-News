@@ -50,6 +50,8 @@ namespace KerbalNews
 
         public static readonly ModBook[] Books =
         {
+            new ModBook { Title = "MechJeb", Folders = new[] { "MechJeb2" }, Modules = new[] { "MechJeb" },
+                Text = "MechJeb is an autopilot. A craft needs one MechJeb part (the AR202 case, or a pod that has it built in); with several aboard only one of them does the thinking and the rest idle until the craft splits, when each piece with its own MechJeb can fly itself, so satellites that will be released each need one. MechJeb does NOT fly from the box it sits in: every mode (Ascent Guidance, Smart A.S.S., the node executor, Landing, Rendezvous) steers the craft's CONTROL POINT, the part picked with Control From Here, which at launch is the root part if that is a pod or core and otherwise the first pod or core that was placed. The AR202 case is itself a control part, so a case stuck on the side of a payload can end up as the control point; MechJeb then believes the rocket's nose points sideways and flies the whole ascent tilted or in the wrong direction. That is the first thing to check when a MechJeb ascent pitches over at once, heads the wrong way, or ends in a strange inclination: read the CONTROL POINT line, and fix it with Control From Here on a pod, core or MechJeb case that faces along the rocket, before pressing Engage. For docking the control point is deliberately a docking port. Windows: Ascent Guidance (target orbit altitude and inclination, the ascent path, autostage, limit Q and acceleration; it flies only after Engage autopilot), Smart A.S.S. (hold a direction: OBT prograde/retrograde/normal/radial, SURF by heading and pitch, TGT, NODE, KILL ROT, OFF), Maneuver Planner (builds the node) with Execute next node, Landing Guidance, Rendezvous and Docking autopilots, Delta-V Stats, Utilities. Smart A.S.S. and the autopilots hold attitude without a pilot or an SAS-capable core, and they override stock SAS while on. MECHJEB RIGHT NOW in the live data, when present, is read from MechJeb itself: which unit is thinking, what is switched on, and its targets; MECHJEB LOG is what it wrote to the game log. Use both before guessing." },
             new ModBook { Title = "System Heat", Folders = new[] { "SystemHeat", "HeatControl" }, Modules = new[] { "ModuleSystemHeat" },
                 Text = "Heat is handled in loops. Every heat-making part (reactor, nuclear or fusion engine, converter, drill) and every radiator has a Loop ID set in the editor; only parts on the same loop exchange heat. Each producer adds a power in kW at an outlet temperature; the loop settles at the power-weighted temperature. Radiators shed more the hotter the loop is, so a radiator rated 100 kW at 1000 K sheds far less on a 400 K loop. If radiators shed less than is produced the loop temperature climbs until parts shut down or are damaged. Common mistakes: radiators left on a different Loop ID from the reactor; cold loops (converters, 300 to 500 K) sharing with hot loops (reactors, 800 K and up), which drags the hot loop down and overheats the cold parts; sizing radiators for engines that only burn briefly. Engines only make heat while burning." },
             new ModBook { Title = "Near Future Electrical", Folders = new[] { "NearFutureElectrical" }, Modules = new[] { "FissionReactor", "ModuleSystemHeatFissionReactor", "DischargeCapacitor", "FissionGenerator" },
@@ -270,6 +272,8 @@ namespace KerbalNews
             public List<string> Makers = new List<string>();
             public List<KeyValuePair<CraftPart, CraftModule>> Radiators = new List<KeyValuePair<CraftPart, CraftModule>>();
             public string LimitPart = "";
+            /// <summary>Radiators on this loop that are fitted and counted by the builder but cannot take heat out of it.</summary>
+            public List<CraftPart> Dead = new List<CraftPart>();
             public double Shed(double temp) { return Radiators.Sum(r => RadiatorAt(r.Value, temp)); }
         }
 
@@ -278,6 +282,18 @@ namespace KerbalNews
         {
             if (m.T("temperatureCurve") != "") return Math.Max(0, m.Curve("temperatureCurve", temp));
             return m.N("kw");
+        }
+
+        /// <summary>
+        /// A radiator that cools a heat loop. Other mods replace System Heat's own radiator module with theirs (Kerbalism's
+        /// SystemHeatRadiatorKerbalism is a plain module with the same curve), so it is known by its name or by its curve,
+        /// never only by what it derives from.
+        /// </summary>
+        public static bool IsLoopRadiator(CraftModule m)
+        {
+            if (m.Name == "ModuleSystemHeat") return false;
+            if (m.Is("ModuleSystemHeatRadiator") || m.Name.IndexOf("SystemHeatRadiator", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return (m.Kind == "radiator" || m.Name.IndexOf("Radiator", StringComparison.OrdinalIgnoreCase) >= 0) && m.T("temperatureCurve") != "";
         }
 
         static int LoopOf(CraftPart p, CraftModule m)
@@ -302,7 +318,13 @@ namespace KerbalNews
                 foreach (var m in p.Modules)
                 {
                     if (m.Name == "ModuleSystemHeat") continue;
-                    if (m.Is("ModuleSystemHeatRadiator") || m.Kind == "radiator" && m.T("temperatureCurve") != "") { loop(LoopOf(p, m)).Radiators.Add(new KeyValuePair<CraftPart, CraftModule>(p, m)); continue; }
+                    if (IsLoopRadiator(m))
+                    {
+                        // Kerbalism's helper module on its own does not cool: the part needs System Heat's radiator module beside it.
+                        if (m.N("helperOnly") > 0 && !p.Modules.Any(x => x != m && x.N("helperOnly") <= 0 && x.Name != "ModuleSystemHeat" && IsLoopRadiator(x))) loop(LoopOf(p, m)).Dead.Add(p);
+                        else if (m.N("helperOnly") <= 0) loop(LoopOf(p, m)).Radiators.Add(new KeyValuePair<CraftPart, CraftModule>(p, m));
+                        continue;
+                    }
                     double kw = m.CurveMax("HeatGeneration");
                     if (kw <= 0) kw = m.Any("systemPower", "SystemPower", "HeatGeneration", "heatGeneration");
                     if (kw <= 0 || !m.Name.StartsWith("Module", StringComparison.Ordinal) && !m.Num.ContainsKey("systemPower") && !m.Num.ContainsKey("SystemPower")) continue;
@@ -319,6 +341,20 @@ namespace KerbalNews
                 }
             if (loops.Count == 0) { r.Rating = "nothing makes heat"; r.Add("No part on this craft makes loop heat."); return r; }
 
+            // Where every loop part sits, so nobody has to guess which loop a part is on.
+            foreach (var g in sheet.Parts.Where(p => p.Modules.Any(x => x.Name == "ModuleSystemHeat")).GroupBy(p => (int)Math.Round(p.Modules.First(x => x.Name == "ModuleSystemHeat").Any("currentLoopID", "loopID", "LoopID"))).OrderBy(g => g.Key))
+                r.Add("On Loop " + g.Key + " (read from the craft): " + string.Join(", ", g.GroupBy(p => p.Title).Select(t => (t.Count() > 1 ? t.Count() + " × " : "") + t.Key).ToArray()) + ".");
+            // A part that says radiator in its name, sits on a loop and was not read as one: say so rather than call the loop uncooled.
+            var unread = sheet.Parts.Where(p => p.Title.IndexOf("radiator", StringComparison.OrdinalIgnoreCase) >= 0 && p.Modules.Any(x => x.Name == "ModuleSystemHeat") && !p.Modules.Any(IsLoopRadiator)).ToList();
+            if (unread.Count > 0)
+                r.Add("The check could not read how much heat these radiators shed, so the sums below leave them out: " + string.Join(", ", unread.GroupBy(p => p.Title).Select(t => (t.Count() > 1 ? t.Count() + " × " : "") + t.Key).ToArray()) + ". They ARE on the loop shown above; do not tell the director to change their Loop ID.");
+            var dead = loops.Values.SelectMany(l => l.Dead).ToList();
+            if (dead.Count > 0)
+                r.Add("INSTALL FAULT, not a design fault: " + string.Join(", ", dead.GroupBy(p => p.Title).Select(t => (t.Count() > 1 ? t.Count() + " × " : "") + t.Key).ToArray())
+                    + (dead.Count == 1 ? " has" : " have") + " no working System Heat radiator module. Their radiator module was renamed to \"SystemHeatRadiatorKerbalism\" by the add-on zKerbalismSystemHeat, and this Kerbalism's module of that name only keeps Kerbalism's books: it takes NO heat out of the loop while the craft is being flown, extended or not, whatever the part's window says. They are left out of the sums below. Adding more of the same radiators will not help. The fix is in the game's GameData folder (remove zKerbalismSystemHeat's SystemHeatRadiators.cfg patch, or the whole add-on, so the radiators keep ModuleSystemHeatRadiator); until then keep anything that makes loop heat switched off while flying this craft.", "", true);
+            int folded = sheet.Flying ? sheet.Parts.Count(p => p.Deployed == 0 && p.Modules.Any(IsLoopRadiator)) : 0;
+            if (folded > 0) r.Add(folded + " loop radiator" + (folded == 1 ? " is" : "s are") + " folded: a folded radiator sheds nothing until it is extended.", "", true);
+
             bool anyShort = false, anyTight = false, anyOver = false;
             foreach (var l in loops.Values.OrderBy(x => x.Id))
             {
@@ -332,7 +368,7 @@ namespace KerbalNews
                 foreach (var g in l.Makers.GroupBy(x => x)) r.Add(name + ": " + (g.Count() > 1 ? g.Count() + " × " : "") + g.Key);
                 if (l.Radiators.Count == 0)
                 {
-                    r.Add(name + " makes " + N(made + l.Burst) + " kW and has no radiator on it. Add radiators and set them to Loop ID " + l.Id + ".", "", true);
+                    r.Add(name + " makes " + N(made + l.Burst) + " kW and has no " + (l.Dead.Count > 0 ? "working radiator on it (the " + l.Dead.Count + " fitted cannot cool, see INSTALL FAULT above): it will overheat." : "radiator on it. Add radiators and set them to Loop ID " + l.Id + "."), "", true);
                     anyShort = true;
                     continue;
                 }

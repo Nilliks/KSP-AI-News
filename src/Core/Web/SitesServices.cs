@@ -25,7 +25,7 @@ namespace KerbalNews.Web
         /// </summary>
         public bool AutoCheckKeys;
 
-        static readonly string[] TextJobs = { "writer", "cheap" };
+        static readonly string[] TextJobs = { "writer", "cheap", "engineer" };
 
         void AddServiceSettings(Dictionary<string, object> m, GlobalSettings g)
         {
@@ -39,7 +39,7 @@ namespace KerbalNews.Web
             // A fold with something set in it opens by itself, so a saved key is never out of sight.
             m["showMore"] = ShowMoreServices || Services.All.Any(s => s.Minor && !s.Local && g.HasKey(s.Id));
             m["showLocal"] = ShowLocalServices || Services.All.Any(s => s.Local && ServiceInUse(s, g));
-            m["jobs"] = new List<object> { TextJob("writer", g), TextJob("cheap", g), LookJob(g), ImageJob(g), VoiceJob(g) };
+            m["jobs"] = new List<object> { TextJob("writer", g), TextJob("cheap", g), TextJob("engineer", g), LookJob(g), ImageJob(g), VoiceJob(g) };
             m["jobResult"] = JobResult;
             m["jobOk"] = JobOk;
         }
@@ -111,7 +111,7 @@ namespace KerbalNews.Web
 
         static bool ServiceInUse(AiService s, GlobalSettings g)
         {
-            return s.TextId != "" && (s.TextId == g.ProviderId || s.TextId == g.CheapServiceId) || s.ImageId != "" && s.ImageId == g.ImageProviderId;
+            return s.TextId != "" && (s.TextId == g.ProviderId || s.TextId == g.CheapServiceId || s.TextId == g.EngServiceId) || s.ImageId != "" && s.ImageId == g.ImageProviderId;
         }
 
         object ServiceCard(AiService s, GlobalSettings g)
@@ -150,28 +150,38 @@ namespace KerbalNews.Web
 
         Func<string, string, bool, bool, object> Chip = (label, action, on, dead) => new Dictionary<string, object> { { "label", label }, { "action", action }, { "on", on }, { "dead", dead } };
 
+        static string JobPick(GlobalSettings g, string job)
+        {
+            return job == "writer" ? g.ProviderId : job == "engineer" ? (g.EngProviderId != "" ? g.EngProviderId : g.ProviderId) : (g.CheapProviderId != "" ? g.CheapProviderId : g.ProviderId);
+        }
+
+        static AiRoute JobRoute(GlobalSettings g, string job) { return job == "writer" ? g.Writer : job == "engineer" ? g.Engineer : g.Cheap; }
+
         object TextJob(string job, GlobalSettings g)
         {
-            bool writer = job == "writer";
-            string pick = writer ? g.ProviderId : (g.CheapProviderId != "" ? g.CheapProviderId : g.ProviderId);
-            var route = writer ? g.Writer : g.Cheap;
+            bool writer = job == "writer", eng = job == "engineer";
+            string pick = JobPick(g, job);
+            var route = JobRoute(g, job);
+            int[] size = writer || eng ? Pricing.BigStory : Pricing.Routine;
+            string what = eng ? "an answer from the team" : writer ? "a big story" : "a routine request";
             var m = new Dictionary<string, object>
             {
                 { "id", job }, { "isText", true }, { "pickModel", false }, { "fixed", false }, { "open", OpenJob == job },
-                { "label", writer ? "Big stories" : "Everything else" },
-                { "note", writer ? "The writer model: major stories and historic firsts, your assistant, the engineers, the science office and Kerbopedia."
+                { "label", eng ? "Engineering team" : writer ? "Big stories" : "Everything else" },
+                { "note", eng ? "The KSC Engineering chat, team meetings and failure investigations. Pick a smarter model here if the team gets things wrong; it only costs more when you ask them something."
+                    : writer ? "The writer model: major stories and historic firsts, your assistant, the science office and Kerbopedia."
                     : "The cheap model: briefs, quiet-day features, comments, the forum, mail, crew chat, livestream chat and summaries." },
-                { "current", route.Preset.Name + " · " + route.Model }, { "warn", "" },
+                { "current", route.Preset.Name + " · " + route.Model + (eng && g.EngProviderId == "" && !g.EngModels.ContainsKey(g.ProviderId) ? " (same as Big stories)" : "") }, { "warn", "" },
                 { "modelNow", "" }, { "listOpen", false }, { "hasGroups", false }, { "cost", "" }, { "pricesAsOf", Pricing.AsOf },
             };
-            m["cost"] = Sentence(Pricing.Line(route.Preset, route.Model, writer ? Pricing.BigStory : Pricing.Routine, writer ? "a big story" : "a routine request"));
+            m["cost"] = Sentence(Pricing.Line(route.Preset, route.Model, size, what));
             if (!route.Ready) m["warn"] = route.Preset.Name + " has no key yet. Paste one above, or pick another service.";
             else if (!writer && pick != route.Preset.Id) m["warn"] = Providers.Get(pick).Name + " has no key, so " + route.Preset.Name + " does this job for now.";
             if (OpenJob != job) return m;
             m["picks"] = Providers.All.Where(p => p.Id == pick || !Services.Get(p.Id).Minor || g.ServiceReady(p.Id))
                 .Select(p => Chip(p.Name + (g.ServiceReady(p.Id) ? "" : " (needs a key)"), "job-service/" + job + "/" + p.Id, p.Id == pick, !g.ServiceReady(p.Id) && p.Id != pick)).ToList();
-            string model = writer ? g.WriterModelOf(pick) : g.CheapModelOf(pick);
-            ModelMenu(m, job, g.ModelChoicesFor(pick), model, Providers.Get(pick), writer ? Pricing.BigStory : Pricing.Routine, writer ? "a big story" : "a routine request");
+            string model = writer ? g.WriterModelOf(pick) : eng ? g.EngModelOf(pick) : g.CheapModelOf(pick);
+            ModelMenu(m, job, g.ModelChoicesFor(pick), model, Providers.Get(pick), size, what);
             m["serviceName"] = Providers.Get(pick).Name;
             m["sees"] = Providers.CanSee(Providers.Get(pick), model) ? "This model can look at pictures." : "This model cannot look at pictures.";
             return m;
@@ -330,8 +340,9 @@ namespace KerbalNews.Web
                 case "job-group": ModelGroup = b; return r;
                 case "job-service":
                     if (!TextJobs.Contains(a) || !Providers.All.Any(p => p.Id == b) || !g.ServiceReady(b)) return r;
-                    if (a == "writer") g.ProviderId = b; else g.CheapProviderId = b == g.ProviderId ? "" : b;
+                    if (a == "writer") g.ProviderId = b; else if (a == "engineer") g.EngProviderId = b == g.ProviderId ? "" : b; else g.CheapProviderId = b == g.ProviderId ? "" : b;
                     if (g.CheapProviderId == g.ProviderId) g.CheapProviderId = "";
+                    if (g.EngProviderId == g.ProviderId) g.EngProviderId = "";
                     JobResult = ""; TestResult = ""; OpenModels = "";
                     SaveSettings();
                     return r;
@@ -340,7 +351,7 @@ namespace KerbalNews.Web
                 case "job-fetch":
                 {
                     if (!TextJobs.Contains(arg) || Busy) return r;
-                    string pid = arg == "writer" ? g.ProviderId : (g.CheapProviderId != "" ? g.CheapProviderId : g.ProviderId);
+                    string pid = JobPick(g, arg);
                     Busy = true; JobOk = true;
                     JobResult = "Asking " + Providers.Get(pid).Name + "...";
                     Engine.RefreshPrices(() => { SaveSettings(); Changed(); }, true);
@@ -350,7 +361,7 @@ namespace KerbalNews.Web
                 case "job-test":
                 {
                     if (!TextJobs.Contains(arg) || Busy) return r;
-                    var route = arg == "writer" ? g.Writer : g.Cheap;
+                    var route = JobRoute(g, arg);
                     Busy = true; JobOk = true;
                     JobResult = "Sending one small request to " + route.Preset.Name + " · " + route.Model + "...";
                     Engine.TestConnection(route, (ok, msg) => { Busy = false; JobOk = ok; JobResult = msg; Changed(); });
@@ -377,6 +388,7 @@ namespace KerbalNews.Web
         {
             if (model == "") return;
             if (job == "writer") g.WriterModels[g.ProviderId] = model;
+            else if (job == "engineer") g.EngModels[g.EngProviderId != "" ? g.EngProviderId : g.ProviderId] = model;
             else if (job == "cheap") g.CheapModels[g.CheapProviderId != "" ? g.CheapProviderId : g.ProviderId] = model;
             else if (job == "images" && g.ImagePreset != null) g.ImageModels[g.ImagePreset.Id] = model;
             else if (job == "look" && g.VisionProviderId != "") g.VisionModel = model;

@@ -446,6 +446,22 @@ public static class CoreTests
 
     // ---------------------------------------------------------------- providers
 
+    public static void TestTheThinkingLevelReachesTheModel()
+    {
+        var g = Providers.Get("gemini");
+        Assert(Providers.Build(g, null, "k", "gemini-3.8-flash", "s", "u", 1000, true).Body.Contains("\"thinkingLevel\":\"low\""), "light by default on Gemini 3");
+        var deep = Providers.Build(g, null, "k", "gemini-3.8-flash", "s", "u", 1000, true, null, "high");
+        Assert(deep.Body.Contains("\"thinkingLevel\":\"high\"") && deep.PlainBody != null && !deep.PlainBody.Contains("thinking"), "deep on Gemini 3, with a plain copy to fall back on");
+        Assert(Providers.Build(g, null, "k", "gemini-2.5-flash", "s", "u", 1000, true, null, "medium").Body.Contains("\"thinkingBudget\":-1"), "2.5 flash decides for itself on medium");
+        Assert(Providers.Build(g, null, "k", "gemini-2.5-flash", "s", "u", 1000, true, null, "low").Body.Contains("\"thinkingBudget\":0"), "2.5 flash off on light");
+        var oa = Providers.Build(Providers.Get("openai"), null, "k", "gpt-x", "s", "u", 1000, true, null, "medium");
+        Assert(oa.Body.Contains("\"reasoning_effort\":\"medium\"") && oa.PlainBody != null, "openai effort");
+        Assert(!Providers.Build(Providers.Get("openai"), null, "k", "gpt-x", "s", "u", 1000, true).Body.Contains("reasoning"), "openai left alone without a level");
+        Assert(!Providers.Build(Providers.Get("deepseek"), null, "k", "deepseek-chat", "s", "u", 1000, true, null, "high").Body.Contains("reasoning"), "deepseek has no setting");
+        Assert(Providers.ThinkingApplies(g, "gemini-3.8-flash") && !Providers.ThinkingApplies(Providers.Get("deepseek"), "deepseek-chat"), "which models take it");
+        Eq("low", Providers.ThinkLevel("nonsense"), "unknown level");
+    }
+
     public static void TestProviderRequestsAndResponses()
     {
         var oa = Providers.Build(Providers.Get("openai"), null, "k", "gpt-x", "sys", "usr", 1000, true);

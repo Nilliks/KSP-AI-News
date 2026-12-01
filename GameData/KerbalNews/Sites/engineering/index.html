@@ -18,6 +18,19 @@
       {{#savedList}}<div class="row"><span class="rt"><a href="{{url}}">{{name}}</a></span><b>{{where}}</b></div>{{/savedList}}
       {{^hasSaved}}<div class="meta">No saved craft were found in this save.</div>{{/hasSaved}}</div>
   {{/tab_saved}}
+  {{#tab_programs}}
+    <div class="box"><div class="btitle">Programs{{#progCraft}} on {{progCraft}}{{/progCraft}}</div>
+      <div class="meta">Rules the team has set up for a craft to follow by itself, like "lights on below 300 ft". Ask the team in the chat to make one; it comes back as a work order for you to apply. A program made in the builder goes with the design, and every launch of it gets a copy. Programs run only on the craft you are flying.</div>
+      <div class="sendrow"><a class="qa" href="action:eng-prog-pause">{{#progPaused}}Resume all programs{{/progPaused}}{{^progPaused}}Pause all programs{{/progPaused}}</a>{{#progPaused}}<span class="bad">All programs are paused: nothing will fire.</span>{{/progPaused}}</div></div>
+    {{#progMine}}<div class="part prog{{^on}} off{{/on}}"><div class="pt">{{name}}{{#flag}} <span class="pflag">can stage or throttle</span>{{/flag}}</div>
+      <div class="pd">{{rule}}</div><div class="meta">{{status}}</div>
+      <div class="nacts"><a class="small" href="{{toggle}}">{{#on}}Switch off{{/on}}{{^on}}Switch on{{/on}}</a><a class="small" href="{{del}}">Delete</a></div></div>{{/progMine}}
+    {{^hasProgMine}}<div class="box meta">No programs on this craft yet.</div>{{/hasProgMine}}
+    {{#hasProgOthers}}<div class="cap" style="margin-top: 10px">On other craft</div>{{/hasProgOthers}}
+    {{#progOthers}}<div class="part prog{{^on}} off{{/on}}"><div class="pt">{{name}} <span class="dim">· {{where}}</span>{{#flag}} <span class="pflag">can stage or throttle</span>{{/flag}}</div>
+      <div class="pd">{{rule}}</div><div class="meta">{{status}}</div>
+      <div class="nacts"><a class="small" href="{{toggle}}">{{#on}}Switch off{{/on}}{{^on}}Switch on{{/on}}</a><a class="small" href="{{del}}">Delete</a></div></div>{{/progOthers}}
+  {{/tab_programs}}
   {{#tab_notes}}
     <div class="box"><div class="btitle">Team notes: {{noteCount}} on file</div>
       <div class="meta">Everything the team keeps: answers, reviews, meetings, plans, flight results and what you have told them you prefer. Pinned notes and your preferences go with every question. Edit or delete anything that is wrong.</div>
@@ -118,10 +131,14 @@
 <div class="talk">
   {{#off}}<p class="warn">The engineering team is turned off. Turn it on in <a href="settings.kb">Settings</a>.</p>{{/off}}
   {{#on}}
-  <div class="team">{{#team}}<span class="chipt{{#spoke}} on{{/spoke}}">{{name}}</span>{{/team}}<span class="spacer"></span><a class="small" href="action:eng-clear">Clear chat</a></div>
+  <div class="team">{{#team}}<span class="chipt{{#spoke}} on{{/spoke}}">{{name}}</span>{{/team}}<span class="spacer"></span>{{#hasChats}}<a class="small cb{{#chatsOpen}} on{{/chatsOpen}}" href="action:eng-chats">Earlier chats ({{chatCount}})</a>{{/hasChats}}<a class="small cb new" href="action:eng-chat-new">+ New chat</a></div>
+  {{#chatsOpen}}<div class="chats">
+    <div class="crow cur"><div class="ct"><span class="cn">{{chatTitle}}</span><span class="cm">open now</span></div></div>
+    {{#chats}}<div class="crow"><a class="ct" href="action:eng-chat-open/{{id}}"><span class="cn">{{title}}</span><span class="cm">{{date}} · {{count}} messages</span><span class="cl">{{last}}</span></a><a class="cx" href="action:eng-chat-del/{{id}}">Delete</a></div>{{/chats}}
+  </div>{{/chatsOpen}}
   <div class="plan"><div class="sendrow"><span class="meta">Mission</span><input name="mission" value="{{mission}}" placeholder="e.g. land on Minmus and come back"><button class="btn" data-action="eng-plan">Plan</button></div>
   <div class="pick">{{#pickMenus}}<a class="dd{{#open}} open{{/open}}" href="{{url}}">{{label}} <span class="ddm">{{#open}}-{{/open}}{{^open}}+{{/open}}</span></a>{{/pickMenus}}</div>
-  {{#pickOpen}}<div class="ddp">{{#destRows}}<div class="pick">{{#head}}<span class="meta">{{head}}</span>{{/head}}{{#items}}<a class="pk{{#on}} on{{/on}}" href="{{url}}">{{name}}</a>{{/items}}</div>{{/destRows}}{{#pickItems}}<a class="pk{{#on}} on{{/on}}" href="{{url}}">{{name}}</a>{{/pickItems}}</div>{{/pickOpen}}
+  {{#pickOpen}}<div class="ddp">{{#destRows}}<div class="pick">{{#head}}<span class="meta">{{head}}</span>{{/head}}{{#items}}<a class="pk{{#on}} on{{/on}}" href="{{url}}">{{name}}</a>{{/items}}</div>{{/destRows}}{{#pickItems}}<a class="pk{{#on}} on{{/on}}" href="{{url}}">{{name}}</a>{{/pickItems}}{{#pickNote}}<div class="meta">{{pickNote}}</div>{{/pickNote}}</div>{{/pickOpen}}
   {{#hasPlan}}<div class="legs">{{#legs}}<div class="leg{{#short}} bad{{/short}}"><span class="ln">{{name}}</span><span class="ld">{{dv}}</span><span class="ls">{{stages}}</span></div>{{/legs}}
     <div class="leg tot"><span class="ln">Total ({{marginPct}}% margin: {{need}})</span><span class="ld">{{total}}</span><span class="ls">{{verdict}}</span></div></div>{{/hasPlan}}
   {{#planNote}}<p class="meta">{{planNote}}</p>{{/planNote}}</div>
@@ -130,7 +147,16 @@
   <div class="chat">
   {{#messages}}
     {{#player}}<div class="msg you">{{#lines}}<p>{{.}}</p>{{/lines}}</div>{{/player}}
-    {{^player}}<div class="msg eng"><div class="who">{{who}}</div>{{#lines}}<p>{{.}}</p>{{/lines}}{{#options.0}}<div class="opts">{{#options}}<a class="qa ans" href="{{url}}">{{text}}</a>{{/options}}</div>{{/options.0}}</div>{{/player}}
+    {{^player}}<div class="msg eng"><div class="who">{{who}}</div>{{#lines}}<p>{{.}}</p>{{/lines}}{{#options.0}}<div class="opts">{{#options}}<a class="qa ans" href="{{url}}">{{text}}</a>{{/options}}</div>{{/options.0}}
+      {{#order}}<div class="wo">
+        <div class="woh"><span>Work order · {{craft}}</span><span>{{count}}</span></div>
+        {{#steps}}<div class="wos{{#flag}} flag{{/flag}}{{#problem}} bad{{/problem}}{{#skipped}} out{{/skipped}}"><span class="won">{{n}}</span><div class="wot"><p>{{text}}</p>{{#detail}}<p class="wod">{{detail}}</p>{{/detail}}{{#code.0}}<div class="wok">{{#code}}<p class="woc">{{.}}</p>{{/code}}{{#codeMore}}<p class="wod">{{codeMore}}</p>{{/codeMore}}</div>{{/code.0}}{{#problem}}<p class="wop">Cannot be done: {{problem}}.</p>{{/problem}}{{#result}}<p class="wor{{#failed}} bad{{/failed}}">{{result}}</p>{{/result}}</div>{{#skipUrl}}<a class="wox" href="{{skipUrl}}">{{skipLabel}}</a>{{/skipUrl}}</div>{{/steps}}
+        {{#open}}<div class="woa"><a class="btn go" href="action:eng-order-apply/{{id}}">{{applyLabel}}</a><a class="qa" href="action:eng-order-cancel/{{id}}">Cancel</a><span class="spacer"></span><span class="meta">{{#flagged}}Marked lines can stage or fire something. {{/flagged}}The parts are glowing on the craft. Nothing changes until you press Apply.</span></div>{{/open}}
+        {{#none}}<div class="woa"><span class="meta">None of this can be done as written. Tell the team what to change.</span><span class="spacer"></span><a class="qa" href="action:eng-order-cancel/{{id}}">Dismiss</a></div>{{/none}}
+        {{#status}}<div class="woa"><span class="meta">{{status}}</span></div>{{/status}}
+      </div>{{/order}}
+      {{#exec}}<div class="opts"><a class="qa ans" href="{{exec}}">Execute with MechJeb</a><a class="qa" href="{{execStop}}">Stop MechJeb</a></div>{{/exec}}
+      {{#undo}}<div class="opts"><a class="qa" href="{{undo}}">Undo this work order</a></div>{{/undo}}</div>{{/player}}
   {{/messages}}
   {{#busy}}<div class="status">The team is working it out...</div>{{/busy}}
   </div>

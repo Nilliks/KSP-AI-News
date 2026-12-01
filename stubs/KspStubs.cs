@@ -10,7 +10,7 @@ namespace UnityEngine
     public static class Physics { public static bool Linecast(Vector3 a, Vector3 b, int mask) { return false; } public static RaycastHit[] RaycastAll(Vector3 o, Vector3 d, float len, int mask) { return new RaycastHit[0]; } }
     public struct RaycastHit { public Vector3 point; public float distance; public Collider collider; }
     public class Collider : Component { }
-    public class Object { public string name; public static void Destroy(Object o) { } public static void DontDestroyOnLoad(Object o) { } public static T Instantiate<T>(T o) where T : Object { return o; } }
+    public class Object { public string name; public int GetInstanceID() { return 0; } public static void Destroy(Object o) { } public static void DontDestroyOnLoad(Object o) { } public static T Instantiate<T>(T o) where T : Object { return o; } }
     public class Font : Object { public static Font CreateDynamicFontFromOSFont(string[] names, int size) { return null; } }
     public class Component : Object { public Transform transform; public GameObject gameObject; public T GetComponent<T>() { return default(T); } public T GetComponentInParent<T>() { return default(T); } public T GetComponentInChildren<T>() { return default(T); } }
     public sealed class GameObject : Object
@@ -35,6 +35,7 @@ namespace UnityEngine
     public static class Resources { public static T[] FindObjectsOfTypeAll<T>() where T : Object { return new T[0]; } }
     public static class ImageConversion { public static bool LoadImage(Texture2D t, byte[] data) { return true; } public static byte[] EncodeToJPG(Texture2D t, int quality) { return null; } public static byte[] EncodeArrayToJPG(System.Array a, UnityEngine.Experimental.Rendering.GraphicsFormat f, uint w, uint h, uint rowBytes = 0, int quality = 75) { return null; } }
     public class Behaviour : Component { public bool enabled; }
+    public class Mesh : Object { }
     public class AudioClip : Object { public static AudioClip Create(string name, int samples, int channels, int frequency, bool stream) { return new AudioClip(); } public bool SetData(float[] data, int offset) { return true; } }
     public class AudioSource : Behaviour { public AudioClip clip; public float volume, spatialBlend; public bool playOnAwake, loop, isPlaying; public void Play() { } public void Stop() { } }
     public class MonoBehaviour : Behaviour { public Coroutine StartCoroutine(System.Collections.IEnumerator e) { return null; } }
@@ -46,7 +47,8 @@ namespace UnityEngine
     public enum KeyCode { F6, F7, F8, F9, Insert, ScrollLock, Pause, LeftShift, RightShift, PageUp, PageDown, UpArrow, DownArrow, Home, End, Space }
     public class RenderTexture : Texture { public RenderTexture(int w, int h, int d) { } public void Release() { } public bool Create() { return true; } public static RenderTexture active; public static RenderTexture GetTemporary(int w, int h) { return null; } public static void ReleaseTemporary(RenderTexture t) { } }
     public static class Graphics { public static void Blit(Texture src, RenderTexture dst) { } }
-    public static class Application { public static void Quit() { } }
+    public enum LogType { Error, Assert, Warning, Log, Exception }
+    public static class Application { public static void Quit() { } public delegate void LogCallback(string condition, string stackTrace, LogType type); public static event LogCallback logMessageReceivedThreaded; static void Unused() { if (logMessageReceivedThreaded != null) logMessageReceivedThreaded("", "", LogType.Log); } }
     public class Transform : Component { public Vector3 position, localScale; public Vector3 up, right, forward; public Quaternion rotation; public void SetParent(Transform p, bool worldPositionStays) { } public void SetAsLastSibling() { } }
     public struct Quaternion { public static Quaternion LookRotation(Vector3 f, Vector3 u) { return new Quaternion(); } public static Quaternion Euler(float x, float y, float z) { return new Quaternion(); } public static Quaternion operator *(Quaternion a, Quaternion b) { return a; } }
     public struct Bounds { public Vector3 size, max, min, center; }
@@ -76,7 +78,7 @@ namespace UnityEngine
     }
     public static class ColorUtility { public static bool TryParseHtmlString(string s, out Color c) { c = new Color(); return true; } public static string ToHtmlStringRGB(Color c) { return ""; } }
     public enum TextureFormat { ARGB32, RGB24, RGBA32 }
-    public static class SystemInfo { public static bool supportsAsyncGPUReadback { get { return false; } } }
+    public static class SystemInfo { public static bool supportsAsyncGPUReadback { get { return false; } } public static int graphicsMemorySize { get { return 0; } } }
     public class Texture : Object { public int width, height; public TextureWrapMode wrapMode; public FilterMode filterMode; }
     public enum TextureWrapMode { Repeat, Clamp }
     public enum FilterMode { Point, Bilinear, Trilinear }
@@ -143,6 +145,7 @@ namespace UnityEngine
     }
 }
 
+namespace UnityEngine.Profiling { public static class Profiler { public static long GetRuntimeMemorySizeLong(UnityEngine.Object o) { return 0; } public static long GetTotalAllocatedMemoryLong() { return 0; } public static long GetTotalReservedMemoryLong() { return 0; } public static long GetMonoUsedSizeLong() { return 0; } public static long GetMonoHeapSizeLong() { return 0; } public static long GetAllocatedMemoryForGraphicsDriver() { return 0; } } }
 namespace UnityEngine.Experimental.Rendering { public enum GraphicsFormat { None, R8G8B8A8_SRGB, R8G8B8_SRGB } }
 namespace Unity.Collections { public struct NativeArray<T> where T : struct { public int Length { get { return 0; } } public T[] ToArray() { return new T[0]; } } }
 namespace UnityEngine.Rendering
@@ -206,6 +209,7 @@ public class ConfigNode
     public ConfigNode AddNode(ConfigNode n) { return n; }
     public ConfigNode GetNode(string name) { return null; } public ConfigNode[] GetNodes(string name) { return new ConfigNode[0]; }
     public bool Save(string path) { return true; }
+    public void RemoveNodes(string name) { } public bool SetValue(string k, string v, bool create = false) { return true; } public ConfigNode CreateCopy() { return this; }
     public static ConfigNode Load(string path) { return null; }
 }
 
