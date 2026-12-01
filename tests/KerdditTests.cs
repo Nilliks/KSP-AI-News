@@ -62,6 +62,7 @@ public static class KerdditTests
         set.Add("sitesOff", "snackboard,kraken");
         var loaded = GlobalSettings.Load(set, sec);
         Assert(!loaded.SiteOn("kerddit") && !loaded.SiteOn("kraken"), "the old site id maps to the new one");
+        Assert(!loaded.SiteOn("snackboard"), "code that still asks by the old id gets the same answer");
         Assert(SiteCatalog.Get("kerddit").Domain == "kerddit.kb" && SiteCatalog.Get("kerddit").Name == "Kerddit", "site list");
     }
 

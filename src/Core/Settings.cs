@@ -190,9 +190,10 @@ namespace KerbalNews
         public float[] BrowserRect;
         /// <summary>Websites the player turned off (SiteCatalog ids). The engineering page uses EngineeringOn instead.</summary>
         public HashSet<string> SitesOff = new HashSet<string>();
-        public bool SiteOn(string id) { return id == "engineering" ? EngineeringOn : !SitesOff.Contains(id); }
+        public bool SiteOn(string id) { return id == "engineering" ? EngineeringOn : !SitesOff.Contains(id == "snackboard" ? "kerddit" : id); }
         public void SetSite(string id, bool on)
         {
+            if (id == "snackboard") id = "kerddit";   // the forum's old id: code written before the rename still means the forum
             if (id == "engineering") { EngineeringOn = on; return; }
             if (on) SitesOff.Remove(id); else SitesOff.Add(id);
         }
