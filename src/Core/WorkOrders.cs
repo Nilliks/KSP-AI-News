@@ -443,6 +443,12 @@ namespace KerbalNews
             {
                 var first = sheet.Parts[parts[0]];
                 var b = FindButton(first, label);
+                // Asked to open what is already open (or close what is closed): the part only offers the way back.
+                string want = label.Trim().ToLowerInvariant();
+                bool open = want.StartsWith("extend") || want.StartsWith("deploy"), close = want.StartsWith("retract");
+                var back = b != null || !open && !close ? null : first.Buttons.FirstOrDefault(a => a.Label.ToLowerInvariant().StartsWith(open ? "retract" : "extend") || close && a.Label.ToLowerInvariant().StartsWith("deploy"));
+                if (back != null && problem == "")
+                    problem = first.Title + " is already " + (open ? "extended" : "retracted") + ": its window offers only \"" + back.Label + "\", so there is nothing to press. Do not call this a fault; tell the director it is already " + (open ? "out" : "in");
                 if (b == null && problem == "")
                     problem = first.Title + " has no button called \"" + label + "\" where the craft is now" + (first.Buttons.Count > 0 ? " (it has: " + string.Join(", ", first.Buttons.Select(a => a.Label).Distinct().Take(10).ToArray()) + ")" : " (it has no buttons)");
                 if (b != null)
