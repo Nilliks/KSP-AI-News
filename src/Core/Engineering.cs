@@ -386,6 +386,16 @@ namespace KerbalNews
                     string about = string.Join(" ", lastTwo.Skip(Math.Max(0, lastTwo.Count - 2)).ToArray());
                     string status = EngInFlight(snap.Scene) ? WorkOrders.StatusBook(snap.Sheet, about, 2600) : WorkOrders.StatusWanted(about) ? WorkOrders.StatusBook(snap.Sheet, about, 1400) : "";
                     if (status != "") sb.AppendLine(status);
+                    // On record, so a reading the director disputes can be checked afterwards.
+                    if (EngInFlight(snap.Scene) || status != "")
+                        try
+                        {
+                            int withStatus = snap.Sheet.Parts.Count(p => p.Status.Count > 0), lines = snap.Sheet.Parts.Sum(p => p.Status.Count);
+                            var folds = snap.Sheet.Parts.Where(p => p.Deployed >= 0).GroupBy(p => p.Title + (p.Deployed == 1 ? " out" : " folded")).Select(g => (g.Count() > 1 ? g.Count() + "x " : "") + g.Key).Take(12).ToArray();
+                            WorkLog.Write("status", "sent to the team: " + status.Length + " chars from " + withStatus + " parts with " + lines + " status lines" + (folds.Length > 0 ? " | folding parts: " + string.Join(", ", folds) : "")
+                                + (status != "" ? " | " + ResponseParser.Clip(status.Substring(Math.Min(status.Length, status.IndexOf('\n') + 1)).Replace("\n", " / "), 900) : ""));
+                        }
+                        catch (Exception) { }
                 }
                 string books = ModKnowledge.BooksText(snap.Sheet);
                 if (books != "") sb.AppendLine(books);
