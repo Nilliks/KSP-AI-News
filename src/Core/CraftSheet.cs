@@ -681,8 +681,20 @@ namespace KerbalNews
                     if (k == burning) continue;
                     var st = dv.FirstOrDefault(x => x.Stage == k);
                     bool laterAlso = dv.Any(x => x.Stage < k && x.DvVac > 1);
-                    if ((st == null || st.DvVac < 1) && !r.Any(x => x.Contains("none aboard")) && engines.Where(e => e.Stage == k).All(e => e.DropStage < k))
-                        r.Add("! The engines in stage " + k + " show no delta-v: they have no fuel they can reach" + (laterAlso ? ", or a later stage is using the same tanks" : "") + ". Check fuel lines and crossfeed.");
+                    if (!((st == null || st.DvVac < 1) && !r.Any(x => x.Contains("none aboard")) && engines.Where(e => e.Stage == k).All(e => e.DropStage < k))) continue;
+                    // The game's delta-v readout keeps the root part's side of every decoupler. With the root on a section
+                    // that is thrown away, the stages after that are counted on the wrong half and read 0 with nothing wrong.
+                    var built = BuiltRoot >= 0 && BuiltRoot < Parts.Count ? Parts[BuiltRoot] : null;
+                    if (built != null && BuiltRoot != Root && built.DropStage >= k)
+                    {
+                        if (!r.Any(x => x.Contains("ROOT PART")))
+                            r.Add("! ROOT PART: stage " + k + " (" + Label(engines.Where(e => e.Stage == k).ToList()) + ") reads 0 m/s, and the most likely cause is the game's own readout, not the fuel. The craft's root part is the " + built.Title + ", which sits on a section thrown away in stage " + built.DropStage
+                                + ", and the game's delta-v readout follows the root part's side of a decoupler, so it miscounts every stage after that. "
+                                + (Flying ? "It cannot be changed in flight; trust the tanks and the engine, not the readout for these stages."
+                                    : "Fix: pick the Re-root tool in the builder (key 4) and click the " + Parts[Root].Title + ", the part that stays to the end; the readout is then right. Say this BEFORE suggesting fuel lines or crossfeed, and do not call it a fuel fault unless the stage still reads 0 after the re-root."));
+                        continue;
+                    }
+                    r.Add("! The engines in stage " + k + " show no delta-v: they have no fuel they can reach" + (laterAlso ? ", or a later stage is using the same tanks" : "") + ". Check fuel lines and crossfeed. If the fuel path looks right, look at the root part: the game's readout miscounts the stages after a decoupler when the root part is on the section that gets dropped, and re-rooting (key 4 in the builder) to the part that stays to the end puts it right.");
                 }
             }
 

@@ -277,6 +277,14 @@ public static class EngineeringSheetTests
         var flipped = Rocket(0, 1, 1, true);
         Assert(flipped.Root == 0 && flipped.Parts[6].DropStage == 1 && flipped.Parts[3].DropStage == -1 && flipped.StagingIssues(dv).Count == 0, "root part at the bottom gives the same staging: " + string.Join(" / ", flipped.StagingIssues(dv).ToArray()));
 
+        // The root part on the booster, and the game's readout showing nothing for the upper stage: that is the readout
+        // following the root part, so the team is told to re-root before anybody blames the fuel.
+        var noUpper = new List<EngStage> { new EngStage { Stage = 2, DvVac = 1900, TwrAsl = 1.5 }, new EngStage { Stage = 1, DvVac = 0 } };
+        var rooted = flipped.StagingIssues(noUpper);
+        Assert(rooted.Count == 1 && rooted[0].StartsWith("! ROOT PART: stage 1") && rooted[0].Contains("root part is the LV-T45") && rooted[0].Contains("thrown away in stage 1") && rooted[0].Contains("Re-root tool") && rooted[0].Contains("click the Mk1 Command Pod"), "a zero reading with the root on a dropped section is put down to the root: " + string.Join(" / ", rooted.ToArray()));
+        var plain = good.StagingIssues(noUpper);
+        Assert(plain.Count == 1 && plain[0].Contains("show no delta-v") && plain[0].Contains("look at the root part") && !plain[0].Contains("ROOT PART"), "with the root where it should be it is still a fuel question first: " + string.Join(" / ", plain.ToArray()));
+
         var chutes = Rocket(2).StagingIssues(dv);
         Assert(chutes.Any(x => x.StartsWith("!") && x.Contains("Parachutes deploy in stage 2")), "parachutes staged with the first engines: " + string.Join(" / ", chutes.ToArray()));
         var late = Rocket(0, 1, 0).StagingIssues(dv);
