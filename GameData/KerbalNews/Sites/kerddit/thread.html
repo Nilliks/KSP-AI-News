@@ -1,0 +1,23 @@
+<html><body>
+{{> _top}}
+<div class="layout"><div class="main">
+  {{#thread}}<div class="thread"><div class="votes"><a class="{{#up}}on{{/up}}" href="{{upUrl}}">&#9650;</a><div class="{{#low}}neg{{/low}}">{{score}}</div><a class="{{#down}}on dn{{/down}}" href="{{downUrl}}">&#9660;</a></div>
+    <div style="flex: 1"><div class="pmeta"><a class="subname" href="{{subUrl}}">{{sub}}</a> &middot; Posted by {{#authorUrl}}<a class="user" href="{{authorUrl}}">u/{{author}}</a>{{/authorUrl}}{{^authorUrl}}u/{{author}}{{/authorUrl}}{{#authorFlair}} <span class="uflair">{{authorFlair}}</span>{{/authorFlair}} &middot; {{date}}</div>
+      <h1>{{title}}</h1>
+      <div class="flairrow">{{#pinned}}<span class="flair pin">PINNED</span> {{/pinned}}<span class="flair {{flairClass}}">{{flair}}</span>{{#agency}} <span class="flair official">OFFICIAL</span>{{/agency}}{{#locked}} <span class="flair lock">LOCKED</span>{{/locked}}{{#awards}} <span class="flair award">{{awardText}}</span>{{/awards}}</div>
+      {{#news}}<p class="news">{{#newsSite}}<span class="site">{{newsSite}}</span> {{/newsSite}}{{^newsSite}}In the news: {{/newsSite}}<a href="{{newsUrl}}">{{news}}</a></p>{{/news}}
+  {{/thread}}
+      {{#thread}}{{#image}}<img class="shot" src="{{image}}" style="width: 100%; aspect-ratio: 16/9">{{/image}}{{/thread}}
+      {{#paragraphs}}<p class="para">{{{html}}}</p>{{/paragraphs}}
+      {{#thread}}<div class="pfoot">{{commentsText}} &middot; {{ratio}}% upvoted</div>{{/thread}}
+    </div></div>
+  <div class="discussion"><h3>{{commentsText}}</h3>
+    {{#townhall}}<div class="amahint">Your town hall is open for two days. Each question you answer wins back a little trust; ignoring most of them looks bad.{{#unanswered}} <b>{{unanswered}} unanswered.</b>{{/unanswered}}</div>{{/townhall}}
+    {{^townhall}}{{#ama}}<div class="amahint">Your AMA is live. Click Reply under a question to answer it as the agency.{{#unanswered}} <b>{{unanswered}} unanswered.</b>{{/unanswered}}</div>{{/ama}}{{/townhall}}
+    {{#locked}}<div class="lockhint">This thread has been locked by the moderators. New comments cannot be posted.</div>{{/locked}}
+    {{^locked}}{{> reply_box}}{{/locked}}
+    {{> comments}}
+    {{^comments}}<p class="muted">No comments yet.</p>{{/comments}}
+  </div>
+</div>{{> _side}}</div>
+</body></html>

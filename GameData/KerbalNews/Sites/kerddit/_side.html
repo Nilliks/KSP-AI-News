@@ -1,0 +1,11 @@
+<div class="side">
+  {{#inSub}}<div class="box about"><h3>{{subName}}</h3><p class="meta">{{subAbout}}</p>
+    <div class="stats"><div><div class="num">{{members}}</div><div class="lbl">{{memberWord}}</div></div><div><div class="num"><span class="dot">&bull;</span> {{online}}</div><div class="lbl">kerbals online</div></div></div>
+    <div class="joinrow"><a class="joinbtn" href="kerddit.kb/submit">Create post</a></div></div>{{/inSub}}
+  <div class="box"><h3>Communities</h3>{{#subs}}<div class="board{{#on}} on{{/on}}"><a href="{{url}}">{{name}}</a> <span class="about">{{members}} members &middot; {{online}} online</span><div class="about">{{about}}</div></div>{{/subs}}</div>
+  <div class="box"><h3>Next launch</h3><p class="meta">{{nextLaunch}}</p>{{#liveNow}}<p class="meta"><a class="livelink" href="live.kb">Watch the livestream</a></p>{{/liveNow}}</div>
+  <div class="box"><h3>Rules</h3>{{#rules}}<div class="rule"><b>{{n}}.</b> {{text}}</div>{{/rules}}</div>
+  <div class="box"><h3>Regulars</h3>{{#regulars}}<div class="reg"><a href="{{url}}">u/{{handle}}</a> <span class="uflair">{{flair}}</span><span class="spacer"></span><span class="karma{{#low}} low{{/low}}">{{karma}}</span></div>{{/regulars}}</div>
+  <div class="box"><h3>Browse by flair</h3><div class="chips">{{#boards}}<a class="chip{{#on}} on{{/on}}" href="{{url}}">{{name}}</a>{{/boards}}</div></div>
+  <div class="box"><p class="meta">Kerddit is run by volunteers and fuelled by snacks. Posts from the verified agency account carry the OFFICIAL flair.</p></div>
+</div>

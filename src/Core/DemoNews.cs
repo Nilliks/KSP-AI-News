@@ -4,7 +4,7 @@ namespace KerbalNews
 {
     /// <summary>
     /// A small, believable news history for the self-test and screenshots: a launch, a Mun landing,
-    /// a failure, a contract, comments from the player and a Snackboard thread. Written offline, no AI calls.
+    /// a failure, a contract, comments from the player and a Kerddit thread. Written offline, no AI calls.
     /// </summary>
     public static class DemoNews
     {

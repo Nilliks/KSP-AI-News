@@ -5,7 +5,7 @@ using System.Linq;
 using KerbalNews;
 using KerbalNews.Web;
 
-/// <summary>Player replies, Snackboard, press photos, page actions and page layout.</summary>
+/// <summary>Player replies, Kerddit, press photos, page actions and page layout.</summary>
 public static class CommunityTests
 {
     const double Day = 21600;
@@ -88,7 +88,7 @@ public static class CommunityTests
         Assert(UserPrompt(t.Sent[1]).Contains("verified official account"), "official framing");
     }
 
-    public static void TestSnackboardAndAma()
+    public static void TestKerdditAndAma()
     {
         var t = new CoreTests.FakeTransport { Responder = CoreTests.AnthropicReply };
         var s = new NewsState();
@@ -225,7 +225,7 @@ public static class CommunityTests
         sites.Handle("action:comment/" + target + "/anon", new Dictionary<string, string> { { "comment", "Nice!" }, { "handle", "lurker" } });
         Assert(art.Comments.Last().ReplyTo == first.Id && art.Comments.Last().Author == "lurker", "reply posted under the chosen comment");
         var r = sites.Handle("action:post-thread/agency", new Dictionary<string, string> { { "title", "Mission update" }, { "body", "All good." } });
-        Assert(r.Navigate.StartsWith("snackboard.kb/t/"), "new thread opens");
+        Assert(r.Navigate.StartsWith("kerddit.kb/t/"), "new thread opens");
         Assert(!sites.Render(r.Navigate).Html.Contains("{{"), "thread page renders");
         sites.Handle("action:privacy/v1/silent", null);
         Assert(eng.State.IsSilent("v1"), "privacy action");
@@ -315,7 +315,7 @@ public static class CommunityTests
         var g = new GlobalSettings { OfflineMode = true };
         var eng = Published(g, null);
         var sites = MakeSites(eng);
-        var urls = new List<string> { "kerbalnews.kb", "agency.kb", "engineering.kb", "snackboard.kb", "settings.kb", "live.kb", "tracker.kb", "kerbopedia.kb", "kerbopedia.kb/wiki/test_rocket_v1", Sites.ArticleUrl(eng.State.Articles.First()) };
+        var urls = new List<string> { "kerbalnews.kb", "agency.kb", "engineering.kb", "kerddit.kb", "settings.kb", "live.kb", "tracker.kb", "kerbopedia.kb", "kerbopedia.kb/wiki/test_rocket_v1", Sites.ArticleUrl(eng.State.Articles.First()) };
         float narrowest = float.MaxValue; string where = "";
         foreach (var u in urls)
         {
@@ -418,8 +418,8 @@ public static class CommunityTests
         var art = eng.State.Articles.First();
         eng.PlayerThread("general", "Hello Kerbin", "First post.", false, "me", false, 0, Day * 3);
         eng.Tick(Day * 3 + 1, 2, true);
-        var urls = new List<string> { "kerbalnews.kb", "kerbnet.kb", "tracker.kb", "agency.kb", "settings.kb", "telemetry.kb", "pressroom.kb", "gallery.kb", "snackboard.kb", "snackboard.kb/b/general", "snackboard.kb/submit", "snackboard.kb?sort=new", Sites.ArticleUrl(art) };
-        urls.AddRange(eng.State.Forum.Select(t => "snackboard.kb/t/" + t.Id));
+        var urls = new List<string> { "kerbalnews.kb", "kerbnet.kb", "tracker.kb", "agency.kb", "settings.kb", "telemetry.kb", "pressroom.kb", "gallery.kb", "kerddit.kb", "kerddit.kb/b/general", "kerddit.kb/submit", "kerddit.kb?sort=new", Sites.ArticleUrl(art) };
+        urls.AddRange(eng.State.Forum.Select(t => "kerddit.kb/t/" + t.Id));
         foreach (var o in Outlets.All) urls.Add(o.Domain);
         foreach (var u in urls)
         {
@@ -432,7 +432,7 @@ public static class CommunityTests
             Assert(l.Texts.All(t => t.X >= -0.01f && t.X + t.W <= 1000.01f), "text inside the page: " + u);
             Assert(l.Links.Count > 5, "links: " + u);
         }
-        var thread = sites.Render("snackboard.kb/t/" + eng.State.Forum.First().Id);
+        var thread = sites.Render("kerddit.kb/t/" + eng.State.Forum.First().Id);
         var tl = Layout.Run(Lay2(thread), 1000, FakeMeasure);
         Assert(tl.Inputs.Any(i => i.Name == "comment" && i.Multiline) && tl.Inputs.Any(i => i.Name == "handle"), "reply form fields");
     }

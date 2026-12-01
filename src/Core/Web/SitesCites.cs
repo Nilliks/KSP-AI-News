@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace KerbalNews.Web
 {
-    /// <summary>Citations: writers mark another outlet's article as [[a12]] or a Snackboard thread as [[t7]]; pages show a link.</summary>
+    /// <summary>Citations: writers mark another outlet's article as [[a12]] or a Kerddit thread as [[t7]]; pages show a link.</summary>
     public partial class Sites
     {
         static readonly Regex CiteRx = new Regex(@"\[\[\s*([at]\d+)\s*\]\]", RegexOptions.Compiled);
@@ -30,7 +30,7 @@ namespace KerbalNews.Web
                 else
                 {
                     var t = State.Forum.FirstOrDefault(x => x.Id == id && x.UT <= now);
-                    if (t != null) sb.Append("<a class=\"cite\" href=\"" + Html.Escape(ForumHost + "/t/" + t.Id) + "\">" + Html.Escape("Snackboard: “" + t.Title + "”") + "</a>");
+                    if (t != null) sb.Append("<a class=\"cite\" href=\"" + Html.Escape(ForumHost + "/t/" + t.Id) + "\">" + Html.Escape("Kerddit: “" + t.Title + "”") + "</a>");
                 }
             }
             sb.Append(Html.Escape(text.Substring(last)));
@@ -46,7 +46,7 @@ namespace KerbalNews.Web
                 var a = id[0] == 'a' ? state.Articles.FirstOrDefault(x => x.Id == id) : null;
                 if (a != null) return Outlets.NameOf(a.Outlet) + "'s \"" + a.Headline + "\"";
                 var t = id[0] == 't' ? state.Forum.FirstOrDefault(x => x.Id == id) : null;
-                return t != null ? "the Snackboard thread \"" + t.Title + "\"" : "";
+                return t != null ? "the Kerddit thread \"" + t.Title + "\"" : "";
             });
         }
     }

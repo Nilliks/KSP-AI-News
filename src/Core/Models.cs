@@ -292,7 +292,7 @@ namespace KerbalNews
         }
     }
 
-    /// <summary>A thread on Snackboard, the in-universe community forum.</summary>
+    /// <summary>A thread on Kerddit, the in-universe community forum.</summary>
     public class ForumThread
     {
         public string Id = "";
@@ -310,10 +310,22 @@ namespace KerbalNews
         public string Image = "";
         /// <summary>A town hall whose two days are over.</summary>
         public bool Closed;
+        /// <summary>The community it is in: "agency" (named after the player's agency) or "space" (general space talk).</summary>
+        public string Sub = "agency";
+        /// <summary>For a post a member started on their own: what kind (wish, meme, leak, launch, rules...). "" for the rest.</summary>
+        public string Origin = "";
+        /// <summary>The moderators closed it to new comments.</summary>
+        public bool Locked;
+        /// <summary>The article this post shares, or "".</summary>
+        public string Link = "";
         public List<Comment> Comments = new List<Comment>();
 
         public void Save(DataNode n)
         {
+            if (Sub != "agency") n.Add("sub", Sub);
+            if (Origin != "") n.Add("origin", Origin);
+            if (Locked) n.Add("locked", true);
+            if (Link != "") n.Add("link", Link);
             if (Image != "") n.Add("image", Image);
             if (Closed) n.Add("closed", true);
             n.Add("id", Id); n.Add("board", Board); n.AddText("title", Title); n.AddText("body", Body); n.AddText("author", Author);
@@ -329,6 +341,7 @@ namespace KerbalNews
                 Id = n.Get("id", ""), Board = n.Get("board", "general"), Title = n.GetText("title"), Body = n.GetText("body"), Author = n.GetText("author"),
                 StoryId = n.Get("story", ""), Kind = n.Get("kind", "post"), UT = n.GetDouble("ut"), Score = n.GetInt("score"),
                 Player = n.GetBool("player"), Agency = n.GetBool("agency"), Vote = n.GetInt("vote"), Image = n.Get("image", ""), Closed = n.GetBool("closed"),
+                Sub = n.Get("sub", "agency"), Origin = n.Get("origin", ""), Locked = n.GetBool("locked"), Link = n.Get("link", ""),
             };
             foreach (var cn in n.GetNodes("COMMENT")) t.Comments.Add(Comment.Load(cn));
             return t;
@@ -766,7 +779,7 @@ namespace KerbalNews
         public List<WorldFact> WorldPending = new List<WorldFact>();
         public Dictionary<string, string> WorldMemo = new Dictionary<string, string>();
         public bool WorldBaselined;
-        public double LastWorldUT = -1, LastWorldTipUT = -1;
+        public double LastWorldUT = -1, LastWorldTipUT = -1, LastForumUT = -1;
         /// <summary>Kerbals booked for interviews and briefings.</summary>
         public List<CrewAppearance> Appearances = new List<CrewAppearance>();
         /// <summary>The engineering team's group chat and what they remember about the director's plans.</summary>
@@ -942,7 +955,7 @@ namespace KerbalNews
             foreach (var r in Science) r.Save(sci.AddNode("RESULT"));
             foreach (var f in Findings.Skip(Math.Max(0, Findings.Count - 300))) f.Save(sci.AddNode("FINDING"));
             var world = n.AddNode("WORLD");
-            world.Add("baselined", WorldBaselined); world.Add("last", LastWorldUT); world.Add("lastTip", LastWorldTipUT);
+            world.Add("baselined", WorldBaselined); world.Add("last", LastWorldUT); world.Add("lastTip", LastWorldTipUT); world.Add("lastForum", LastForumUT);
             foreach (var kv in WorldSeen) { var sn = world.AddNode("SEEN"); sn.AddText("key", kv.Key); sn.Add("ut", kv.Value); }
             foreach (var kv in WorldMemo) { var mn = world.AddNode("MEMO"); mn.AddText("key", kv.Key); mn.AddText("value", kv.Value); }
             foreach (var f in WorldPending) f.Save(world.AddNode("FACT"));
@@ -1071,7 +1084,7 @@ namespace KerbalNews
             var worldNode = n.GetNode("WORLD");
             if (worldNode != null)
             {
-                s.WorldBaselined = worldNode.GetBool("baselined"); s.LastWorldUT = worldNode.GetDouble("last", -1); s.LastWorldTipUT = worldNode.GetDouble("lastTip", -1);
+                s.WorldBaselined = worldNode.GetBool("baselined"); s.LastWorldUT = worldNode.GetDouble("last", -1); s.LastWorldTipUT = worldNode.GetDouble("lastTip", -1); s.LastForumUT = worldNode.GetDouble("lastForum", -1);
                 foreach (var sn in worldNode.GetNodes("SEEN")) { string k = sn.GetText("key"); if (k != "") s.WorldSeen[k] = sn.GetDouble("ut"); }
                 foreach (var mn in worldNode.GetNodes("MEMO")) { string k = mn.GetText("key"); if (k != "") s.WorldMemo[k] = mn.GetText("value"); }
                 foreach (var fn in worldNode.GetNodes("FACT")) s.WorldPending.Add(WorldFact.Load(fn));

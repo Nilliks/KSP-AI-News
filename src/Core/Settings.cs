@@ -89,6 +89,8 @@ namespace KerbalNews
         public bool Retrospectives = true;
         /// <summary>Background world news (asteroids, windows, crew milestones...): 0 off, 1 a little, 2 normal, 3 lots.</summary>
         public int WorldNews = 2;
+        /// <summary>How much people post on Kerddit on their own: 0 off, 1 a little, 2 normal, 3 lots.</summary>
+        public int ForumPosts = 2;
         /// <summary>
         /// How much of the generated text the AI writes, on every site (the rest comes from templates):
         /// 0 nothing, 1 big news only, 2 most, 3 almost everything (default), 4 everything, small events included.
@@ -188,9 +190,10 @@ namespace KerbalNews
         public float[] BrowserRect;
         /// <summary>Websites the player turned off (SiteCatalog ids). The engineering page uses EngineeringOn instead.</summary>
         public HashSet<string> SitesOff = new HashSet<string>();
-        public bool SiteOn(string id) { return id == "engineering" ? EngineeringOn : !SitesOff.Contains(id); }
+        public bool SiteOn(string id) { return id == "engineering" ? EngineeringOn : !SitesOff.Contains(id == "snackboard" ? "kerddit" : id); }
         public void SetSite(string id, bool on)
         {
+            if (id == "snackboard") id = "kerddit";   // the forum's old id: code written before the rename still means the forum
             if (id == "engineering") { EngineeringOn = on; return; }
             if (on) SitesOff.Remove(id); else SitesOff.Add(id);
         }
@@ -448,6 +451,7 @@ namespace KerbalNews
             settings.Add("streamChat", StreamChatPer10Min);
             settings.Add("retrospectives", Retrospectives);
             settings.Add("worldNews", WorldNews);
+            settings.Add("forumPosts", ForumPosts);
             settings.Add("mailLevel", MailLevel);
             settings.Add("aiAmount", AiAmount);
             settings.Add("worldFlavor", WorldFlavor);
@@ -540,13 +544,14 @@ namespace KerbalNews
                 g.StreamChatPer10Min = Math.Max(10, Math.Min(600, settings.GetInt("streamChat", 120)));
                 g.Retrospectives = settings.GetBool("retrospectives", true);
                 g.WorldNews = Math.Max(0, Math.Min(3, settings.GetInt("worldNews", 2)));
+                g.ForumPosts = Math.Max(0, Math.Min(3, settings.GetInt("forumPosts", 2)));
                 g.MailLevel = Math.Max(0, Math.Min(3, settings.GetInt("mailLevel", 2)));
                 g.AiAmount = Math.Max(0, Math.Min(4, settings.GetInt("aiAmount", 3)));
                 g.WorldFlavor = settings.GetBool("worldFlavor", true);
                 g.WorldRivals = settings.GetBool("worldRivals", true);
                 g.UiScale = (float)settings.GetDouble("uiScale", 0);
                 g.PageZoom = (float)Math.Max(0.6, Math.Min(2.5, settings.GetDouble("pageZoom", 1)));
-                foreach (var id in settings.Get("sitesOff", "").Split(',')) if (id.Trim() != "") g.SitesOff.Add(id.Trim());
+                foreach (var id in settings.Get("sitesOff", "").Split(',')) if (id.Trim() != "") g.SitesOff.Add(id.Trim() == "snackboard" ? "kerddit" : id.Trim());
                 var br = settings.Get("browserRect", "").Split(',');
                 float bx, by, bw, bh;
                 if (br.Length == 4 && float.TryParse(br[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out bx)

@@ -559,7 +559,7 @@ public static class FeatureTests
     {
         const double D = 21600;
         var g = new GlobalSettings { OfflineMode = true };
-        foreach (var id in new[] { "kraken", "herald", "kerbnet", "snackboard" }) g.SetSite(id, false);
+        foreach (var id in new[] { "kraken", "herald", "kerbnet", "kerddit" }) g.SetSite(id, false);
         var sn = new DataNode("SETTINGS"); var kn = new DataNode("SECRETS");
         g.Save(sn, kn);
         var back = GlobalSettings.Load(sn, kn);
@@ -576,7 +576,7 @@ public static class FeatureTests
         Assert(s.Articles.Count > 0, "the news still gets written: " + s.Articles.Count);
         Assert(!s.Articles.Any(a => a.Outlet == "kraken" || a.Outlet == "herald"), "turned-off outlets write nothing: " + string.Join(",", s.Articles.Select(a => a.Outlet).ToArray()));
         Assert(s.Social.Count == 0, "no Kerbnet posts with Kerbnet off: " + s.Social.Count);
-        Assert(!s.Forum.Any(t => t.StoryId != ""), "no Snackboard thread with the forum off");
+        Assert(!s.Forum.Any(t => t.StoryId != ""), "no Kerddit thread with the forum off");
 
         var sites = new Sites(eng, rel => { var p = System.IO.Path.Combine(WebSitesDir(), rel); return File.Exists(p) ? File.ReadAllText(p) : null; });
         sites.Now = () => D * 3;

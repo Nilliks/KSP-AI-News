@@ -132,6 +132,7 @@ namespace KerbalNews
             e.Significance = Math.Min(100, e.Significance + FameBoost(e));
             State.Novelty[key] = seen + 1;
             RecordCrew(e);
+            if (e.Type == EventTypes.Launch && !State.IsSilent(e.VesselId)) LaunchThread(e);
             RecordIncident(e);
             AnnotateContractEvent(e);
             AnnotateArrival(e);
@@ -246,6 +247,7 @@ namespace KerbalNews
             TickAssistant(ut);
             TickAnniversaries(ut);
             TickWorld(ut, allowCalls);
+            TickForum(ut, allowCalls);
             TickWiki(ut, allowCalls);
             TickLooks(ut, allowCalls);
             TickMail(ut, allowCalls);
@@ -313,7 +315,7 @@ namespace KerbalNews
             // Turned-off sites write nothing.
             plan.Outlets.RemoveAll(o => !g.SiteOn(o.OutletId));
             if (!g.SiteOn("kerbnet")) plan.SocialPosts = 0;
-            plan.Forum = g.SiteOn("snackboard");
+            plan.Forum = g.SiteOn("kerddit");
             if (g.MaxOutlets > 0 && plan.Outlets.Count > g.MaxOutlets)
                 plan.Outlets = plan.Outlets.OrderBy(o => { int i = Array.IndexOf(OutletPriority, o.OutletId); return i < 0 ? 99 : i; }).Take(g.MaxOutlets).ToList();
             if (Math.Abs(g.AmountScale - 1) > 0.01)
@@ -478,19 +480,14 @@ namespace KerbalNews
                 p.UT = first + (i / (double)Math.Max(1, cov.Social.Count)) * Day + rng.NextDouble() * 0.05 * Day;
                 State.Social.Add(p);
             }
-            if (cov.Forum != null && story.Kind != "filler" && Settings.SiteOn("snackboard"))
+            if (cov.Forum != null && story.Kind != "filler" && Settings.SiteOn("kerddit"))
             {
                 var t = cov.Forum;
                 t.Id = State.NewId("t");
                 t.StoryId = story.Id;
+                t.Origin = "story";   // votes and comments build up over the day, like any other post
                 t.UT = first + 0.1 * Day;
-                foreach (var c in t.Comments) { c.Id = State.NewId("c"); c.UT = t.UT; }
-                for (int i = 0; i < t.Comments.Count; i++)
-                {
-                    var c = t.Comments[i];
-                    int k;
-                    if (c.ReplyTo.StartsWith("#")) c.ReplyTo = int.TryParse(c.ReplyTo.Substring(1), out k) && k >= 0 && k < i ? t.Comments[k].Id : "";
-                }
+                NumberComments(t);
                 State.Forum.Add(t);
             }
             foreach (var a in cov.Articles) EnsureIds(a.Comments);

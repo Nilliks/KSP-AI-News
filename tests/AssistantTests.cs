@@ -157,7 +157,7 @@ public static class AssistantTests
         Assert(run("respond", new Dictionary<string, object> { { "article", "a3" }, { "stance", "deny" }, { "statement", "There is no base." } }).Contains("denial"), "deny");
         Assert(run("correction_request", new Dictionary<string, object> { { "article", "mun base" }, { "details", "No base exists." } }).Contains("correction"), "correction");
         Assert(run("hire_pr_firm", new Dictionary<string, object>()).Contains("Hired") && s.PrFirm != "" && funds == 475000, "PR firm");
-        Assert(run("plant_rumor", new Dictionary<string, object> { { "where", "snackboard" }, { "rumor", "The Duna Union is building a Mun rocket." } }).Contains("rumor") && s.Forum.Any(t => t.Body.Contains("Duna Union")), "rumor");
+        Assert(run("plant_rumor", new Dictionary<string, object> { { "where", "kerddit" }, { "rumor", "The Duna Union is building a Mun rocket." } }).Contains("rumor") && s.Forum.Any(t => t.Body.Contains("Duna Union")), "rumor");
         Assert(run("fire_spokesperson", new Dictionary<string, object> { { "name", "Walt Kerman" } }).Contains("Dismissed") && s.Lore.Any(l => l.Text.Contains("Walt")), "fire");
         Assert(run("bribe_official", new Dictionary<string, object> { { "amount", "100k" }, { "goal", "a bigger budget" } }).Contains("intermediary"), "bribe offered");
         Assert(run("sock_puppets", new Dictionary<string, object> { { "article", "a3" }, { "amount", 6000.0 } }).Contains("supportive") && a.Comments.Count >= 3, "sock puppets");

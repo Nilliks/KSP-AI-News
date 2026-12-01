@@ -135,7 +135,7 @@ namespace KerbalNews
         public List<OutletAssignment> Outlets = new List<OutletAssignment>();
         public int SocialPosts;
         public bool FrontPage;
-        /// <summary>Whether the coverage call also writes a Snackboard thread (off when the forum is turned off).</summary>
+        /// <summary>Whether the coverage call also writes a Kerddit thread (off when the forum is turned off).</summary>
         public bool Forum = true;
 
         public bool IsEmpty { get { return Outlets.Count == 0; } }

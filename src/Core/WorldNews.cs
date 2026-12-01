@@ -124,8 +124,10 @@ namespace KerbalNews
             if (Settings.CanCallAi && !allowCalls) return;   // wait for the warp to end; offline costs nothing
             var batch = PickWorld(ut);
             State.LastWorldUT = ut;
-            if (batch.Count == 0) return;
-            WriteWorld(batch, ut);
+            // What people post on Kerddit on their own rides along, so it costs no request of its own.
+            var posts = PickForum(ut);
+            if (batch.Count == 0 && posts.Count == 0) return;
+            WriteWorld(batch, posts, ut);
         }
 
         /// <summary>Writes a roundup now from whatever is waiting (self-test and debugging).</summary>
@@ -135,7 +137,7 @@ namespace KerbalNews
             var b = PickWorld(ut);
             State.LastWorldUT = ut;
             if (b.Count == 0) return false;
-            WriteWorld(b, ut);
+            WriteWorld(b, new List<ForumSeed>(), ut);
             return true;
         }
 
@@ -278,14 +280,26 @@ namespace KerbalNews
             return f;
         }
 
-        void WriteWorld(List<WorldFact> batch, double ut)
+        void WriteWorld(List<WorldFact> batch, List<ForumSeed> posts, double ut)
         {
             if (!Settings.AiWrites(GlobalSettings.AiMost))
             {
                 foreach (var f in batch) AddWorldArticle(f, OfflineWorldHeadline(f), OfflineWorldSub(f), OfflineWorldBody(f), ut, true);
+                ApplyForum(posts, null, ut);
                 return;
             }
             WorldBusy = true;
+            string postItems, postAsk = ForumAsk(posts, batch.Count == 0, out postItems);
+            if (batch.Count == 0)
+            {
+                AskJson("Kerddit posts", Settings.Cheap, postAsk, "Date: " + Clock.FormatDate(ut) + "\n" + postItems, Math.Min(4000, 300 + posts.Count * 600), 0, (root, err, text, res) =>
+                {
+                    WorldBusy = false;
+                    ApplyForum(posts, root, ut);
+                    if (root == null && err != null) LastError = err;
+                });
+                return;
+            }
             var outlets = batch.Select(f => WorldOutlet(f)).Distinct().Select(id => Outlets.Get(id)).Where(o => o != null).ToList();
             var sb = new StringBuilder();
             sb.AppendLine("You write short background news for outlets in the world of Kerbal Space Program (KSP1). These stories are not about " + AgencyName + "'s own missions; they are about the world around it.");
@@ -303,6 +317,7 @@ namespace KerbalNews
             string canon = PromptBuilder.ProfileText(State);
             if (canon != "") sb.AppendLine(canon);
             sb.AppendLine("Reply with JSON only: {\"stories\":[{\"item\":1,\"headline\":\"...\",\"subhead\":\"one sentence\",\"body\":\"...\"}]} with one entry per item, in order.");
+            if (postAsk != "") sb.AppendLine(postAsk);
             var u = new StringBuilder();
             u.AppendLine("Date: " + Clock.FormatDate(ut));
             for (int i = 0; i < batch.Count; i++)
@@ -310,9 +325,11 @@ namespace KerbalNews
                 var f = batch[i];
                 u.AppendLine((i + 1) + ". For " + WorldOutlet(f) + " | kind: " + f.Kind + " | importance " + f.Sig + " of 5 | " + (f.Headline != "" ? "working title: " + f.Headline + " | " : "") + "facts: " + f.Text);
             }
-            AskJson("World news", Settings.Writer, sb.ToString(), u.ToString(), Math.Min(4000, 300 + batch.Count * 450), 0, (root, err, text, res) =>
+            u.Append(postItems);
+            AskJson("World news", Settings.Writer, sb.ToString(), u.ToString(), Math.Min(6000, 300 + batch.Count * 450 + posts.Count * 600), 0, (root, err, text, res) =>
             {
                 WorldBusy = false;
+                ApplyForum(posts, root, ut);
                 var arr = root != null ? Json.Arr(Json.Get(root, "stories")) : null;
                 for (int i = 0; i < batch.Count; i++)
                 {

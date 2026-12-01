@@ -85,7 +85,7 @@ namespace KerbalNews
 
         /// <summary>
         /// Records a long-lens photo taken by an outside photographer. It is public at once: the press may run it, and a
-        /// spotter posts the best moments (the pad, liftoff, an explosion) on Snackboard. Silent craft are photographed
+        /// spotter posts the best moments (the pad, liftoff, an explosion) on Kerddit. Silent craft are photographed
         /// too, because all of this is visible from the ground.
         /// </summary>
         public GalleryShot AddPressShot(string file, double ut, string vesselId, string vesselName, string body, string situation, string kind, string credit)
@@ -93,7 +93,7 @@ namespace KerbalNews
             var g = AddShot(file, ut, vesselId, vesselName, body, situation);
             g.Source = "press"; g.Kind = kind ?? ""; g.Credit = credit ?? ""; g.Public = true; g.ReleasedUT = ut;
             g.Caption = PressCaption(g);
-            if ((kind == "pad" || kind == "liftoff" || kind == "explosion") && Settings.SiteOn("snackboard") && !State.Forum.Any(t => t.Image != "" && State.Gallery.Any(x => x.File == t.Image && x.VesselId == vesselId && x.Kind == kind)))
+            if ((kind == "pad" || kind == "liftoff" || kind == "explosion") && Settings.SiteOn("kerddit") && !State.Forum.Any(t => t.Image != "" && State.Gallery.Any(x => x.File == t.Image && x.VesselId == vesselId && x.Kind == kind)))
                 SpotterThread(g, ut);
             // Keep a few per vessel: the first of each kind, then the newest.
             var mine = State.Gallery.Where(x => x.IsPress && x.VesselId == vesselId).OrderBy(x => x.UT).ToList();
