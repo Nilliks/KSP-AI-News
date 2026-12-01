@@ -172,6 +172,15 @@ namespace KerbalNews.KSP
                         Check(opened && look != null && look.Parts > 5 && look.Stages.Count > 0 && look.Sheet.Parts.Any(p => p.DropStage >= 0), "eng: a saved craft file is read for review (" + (look != null ? look.Parts + " parts" : "none") + ")");
                         sys.Engine.EngPinned = null;
                     }
+                    // The assistant's own record of saved craft, read through the same reader.
+                    if (saved.Count > 0)
+                    {
+                        float d0 = Time.realtimeSinceStartup;
+                        int waiting = sys.Engine.DesignsScan(Planetarium.GetUniversalTime(), 1);
+                        var rec = sys.Engine.State.Designs.Values.FirstOrDefault(x => x.Now != null);
+                        Log("    assistant designs: " + (rec != null ? rec.Name + " (" + rec.Where + "), " + rec.Now.Parts + " parts, " + rec.Now.Mass.ToString("0.0") + " t, " + rec.Now.Items.Count + " kinds of part" : "none read") + ", " + waiting + " still to read, " + ((Time.realtimeSinceStartup - d0) * 1000).ToString("0") + " ms");
+                        Check(rec != null && rec.Now.Parts > 0 && rec.Now.Items.Count > 0 && rec.Stamp != "", "assistant: a saved craft file is on Petra's record (" + (rec != null ? rec.Name : "none") + ")");
+                    }
                     var note = sys.Engine.EngRemember("note", s.Vessel, "Self-test note: the team keeps this on file.", Planetarium.GetUniversalTime());
                     Check(note != null && sys.Engine.EngMemoryText(s, "what is on file about the self-test note?").Contains("Self-test note"), "eng: the team's memory files a note and finds it again");
                     sys.Engine.State.EngNotes.Remove(note);

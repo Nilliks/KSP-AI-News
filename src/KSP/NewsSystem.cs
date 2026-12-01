@@ -276,6 +276,12 @@ namespace KerbalNews.KSP
                 warmedScene = HighLogic.LoadedScene;
                 if (warmedScene == GameScenes.EDITOR || warmedScene == GameScenes.FLIGHT || warmedScene == GameScenes.SPACECENTER || warmedScene == GameScenes.TRACKSTATION) StartCoroutine(EngineeringExtras.Warm());
             }
+            // The assistant's record of saved craft is brought up to date after each scene loads, a file at a time.
+            if (Settings.AssistantOn && HighLogic.LoadedScene != designsScene)
+            {
+                designsScene = HighLogic.LoadedScene;
+                if (designsScene == GameScenes.EDITOR || designsScene == GameScenes.FLIGHT || designsScene == GameScenes.SPACECENTER || designsScene == GameScenes.TRACKSTATION) StartCoroutine(ReadDesigns(designsScene));
+            }
             TickReplay();
             if (HighLogic.LoadedSceneIsFlight && blackBox != null) Crumb.Run("black box", () => blackBox.Update());
             try
@@ -300,6 +306,24 @@ namespace KerbalNews.KSP
 
         float nextCrewSync, nextTick, nextEngRecord, streamOrphanSince = -1, nextSideTrack;
         GameScenes warmedScene = GameScenes.LOADING;
+        GameScenes designsScene = GameScenes.LOADING;
+
+        /// <summary>Reads craft files that are new or were saved again since the last look, one every half second so no frame
+        /// carries more than one. A first look at a save with many craft waits for a scene that is not a flight.</summary>
+        System.Collections.IEnumerator ReadDesigns(GameScenes scene)
+        {
+            yield return new WaitForSeconds(4f);
+            int waiting = 0;
+            try { waiting = Engine.DesignsScan(Planetarium.GetUniversalTime(), 0); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Saved craft: " + e.Message); }
+            if (scene == GameScenes.FLIGHT && waiting > 3) yield break;
+            int guard = 0;
+            while (waiting > 0 && guard++ < 400 && HighLogic.LoadedScene == scene)
+            {
+                try { waiting = Engine.DesignsScan(Planetarium.GetUniversalTime(), 1); } catch (Exception e) { Debug.LogWarning("[KerbalNews] Saved craft: " + e.Message); break; }
+                yield return new WaitForSeconds(0.5f);
+            }
+            if (HighLogic.LoadedScene == scene) Engine.DesignsSettle();
+        }
 
         /// <summary>
         /// FMRS: a stream kept alive through a jump normally lands in a flight scene, where StreamDriver takes it up again.

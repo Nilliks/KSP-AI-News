@@ -68,6 +68,13 @@ namespace KerbalNews
                             sb.AppendLine(t.VesselId + " | " + (t.Craft != null ? t.Craft.VesselName : "?") + " | launched " + Clock.FormatDate(t.LaunchUT) + (State.IsSilent(t.VesselId) ? " | silent" : "") + (t.History.Count > 0 ? " | " + t.History.Last() : ""));
                         return sb.Length == 0 ? "No tracked vessels yet." : sb.ToString();
                     }
+                    case "designs":
+                    {
+                        string asked = Arg(args, "craft");
+                        if (asked == "") asked = Arg(args, "name");
+                        if (asked == "") asked = Arg(args, "query");
+                        return DesignsLookup(asked, ut);
+                    }
                     case "gallery":
                     {
                         foreach (var g in State.Gallery.OrderByDescending(g => g.UT).Take(15))

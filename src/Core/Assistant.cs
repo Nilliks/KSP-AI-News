@@ -57,6 +57,8 @@ namespace KerbalNews
                 AssistantOffline(text, ut);
                 return true;
             }
+            // A craft saved a moment ago should be in view for this very request.
+            try { DesignsScan(ut, 2); } catch (Exception e) { LastError = "Saved craft: " + e.Message; }
             int run = ++assistantRun;
             AssistantBusy = true;
             AssistantStatus = AssistantName + " is thinking...";
@@ -158,7 +160,8 @@ namespace KerbalNews
 - forum {query?}: Snackboard threads with ids (t5).
 - finances {}: current funds and recent spending and income.
 - ledger {}: the full paper trail of your past deals, including secret ones and whether they leaked.
-- vessels {}: the agency's tracked craft and whether each is silent.
+- vessels {}: the agency's launched craft and whether each is silent.
+- designs {craft?}: craft saved in the VAB or SPH, including ones not launched yet: the list, newest save first, and one craft in full (the one named, loosely is fine, else the newest): parts, specs, what changed from its previous saved version and how it compares with the last launch of that design.
 - gallery {}: photos with ids (g3), captions, public or private.
 - mood {}: public mood and the latest poll.
 - outlets {}: every outlet's id, name and character.
@@ -216,6 +219,7 @@ ACTIONS:
             sb.AppendLine("Be a capable, loyal, realistic aide: carry out what the director asks, but warn briefly when something is risky (bribes can backfire, leaks can be traced, legal threats can draw attention). Never say an action succeeded: you do not know yet. Results are reported to the director separately after you act.");
             sb.AppendLine("When asked for a briefing or summary, use lookups (news, mood, finances, forum) and answer in a few short paragraphs. Keep replies short and conversational otherwise.");
             sb.AppendLine("Write any press release, comment or post text yourself, in good in-universe style, unless the director gives exact wording. Stay consistent with the agency profile and lore.");
+            sb.AppendLine("A craft the director has just built, saved, updated or is about to launch is a saved craft file, not a launched vessel: use the designs lookup at once (a loose or misspelt name is fine, and with no name you get the newest save) instead of asking for its name, and report only the changes it lists.");
             sb.AppendLine("When the director gives a lasting instruction (\"from now on\", \"always\", \"never\", a spending limit), store it with add_order.");
             sb.AppendLine("Reporters remember how the agency treats them: exclusives and tips build goodwill, threats, bribe attempts, denials and snubs build grudges. Use the reporters lookup when choosing who to approach.");
             sb.AppendLine();
@@ -249,6 +253,8 @@ ACTIONS:
                 sb.AppendLine("LATEST HEADLINES:");
                 foreach (var a in recent) sb.AppendLine("- " + a.Id + " | " + Outlets.NameOf(a.Outlet) + " | " + Clock.FormatDate(a.PublishedUT) + " | " + a.Headline);
             }
+            string designs = DesignsHint(ut);
+            if (designs != "") sb.AppendLine(designs);
             string inc = IncidentText();
             if (inc != "") sb.AppendLine("ENGINEERING INVESTIGATIONS (internal findings are confidential unless the director decides otherwise; released ones are public):\n" + inc);
             string inbox = Settings.SiteOn("kmail") ? InboxText(ut) : "";
