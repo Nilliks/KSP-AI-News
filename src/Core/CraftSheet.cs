@@ -215,9 +215,11 @@ namespace KerbalNews
         public int MaxStage { get { return Parts.Count == 0 ? -1 : Parts.Max(p => p.Stage); } }
 
         /// <summary>
-        /// Works out the tree and when each part leaves. The game's root part can be anywhere (often a tank), so the tree is
-        /// re-rooted at the part that stays to the end: the root if it can control the craft, otherwise the command part
-        /// behind the most decouplers.
+        /// Works out the tree and when each part leaves. The game's root part can be anywhere (a tank, the bottom engine,
+        /// a truss at the top), so the tree is re-rooted at a part of the section that stays to the end. That section is
+        /// the one where nothing is thrown away before it is used: every engine still aboard when its stage lights it and
+        /// every parachute still aboard when it opens. Where that does not settle it, the root's own section is kept if the
+        /// root can control the craft, and otherwise the command part behind the most decouplers.
         /// </summary>
         public void Prepare()
         {
@@ -229,7 +231,8 @@ namespace KerbalNews
             for (int i = 0; i < n; i++) { int p = Parts[i].Parent; if (p >= 0 && p < n && p != i) { adj[i].Add(p); adj[p].Add(i); } }
             if (Root < 0 || Root >= n) Root = 0;
             if (BuiltRoot < 0 || BuiltRoot >= n) BuiltRoot = Root;
-            int anchor = Root;
+            // The old rule's choice comes first, so it wins every tie.
+            int usual = Root;
             if (!Parts[Root].Has("command"))
             {
                 int best = -1, bestDepth = -1;
@@ -239,9 +242,31 @@ namespace KerbalNews
                     while (at != Root && at >= 0 && guard++ < n) { if (IsDecoupler(Parts[at])) depth++; at = Parts[at].Parent; }
                     if (depth > bestDepth) { bestDepth = depth; best = c.Index; }
                 }
-                if (best >= 0) anchor = best;
+                if (best >= 0) usual = best;
             }
-            // Breadth-first from the anchor: the anchor's side of every decoupler is the side that stays.
+            var candidates = new List<int> { usual };
+            if (!candidates.Contains(Root)) candidates.Add(Root);
+            foreach (var c in Parts.Where(p => p.Has("command"))) if (!candidates.Contains(c.Index)) candidates.Add(c.Index);
+            var staged = Parts.Where(p => p.Modules.Any(m => (m.Kind == "engine" || m.Kind == "chute") && m.Staged)).ToList();
+            if (staged.Count > 0) { int last = staged.OrderBy(p => p.Stage).First().Index; if (!candidates.Contains(last)) candidates.Add(last); }
+            int anchor = usual, fewest = int.MaxValue;
+            foreach (int c in candidates.Take(12))
+            {
+                Anchor(c, adj);
+                // Thrown away before it is used counts double; thrown away in the very stage it fires counts once (a
+                // separation motor does that on purpose, a main engine does not).
+                int wrong = staged.Sum(p => p.DropStage > p.Stage ? 2 : p.DropStage == p.Stage && p.DropStage >= 0 ? 1 : 0);
+                if (wrong < fewest) { fewest = wrong; anchor = c; }
+            }
+            Anchor(anchor, adj);
+            Root = anchor;
+        }
+
+        /// <summary>Lays the tree out from one part: its side of every decoupler is the side that stays.</summary>
+        void Anchor(int anchor, List<int>[] adj)
+        {
+            int n = Parts.Count;
+            for (int i = 0; i < n; i++) { Parts[i].Children.Clear(); Parts[i].DropStage = -1; }
             var seen = new bool[n];
             var queue = new Queue<int>();
             var order = new List<int>();
@@ -259,7 +284,6 @@ namespace KerbalNews
                 // A decoupler leaves with what it drops; it fires first when its stage number is the higher one.
                 p.DropStage = IsDecoupler(p) ? Math.Max(inherited, p.Stage) : inherited;
             }
-            Root = anchor;
         }
 
         static bool IsDecoupler(CraftPart p) { return p.Modules.Any(m => (m.Kind == "decoupler" || m.Kind == "clamp") && m.Staged); }

@@ -263,6 +263,48 @@ public static class EngineeringSheetTests
         Assert(!crew.Bad && crew.Lines.Any(l => l.Text.Contains("MechJeb is aboard")), "MechJeb counts as attitude hold, so no SAS core is asked for: " + string.Join(" / ", crew.Lines.Select(l => l.Text).ToArray()));
     }
 
+    /// <summary>The director's Mun driller: re-rooted to a reaction wheel on top of the lander, MechJeb cases as the only command parts.</summary>
+    static CraftSheet Driller(int terrierStage, int td12Stage, int skipperStage, int mainsailStage)
+    {
+        var s = new CraftSheet();
+        Func<string, string, int, int, CraftPart> engine = (name, title, stage, parent) =>
+        {
+            var e = Part(name, title, stage, parent, "stock", 1); var m = Mod("engine", true); m.Num["thrust"] = 60; m.Num["ispVac"] = 345; m.Txt["props"] = "LiquidFuel, Oxidizer"; e.Modules.Add(m); return e;
+        };
+        Func<string, int, CraftPart> tank = (title, parent) => { var t = Part("tank", title, -1, parent, "stock", 0.5); t.Res.Add(new CraftRes { Name = "LiquidFuel", Amount = 180, Max = 180 }); t.Res.Add(new CraftRes { Name = "Oxidizer", Amount = 220, Max = 220 }); return t; };
+        var wheel = Part("asasmodule1-2", "Advanced Reaction Wheel Module, Large", -1, -1, "stock", 0.2);             // 0, the root
+        var lt = tank("FL-T400 Fuel Tank", 0);                                                                          // 1
+        var mj2 = Part("mumech.MJ2.AR202", "MechJeb 2 (AR202 case)", -1, 1, "MechJeb2", 0.01); mj2.Modules.Add(Mod("command")); // 2, on the lander
+        var terrier = engine("liquidEngine3", "LV-909 \"Terrier\" Liquid Fuel Engine", terrierStage, 1);            // 3
+        var td12 = Part("Decoupler_1", "TD-12 Decoupler", td12Stage, 3, "stock", 0.04); td12.Modules.Add(Mod("decoupler", true)); // 4
+        var bus = Part("asasmodule1-2", "Advanced Reaction Wheel Module, Large", -1, 4, "stock", 0.2);                // 5, transfer stage
+        var mj1 = Part("mumech.MJ2.AR202", "MechJeb 2 (AR202 case)", -1, 5, "MechJeb2", 0.01); mj1.Modules.Add(Mod("command")); // 6, on the transfer stage
+        var tt = tank("Rockomax tank", 5);                                                                               // 7
+        var skipper = engine("engineLargeSkipper", "RE-I5 \"Skipper\" Liquid Fuel Engine", skipperStage, 7);         // 8
+        var td37 = Part("Decoupler_3", "TD-37 Decoupler", skipperStage, 8, "stock", 0.1); td37.Modules.Add(Mod("decoupler", true)); // 9
+        var bt = tank("Rockomax Jumbo", 9);                                                                              // 10
+        var mainsail = engine("liquidEngineMainsail", "RE-M3 \"Mainsail\" Liquid Fuel Engine", mainsailStage, 10);   // 11
+        s.Parts.AddRange(new[] { wheel, lt, mj2, terrier, td12, bus, mj1, tt, skipper, td37, bt, mainsail });
+        s.Root = 0;
+        s.Prepare();
+        return s;
+    }
+
+    public static void TestTheSectionThatStaysIsTheOneWhoseEnginesAreStillAboard()
+    {
+        // Root on top of the lander, on a part that is not a command part. The lander is what stays, not the transfer
+        // stage that happens to carry the other MechJeb.
+        var s = Driller(0, 1, 2, 3);
+        Assert(s.Parts[3].DropStage == -1 && s.Parts[2].DropStage == -1 && s.Parts[0].DropStage == -1, "the lander and its Terrier stay to the end: " + s.Parts[3].DropStage);
+        Assert(s.Parts[8].DropStage == 1 && s.Parts[6].DropStage == 1 && s.Parts[11].DropStage == 2, "the transfer stage leaves at the TD-12, the booster at the TD-37: " + s.Parts[8].DropStage + " " + s.Parts[11].DropStage);
+        var issues = s.StagingIssues(null);
+        Assert(issues.Count == 0, "decoupler in stage 1, lander engine in stage 0 is a correct rocket: " + string.Join(" / ", issues.ToArray()));
+        // The decoupler under the lander firing in the same stage as the lander's engine is also fine: it drops what is below.
+        var same = Driller(0, 0, 1, 2);
+        var sameIssues = same.StagingIssues(null);
+        Assert(same.Parts[3].DropStage == -1 && !sameIssues.Any(x => x.Contains("Terrier")), "and so is firing them together: " + string.Join(" / ", sameIssues.ToArray()));
+    }
+
     public static void TestStagingMistakesAreCaught()
     {
         var dv = new List<EngStage> { new EngStage { Stage = 2, DvVac = 1900, TwrAsl = 1.5 }, new EngStage { Stage = 1, DvVac = 2100, TwrVac = 1.1 } };

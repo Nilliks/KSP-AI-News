@@ -912,7 +912,7 @@ namespace KerbalNews
             if (after != null && after.Sheet != null)
             {
                 // Read back: a staging change is judged by the same check the team uses, on the craft as it now is.
-                if (o.Steps.Any(s => s.Ok && s.Do == "stage")) o.Warnings.AddRange(after.Sheet.StagingIssues(after.Stages).Take(4));
+                if (o.Steps.Any(s => s.Ok && s.Do == "stage")) o.Warnings.AddRange(after.Sheet.StagingIssues(null).Take(4));   // not the delta-v readout: the game has not recounted it yet, and its stage numbers are the old ones
             }
             var done = o.Steps.Where(s => s.Ok && (s.Result == "done" || s.Result.StartsWith("done"))).ToList();
             var failed = o.Steps.Where(s => s.Ok && !(s.Result == "done" || s.Result.StartsWith("done"))).ToList();
