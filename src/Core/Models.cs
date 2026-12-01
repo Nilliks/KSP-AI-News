@@ -748,6 +748,8 @@ namespace KerbalNews
         public List<Deal> Deals = new List<Deal>();
         /// <summary>Standing orders the director gave the assistant; it follows them in every request.</summary>
         public List<LoreEntry> Orders = new List<LoreEntry>();
+        /// <summary>Craft files of this save as the assistant last read them, by "VAB/name".</summary>
+        public Dictionary<string, DesignRecord> Designs = new Dictionary<string, DesignRecord>();
         /// <summary>Fame of every kerbal who has flown, by name.</summary>
         public Dictionary<string, CrewFame> Crew = new Dictionary<string, CrewFame>();
         /// <summary>Kerbopedia pages by slug.</summary>
@@ -921,6 +923,8 @@ namespace KerbalNews
             foreach (var m in AssistantChat.Skip(Math.Max(0, AssistantChat.Count - MaxAssistantMessages))) m.Save(asn.AddNode("MSG"));
             var ord = n.AddNode("ORDERS");
             foreach (var o in Orders) { var on = ord.AddNode("ORDER"); on.Add("ut", o.UT); on.AddText("text", o.Text); }
+            var des = n.AddNode("DESIGNS");
+            foreach (var d in Designs.Values) d.Save(des.AddNode("DESIGN"));
             var tvn = n.AddNode("KTV");
             foreach (var seg in Tv.Skip(Math.Max(0, Tv.Count - MaxTv))) seg.Save(tvn.AddNode("SEGMENT"));
             var eng = n.AddNode("ENGINEERING");
@@ -1043,6 +1047,8 @@ namespace KerbalNews
             if (asn != null) foreach (var mn in asn.GetNodes("MSG")) s.AssistantChat.Add(AssistantMessage.Load(mn));
             var ord = n.GetNode("ORDERS");
             if (ord != null) foreach (var on in ord.GetNodes("ORDER")) s.Orders.Add(new LoreEntry { UT = on.GetDouble("ut"), Text = on.GetText("text") });
+            var des = n.GetNode("DESIGNS");
+            if (des != null) foreach (var dn in des.GetNodes("DESIGN")) { var d = DesignRecord.Load(dn); if (d.Name != "") s.Designs[d.Key] = d; }
             var tvNode = n.GetNode("KTV");
             if (tvNode != null) foreach (var sn2 in tvNode.GetNodes("SEGMENT")) s.Tv.Add(TvSegment.Load(sn2));
             var engNode = n.GetNode("ENGINEERING");

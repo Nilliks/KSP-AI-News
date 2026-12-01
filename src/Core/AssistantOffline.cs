@@ -14,7 +14,7 @@ namespace KerbalNews
     {
         public const string OfflineAssistantHelp =
             "The AI is off, so I only understand short commands for now:\n" +
-            "- news, finances, ledger, mood, crew, mail, vessels, outlets, reporters, orders: look something up\n" +
+            "- news, finances, ledger, mood, crew, mail, vessels, designs, outlets, reporters, orders: look something up\n" +
             "- read <headline words>: read an article\n" +
             "- release: <title> | <text>: publish a press release\n" +
             "- post: <text>: post on the agency's Kerbnet account\n" +
@@ -23,7 +23,7 @@ namespace KerbalNews
             "- town hall: <title>: open a town hall Q&A on Snackboard\n" +
             "Turn the AI on in Settings and I can do anything you ask in plain words.";
 
-        static readonly string[] OfflineLookups = { "news", "finances", "ledger", "mood", "crew", "mail", "vessels", "outlets", "reporters", "orders", "lore", "gallery", "forum", "wiki" };
+        static readonly string[] OfflineLookups = { "news", "finances", "ledger", "mood", "crew", "mail", "vessels", "designs", "outlets", "reporters", "orders", "lore", "gallery", "forum", "wiki" };
 
         /// <summary>Answers one typed command without the AI.</summary>
         void AssistantOffline(string text, double ut)

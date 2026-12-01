@@ -359,7 +359,7 @@ namespace KerbalNews.KSP
             return list;
         }
 
-        /// <summary>Saved craft files of this save: {name, building, path}, newest first.</summary>
+        /// <summary>Saved craft files of this save: {name, building, path, time of the last save (UTC ticks)}, newest first.</summary>
         public static List<string[]> Saved()
         {
             var list = new List<KeyValuePair<DateTime, string[]>>();
@@ -369,7 +369,7 @@ namespace KerbalNews.KSP
                 string dir = System.IO.Path.Combine(root, where);
                 if (!System.IO.Directory.Exists(dir)) continue;
                 foreach (string file in System.IO.Directory.GetFiles(dir, "*.craft"))
-                    list.Add(new KeyValuePair<DateTime, string[]>(System.IO.File.GetLastWriteTimeUtc(file), new[] { System.IO.Path.GetFileNameWithoutExtension(file), where, file }));
+                    list.Add(new KeyValuePair<DateTime, string[]>(System.IO.File.GetLastWriteTimeUtc(file), new[] { System.IO.Path.GetFileNameWithoutExtension(file), where, file, System.IO.File.GetLastWriteTimeUtc(file).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) }));
             }
             return list.OrderByDescending(x => x.Key).Select(x => x.Value).ToList();
         }
