@@ -40,6 +40,8 @@ namespace KerbalNews
         /// <summary>On the ground this far from where it stood: it has driven, taxied or sailed off the space centre.</summary>
         public const double DrivenMeters = 5000;
         public const int MaxHeld = 60;
+        /// <summary>Raise this when the cleanup of old saves learns something new: every save then goes through it once more.</summary>
+        public const int CleanVersion = 2;
 
         public static bool OnGround(string situation) { return situation == "PRELAUNCH" || situation == "LANDED" || situation == "SPLASHED"; }
 
@@ -143,6 +145,60 @@ namespace KerbalNews
         }
 
         /// <summary>
+        /// The same, where the old version only noted the recovery: the craft came from a launch site and the tracked list
+        /// knows of nothing it ever did except being recovered (a real flight leaves "orbit", "landed", "splashed"... there).
+        /// </summary>
+        bool WasRecoveredOffThePad(Story s)
+        {
+            if (s == null || s.Kind != "mission" || string.IsNullOrEmpty(s.VesselId) || s.Events.Count == 0) return false;
+            if (!s.Events.All(e => e.Type == EventTypes.Recovery)) return false;
+            var t = Tracked(s.VesselId);
+            return t != null && !t.Watched && t.Craft != null && t.Craft.LaunchSite != ""
+                && t.Flags.Contains("recovered") && t.Flags.All(f => f == "recovered") && s.Events.All(e => e.UT >= t.LaunchUT);
+        }
+
+        /// <summary>A flight this version saw leave the ground is real, however short: never cleaned out when the cleanup runs again.</summary>
+        bool WasWatched(Story s)
+        {
+            var t = Tracked(s.VesselId);
+            return t != null && t.Watched && s.Events.Any(e => e.Type == EventTypes.Launch && Math.Abs(e.UT - t.LaunchUT) < Day);
+        }
+
+        /// <summary>
+        /// Takes out the spotters' pad and liftoff posts about things that never flew: the outings just removed, and craft (or
+        /// kerbals walking about on the pad) the press has no flight and no mission story of. A craft still waiting on the pad
+        /// gets its post when it really launches. The pictures stay in the gallery, and so does a thread the director took part in.
+        /// </summary>
+        void CleanSpotterThreads(List<KeyValuePair<string, double>> outings)
+        {
+            foreach (var t in State.Forum.Where(x => x.Image != "").ToList())
+            {
+                var g = State.Gallery.FirstOrDefault(x => x.IsPress && x.File == t.Image && (x.Kind == "pad" || x.Kind == "liftoff"));
+                if (g == null || g.VesselId == "") continue;
+                bool test = outings.Any(o => o.Key == g.VesselId && Math.Abs(g.UT - o.Value) < Day);
+                bool neverFlew = !IsTracked(g.VesselId) && !State.Stories.Any(s => s.Kind == "mission" && (s.VesselId == g.VesselId || s.Events.Any(e => e.VesselId == g.VesselId)));
+                if (!test && !neverFlew) continue;
+                if (t.Player || t.Agency || t.Vote != 0 || t.Comments.Any(c => c.Player || c.Agency || c.Vote != 0)) continue;
+                State.Forum.Remove(t);
+                State.CommunityJobs.RemoveAll(j => j.Target == "t:" + t.Id);
+            }
+        }
+
+        /// <summary>
+        /// A craft the old version listed as a flight though it has done nothing at all since it was rolled out to the launch pad:
+        /// back to "on the ground". If it did leave, the ground watch sees that at once and reports the launch.
+        /// </summary>
+        void HoldIdlePadCraft()
+        {
+            foreach (var t in State.Tracked.Values.Where(x => !x.Watched && x.Flags.Count == 0 && x.History.Count == 0 && x.Craft != null && x.Craft.LaunchSite == "the KSC launch pad").ToList())
+            {
+                if (State.Stories.Any(s => s.VesselId == t.VesselId)) continue;
+                State.Tracked.Remove(t.VesselId);
+                HoldOnGround(new GroundCraft { VesselId = t.VesselId, Name = t.Craft.VesselName, Body = "Kerbin", Site = t.Craft.LaunchSite, UT = t.LaunchUT, Lat = -0.0972, Lon = -74.5577, Alt = 72 });
+            }
+        }
+
+        /// <summary>
         /// Once per save: takes out what earlier versions published about craft that never left the pad. The coverage, posts,
         /// threads and mail go; the kerbals lose the flight that was not one; the craft leaves the tracked list and its Kerbopedia flights.
         /// Returns how many such stories were removed.
@@ -150,14 +206,17 @@ namespace KerbalNews
         public int CleanGroundTests()
         {
             if (State.GroundCleaned) return 0;
-            State.GroundCleaned = true;
+            State.GroundCleanVersion = GroundTests.CleanVersion;
+            var outings = new List<KeyValuePair<string, double>>();
             int n = 0;
-            foreach (var story in State.Stories.Where(WasGroundTest).ToList())
+            foreach (var story in State.Stories.Where(s => WasGroundTest(s) && !WasWatched(s) || WasRecoveredOffThePad(s)).ToList())
             {
                 if (story == inFlight) continue;
                 n++;
                 string id = story.Id, vessel = story.VesselId;
-                double launched = story.Events.Where(e => e.Type == EventTypes.Launch).Min(e => e.UT);
+                var launches = story.Events.Where(e => e.Type == EventTypes.Launch).ToList();
+                double launched = launches.Count > 0 ? launches.Min(e => e.UT) : Tracked(vessel).LaunchUT;
+                outings.Add(new KeyValuePair<string, double>(vessel, launched));
                 State.Stories.Remove(story);
                 State.Articles.RemoveAll(a => a.StoryId == id);
                 State.Archive.RemoveAll(a => a.StoryId == id);
@@ -193,6 +252,8 @@ namespace KerbalNews
                     }
                 }
             }
+            HoldIdlePadCraft();
+            CleanSpotterThreads(outings);
             return n;
         }
     }

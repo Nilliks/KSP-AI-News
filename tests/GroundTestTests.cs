@@ -120,7 +120,7 @@ public static class GroundTestTests
 
         Assert(eng.CleanGroundTests() == 1, "one pad test found");
         Assert(!s.Stories.Contains(padStory) && s.Stories.Contains(realStory), "only the pad test story goes");
-        Assert(s.Articles.Count == 1 && s.Articles[0].Id == "a2" && s.Social.Count == 0 && s.Forum.Count == 0, "its coverage goes with it");
+        Assert(s.Articles.Count == 1 && s.Articles[0].Id == "a2" && s.Social.Count == 0 && !s.Forum.Any(t => t.StoryId == padStory.Id || t.Title.Contains("Test Rig")), "its coverage goes with it");
         Assert(!s.Tracked.ContainsKey("pad") && s.Tracked.ContainsKey("real"), "off the tracked list");
         var bob = s.Crew["Bob Kerman"];
         Assert(bob.Flights == 0 && bob.FirstFlightUT < 0 && !bob.Log.Any(l => l.Contains("launched") || l.Contains("came home")), "Bob has not flown: " + string.Join(" | ", bob.Log.ToArray()));
@@ -130,6 +130,72 @@ public static class GroundTestTests
         var n = new DataNode("KN");
         s.Save(n);
         Assert(NewsState.Load(n).GroundCleaned && eng.CleanGroundTests() == 0, "done once per save");
+    }
+
+    public static void TestOldPadTestsKnownOnlyByTheirRecoveryAreCleanedOut()
+    {
+        var s = new NewsState();
+        var eng = Engine(s);
+        Func<string, CraftSnapshot> craft = name => new CraftSnapshot { VesselName = name, LaunchSite = "the KSC launch pad", Crew = { "Bob Kerman" } };
+        eng.TrackLaunch("pad", craft("Test Rig"), 1000);
+        eng.Tracked("pad").Flags.Add("recovered");
+        var pad = eng.Ingest(new NewsEvent { Type = EventTypes.Recovery, UT = 1300, VesselId = "pad", VesselName = "Test Rig", Body = "Kerbin", Crew = { "Bob Kerman" } });
+        s.Articles.Add(new Article { Id = "a1", StoryId = pad.Id, Outlet = "herald", Headline = "Test Rig reached space" });
+        eng.TrackLaunch("real", craft("Hopper"), 2000);
+        eng.Tracked("real").Flags.AddRange(new[] { "splashed:Kerbin", "recovered" });
+        var real = eng.Ingest(new NewsEvent { Type = EventTypes.Recovery, UT = 2700, VesselId = "real", VesselName = "Hopper", Body = "Kerbin" });
+        eng.TrackLaunch("idle", craft("On The Pad"), 3000);
+
+        Assert(eng.CleanGroundTests() == 1, "one pad test found");
+        Assert(!s.Stories.Contains(pad) && s.Stories.Contains(real) && s.Articles.Count == 0, "only the pad test goes");
+        Assert(!s.Tracked.ContainsKey("pad") && s.Tracked.ContainsKey("real"), "off the tracked list");
+        Assert(!s.Crew["Bob Kerman"].Log.Any(l => l.Contains("came home aboard Test Rig")), "Bob did not come home from anywhere");
+        Assert(!s.Tracked.ContainsKey("idle") && eng.IsGroundTest("idle"), "the craft still on the pad is held, not a flight");
+    }
+
+    public static void TestSpotterPostsAboutPadTestsAreCleanedOut()
+    {
+        var s = new NewsState();
+        var eng = Engine(s);
+        Action<string, string, string, double> post = (id, name, kind, ut) =>
+        {
+            string file = id + kind + ".jpg";
+            s.Gallery.Add(new GalleryShot { Id = "g" + file, File = file, UT = ut, VesselId = id, VesselName = name, Source = "press", Kind = kind });
+            s.Forum.Add(new ForumThread { Id = "t" + file, Image = file, Title = id + " " + kind, UT = ut });
+            s.CommunityJobs.Add(new CommunityJob { Target = "t:t" + file, Mode = "react", Count = 3, UT = ut });
+        };
+        Func<string, CraftSnapshot> craft = name => new CraftSnapshot { VesselName = name, LaunchSite = "the KSC launch pad" };
+        eng.TrackLaunch("pad", craft("Test Rig"), 1000);
+        eng.Tracked("pad").Flags.Add("recovered");
+        eng.Ingest(new NewsEvent { Type = EventTypes.Recovery, UT = 1300, VesselId = "pad", VesselName = "Test Rig", Body = "Kerbin" });
+        post("pad", "Test Rig", "pad", 990);
+        post("walker", "Bob Kerman", "liftoff", 1100);
+        eng.TrackLaunch("real", craft("Hopper"), 2000);
+        eng.Tracked("real").Flags.Add("orbit:Kerbin");
+        post("real", "Hopper", "pad", 1990);
+        post("real", "Hopper", "liftoff", 2003);
+        post("mine", "Other Rig", "pad", 2500);
+        s.Forum.Last().Comments.Add(new Comment { Author = "me", Text = "hello", Player = true });
+        // A short hop this version watched leave the pad: launch and recovery only, but real.
+        eng.ConfirmLaunch("hop", craft("Flea"), 60000);
+        eng.Ingest(new NewsEvent { Type = EventTypes.Launch, UT = 60000, VesselId = "hop", VesselName = "Flea", Body = "Kerbin" });
+        eng.Tracked("hop").Flags.Add("recovered");
+        var hop = eng.Ingest(new NewsEvent { Type = EventTypes.Recovery, UT = 60020, VesselId = "hop", VesselName = "Flea", Body = "Kerbin" });
+
+        // A save the first cleanup has been through only says "cleaned": it goes through this one too.
+        var n = new DataNode("KN");
+        s.Save(n);
+        var old = n.GetNode("GROUND");
+        old.Values.RemoveAll(v => v.Key == "cleaned" || v.Key == "cleanVersion");
+        old.Add("cleaned", true);
+        Assert(!NewsState.Load(n).GroundCleaned, "the newer cleanup is still owed");
+
+        eng.CleanGroundTests();
+        var left = s.Forum.Where(t => t.Image != "").Select(t => t.Title).ToArray();
+        Assert(string.Join(",", left) == "real pad,real liftoff,mine pad", "posts about real flights stay, and one the director joined: " + string.Join(",", left));
+        Assert(s.CommunityJobs.All(j => !j.Target.Contains("walker")) && s.Gallery.Count == 5, "no replies are written for a removed post, and the pictures stay");
+        Assert(s.Stories.Contains(hop) && s.Tracked.ContainsKey("hop"), "a watched hop is a flight");
+        Assert(eng.CleanGroundTests() == 0 && s.GroundCleaned, "once");
     }
 
     public static void TestSpottersWaitForARealLaunch()
