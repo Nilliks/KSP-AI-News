@@ -713,6 +713,8 @@ namespace KerbalNews
         public Dictionary<string, GroundCraft> Ground = new Dictionary<string, GroundCraft>();
         /// <summary>The game counted its "first launch" while the craft was still on the pad; the press hears of it at the first real liftoff.</summary>
         public bool OwedFirstLaunch;
+        /// <summary>Stories that earlier versions wrote about craft that never left the pad have been taken out of this save.</summary>
+        public bool GroundCleaned;
         public Dictionary<string, List<string>> Reporters = new Dictionary<string, List<string>>();
         public double LastStoryUT = -1;
         public double LastFillerUT = -1;
@@ -903,10 +905,10 @@ namespace KerbalNews
                 if (t.Watched) { tn.Add("watched", true); tn.Add("peak", t.PeakAlt); tn.Add("space", t.Space); }
                 if (t.Craft != null) t.Craft.Save(tn.AddNode("CRAFT"));
             }
-            if (Ground.Count > 0 || OwedFirstLaunch)
             {
                 var gr = n.AddNode("GROUND");
                 gr.Add("owedFirstLaunch", OwedFirstLaunch);
+                gr.Add("cleaned", GroundCleaned);
                 foreach (var g in Ground.Values) g.Save(gr.AddNode("CRAFT"));
             }
             var rep = n.AddNode("REPORTERS");
@@ -1030,6 +1032,7 @@ namespace KerbalNews
             if (gr != null)
             {
                 s.OwedFirstLaunch = gr.GetBool("owedFirstLaunch");
+                s.GroundCleaned = gr.GetBool("cleaned");
                 foreach (var gn in gr.GetNodes("CRAFT")) { var g = GroundCraft.Load(gn); if (g.VesselId != "" && !s.Tracked.ContainsKey(g.VesselId)) s.Ground[g.VesselId] = g; }
             }
             var rep = n.GetNode("REPORTERS");

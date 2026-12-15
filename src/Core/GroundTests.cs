@@ -129,5 +129,70 @@ namespace KerbalNews
             if (onHomeWorld && altitude > t.PeakAlt) t.PeakAlt = altitude;
             if (inSpace) t.Space = true;
         }
+
+        /// <summary>
+        /// A story from a save made before craft were held on the ground: the craft "launched" and was recovered, and nothing
+        /// in between says it was ever in the air (every real flight comes down as a landing, a splashdown or a loss first).
+        /// </summary>
+        public static bool WasGroundTest(Story s)
+        {
+            if (s == null || s.Kind != "mission" || string.IsNullOrEmpty(s.VesselId)) return false;
+            if (!s.HasEvent(EventTypes.Launch) || !s.HasEvent(EventTypes.Recovery)) return false;
+            return s.Events.All(e => e.Type == EventTypes.Launch || e.Type == EventTypes.Recovery || e.Type == EventTypes.Milestone && e.Detail == "first launch");
+        }
+
+        /// <summary>
+        /// Once per save: takes out what earlier versions published about craft that never left the pad. The coverage, posts,
+        /// threads and mail go; the kerbals lose the flight that was not one; the craft leaves the tracked list and its Kerbopedia flights.
+        /// Returns how many such stories were removed.
+        /// </summary>
+        public int CleanGroundTests()
+        {
+            if (State.GroundCleaned) return 0;
+            State.GroundCleaned = true;
+            int n = 0;
+            foreach (var story in State.Stories.Where(WasGroundTest).ToList())
+            {
+                if (story == inFlight) continue;
+                n++;
+                string id = story.Id, vessel = story.VesselId;
+                double launched = story.Events.Where(e => e.Type == EventTypes.Launch).Min(e => e.UT);
+                State.Stories.Remove(story);
+                State.Articles.RemoveAll(a => a.StoryId == id);
+                State.Archive.RemoveAll(a => a.StoryId == id);
+                State.Social.RemoveAll(p => p.StoryId == id);
+                State.Forum.RemoveAll(t => t.StoryId == id);
+                State.Tv.RemoveAll(t => t.StoryId == id);
+                State.Mail.RemoveAll(m => m.StoryId == id);
+                var tv = Tracked(vessel);
+                // Only the entry of that outing: the game reuses a craft's id, so a later real flight may hold it now.
+                if (tv != null && tv.Flags.Contains("recovered") && Math.Abs(tv.LaunchUT - launched) < Day) State.Tracked.Remove(vessel);
+                foreach (var page in State.Wiki.Values)
+                    page.Flights.RemoveAll(f => f.VesselId == vessel && Math.Abs(f.LaunchUT - launched) < Day);
+                foreach (var e in story.Events)
+                {
+                    if (e.Type == EventTypes.Milestone)
+                    {
+                        if (State.Records.RemoveAll(r => r.StartsWith("first launch (")) > 0) State.OwedFirstLaunch = true;
+                        continue;
+                    }
+                    string when = Clock.FormatDate(e.UT) + ": ";
+                    foreach (var name in e.Crew)
+                    {
+                        CrewFame c;
+                        if (!State.Crew.TryGetValue(name, out c)) continue;
+                        if (e.Type == EventTypes.Launch)
+                        {
+                            c.Log.RemoveAll(l => l.StartsWith(when) && l.Contains("launched"));
+                            if (!c.Vessels.Remove(vessel) || c.Flights <= 0) continue;
+                            c.Flights--;
+                            if (c.Flights == 0) { c.FirstFlightUT = -1; c.LastFlightUT = -1; }
+                        }
+                        else c.Log.RemoveAll(l => l.StartsWith(when + "came home"));
+                    }
+                }
+            }
+            return n;
+        }
     }
 }

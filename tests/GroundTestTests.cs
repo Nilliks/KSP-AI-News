@@ -96,4 +96,39 @@ public static class GroundTestTests
         var old = eng.Tracked("old");
         Assert(!old.Watched && old.PeakAlt < 0 && GroundTests.FlightFacts(old, story) == "", "nothing is said about flights that were not measured");
     }
+
+    public static void TestOldPadTestStoriesAreCleanedOutOnce()
+    {
+        var s = new NewsState();
+        var eng = Engine(s);
+        // As an older version recorded it: a pad test "launched" and "recovered", and a real flight that splashed down.
+        eng.TrackLaunch("pad", new CraftSnapshot { VesselName = "Test Rig", Crew = { "Bob Kerman" } }, 1000);
+        eng.Ingest(new NewsEvent { Type = EventTypes.Launch, UT = 1000, VesselId = "pad", VesselName = "Test Rig", Body = "Kerbin", Crew = { "Bob Kerman" } });
+        eng.Tracked("pad").Flags.Add("recovered");
+        var padStory = eng.Ingest(new NewsEvent { Type = EventTypes.Recovery, UT = 1300, VesselId = "pad", VesselName = "Test Rig", Body = "Kerbin", Crew = { "Bob Kerman" } });
+        eng.TrackLaunch("real", new CraftSnapshot { VesselName = "Hopper", Crew = { "Jebediah Kerman" } }, 2000);
+        eng.Ingest(new NewsEvent { Type = EventTypes.Launch, UT = 2000, VesselId = "real", VesselName = "Hopper", Body = "Kerbin", Crew = { "Jebediah Kerman" } });
+        eng.Ingest(new NewsEvent { Type = EventTypes.Splashdown, UT = 2600, VesselId = "real", VesselName = "Hopper", Body = "Kerbin", Crew = { "Jebediah Kerman" } });
+        eng.Tracked("real").Flags.Add("recovered");
+        var realStory = eng.Ingest(new NewsEvent { Type = EventTypes.Recovery, UT = 2700, VesselId = "real", VesselName = "Hopper", Body = "Kerbin", Crew = { "Jebediah Kerman" } });
+        Assert(NewsEngine.WasGroundTest(padStory) && !NewsEngine.WasGroundTest(realStory), "a flight that came down from the air is real");
+        s.Articles.Add(new Article { Id = "a1", StoryId = padStory.Id, Outlet = "herald", Headline = "Test Rig reaches space" });
+        s.Articles.Add(new Article { Id = "a2", StoryId = realStory.Id, Outlet = "herald", Headline = "Hopper splashes down" });
+        s.Social.Add(new SocialPost { StoryId = padStory.Id, Handle = "@x", Text = "wow" });
+        s.Forum.Add(new ForumThread { Id = "t1", StoryId = padStory.Id, Title = "Test Rig!" });
+        Assert(s.Crew["Bob Kerman"].Flights == 1 && s.Crew["Jebediah Kerman"].Flights == 1, "both were counted as flown");
+
+        Assert(eng.CleanGroundTests() == 1, "one pad test found");
+        Assert(!s.Stories.Contains(padStory) && s.Stories.Contains(realStory), "only the pad test story goes");
+        Assert(s.Articles.Count == 1 && s.Articles[0].Id == "a2" && s.Social.Count == 0 && s.Forum.Count == 0, "its coverage goes with it");
+        Assert(!s.Tracked.ContainsKey("pad") && s.Tracked.ContainsKey("real"), "off the tracked list");
+        var bob = s.Crew["Bob Kerman"];
+        Assert(bob.Flights == 0 && bob.FirstFlightUT < 0 && !bob.Log.Any(l => l.Contains("launched") || l.Contains("came home")), "Bob has not flown: " + string.Join(" | ", bob.Log.ToArray()));
+        Assert(s.Crew["Jebediah Kerman"].Flights == 1, "Jeb keeps his flight");
+
+        // Once only, and remembered in the save.
+        var n = new DataNode("KN");
+        s.Save(n);
+        Assert(NewsState.Load(n).GroundCleaned && eng.CleanGroundTests() == 0, "done once per save");
+    }
 }

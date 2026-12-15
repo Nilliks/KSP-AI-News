@@ -198,7 +198,7 @@ namespace KerbalNews.KSP
         /// Called a few times a second in flight. Sees held craft leave the ground, and keeps the highest point of the flight
         /// being flown so the press can be told how far it really went.
         /// </summary>
-        public void Update()
+        public void WatchGround()
         {
             Safe("ground watch", () =>
             {
