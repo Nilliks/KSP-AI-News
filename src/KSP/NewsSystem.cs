@@ -153,6 +153,12 @@ namespace KerbalNews.KSP
         public void Attach(NewsState state)
         {
             Engine.SetState(state);
+            try
+            {
+                int cleaned = Engine.CleanGroundTests();
+                if (cleaned > 0) Debug.Log("[KerbalNews] Removed " + cleaned + " old stories about craft that never left the pad.");
+            }
+            catch (Exception e) { Debug.LogWarning("[KerbalNews] Old pad test stories not removed: " + e.Message); }
             HasGame = true;
         }
 
@@ -286,6 +292,7 @@ namespace KerbalNews.KSP
                 bool warping = TimeWarp.CurrentRate > 1.01f;
                 Crumb.Run("engine tick", () => Engine.Tick(Planetarium.GetUniversalTime(), Time.realtimeSinceStartup, Settings.GenerateDuringWarp || !warping));
                 Crumb.Run("mining link", () => MiningLink.Update(Engine, Planetarium.GetUniversalTime(), clock.DaySeconds));
+                if (collector != null) Crumb.Run("ground watch", () => collector.WatchGround());
                 if (Time.realtimeSinceStartup > nextCrewSync) { nextCrewSync = Time.realtimeSinceStartup + 15; Crumb.Run("crew sync", SyncRoster); }
                 // A few seconds of flight data for the engineering team, so a crash can be investigated afterwards.
                 if (HighLogic.LoadedSceneIsFlight && Settings.EngineeringOn && FlightGlobals.ActiveVessel != null && Time.realtimeSinceStartup > nextEngRecord)

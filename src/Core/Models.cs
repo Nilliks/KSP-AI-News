@@ -660,6 +660,12 @@ namespace KerbalNews
         public List<string> History = new List<string>(); // short public memory, e.g. "reached orbit"
         /// <summary>Dedup flags such as "orbit:Mun" so bouncing landings are reported once.</summary>
         public List<string> Flags = new List<string>();
+        /// <summary>True when the flight was followed from the moment it left the ground, so the two facts below can be trusted.</summary>
+        public bool Watched;
+        /// <summary>Highest altitude over the home world seen so far, in metres. -1: not measured.</summary>
+        public double PeakAlt = -1;
+        /// <summary>It has been above the home world's atmosphere, or at another world.</summary>
+        public bool Space;
     }
 
     /// <summary>A named reporter's relationship with the agency: positive is goodwill, negative is a grudge.</summary>
@@ -703,6 +709,14 @@ namespace KerbalNews
         public List<WorldDigest> DigestHistory = new List<WorldDigest>();
         public Dictionary<string, double> Novelty = new Dictionary<string, double>();
         public Dictionary<string, TrackedVessel> Tracked = new Dictionary<string, TrackedVessel>();
+        /// <summary>Craft rolled out that have not left the ground yet. They are nobody's news until they do (see GroundTests).</summary>
+        public Dictionary<string, GroundCraft> Ground = new Dictionary<string, GroundCraft>();
+        /// <summary>The game counted its "first launch" while the craft was still on the pad; the press hears of it at the first real liftoff.</summary>
+        public bool OwedFirstLaunch;
+        /// <summary>Stories that earlier versions wrote about craft that never left the pad have been taken out of this save.</summary>
+        public bool GroundCleaned { get { return GroundCleanVersion >= GroundTests.CleanVersion; } }
+        /// <summary>Which version of that cleanup this save has been through; 0: none, or the first one, which only noted "cleaned".</summary>
+        public int GroundCleanVersion;
         public Dictionary<string, List<string>> Reporters = new Dictionary<string, List<string>>();
         public double LastStoryUT = -1;
         public double LastFillerUT = -1;
@@ -890,7 +904,14 @@ namespace KerbalNews
                 tn.Add("launch", t.LaunchUT);
                 foreach (var h in t.History) tn.AddText("history", h);
                 foreach (var f in t.Flags) tn.AddText("flag", f);
+                if (t.Watched) { tn.Add("watched", true); tn.Add("peak", t.PeakAlt); tn.Add("space", t.Space); }
                 if (t.Craft != null) t.Craft.Save(tn.AddNode("CRAFT"));
+            }
+            {
+                var gr = n.AddNode("GROUND");
+                gr.Add("owedFirstLaunch", OwedFirstLaunch);
+                gr.Add("cleaned", GroundCleaned); gr.Add("cleanVersion", GroundCleanVersion);
+                foreach (var g in Ground.Values) g.Save(gr.AddNode("CRAFT"));
             }
             var rep = n.AddNode("REPORTERS");
             foreach (var kv in Reporters) foreach (var r in kv.Value) rep.AddText(kv.Key, r);
@@ -1006,8 +1027,16 @@ namespace KerbalNews
                     var t = new TrackedVessel { VesselId = tn.Get("id", ""), LaunchUT = tn.GetDouble("launch"), Craft = CraftSnapshot.Load(tn.GetNode("CRAFT")) };
                     foreach (var h in tn.GetAll("history")) t.History.Add(TextCodec.Decode(h));
                     foreach (var f in tn.GetAll("flag")) t.Flags.Add(TextCodec.Decode(f));
+                    t.Watched = tn.GetBool("watched"); t.PeakAlt = tn.GetDouble("peak", -1); t.Space = tn.GetBool("space");
                     if (t.VesselId != "") s.Tracked[t.VesselId] = t;
                 }
+            var gr = n.GetNode("GROUND");
+            if (gr != null)
+            {
+                s.OwedFirstLaunch = gr.GetBool("owedFirstLaunch");
+                s.GroundCleanVersion = gr.GetInt("cleanVersion");
+                foreach (var gn in gr.GetNodes("CRAFT")) { var g = GroundCraft.Load(gn); if (g.VesselId != "" && !s.Tracked.ContainsKey(g.VesselId)) s.Ground[g.VesselId] = g; }
+            }
             var rep = n.GetNode("REPORTERS");
             if (rep != null)
                 foreach (var kv in rep.Values)
