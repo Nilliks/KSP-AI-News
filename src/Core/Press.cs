@@ -93,7 +93,8 @@ namespace KerbalNews
             var g = AddShot(file, ut, vesselId, vesselName, body, situation);
             g.Source = "press"; g.Kind = kind ?? ""; g.Credit = credit ?? ""; g.Public = true; g.ReleasedUT = ut;
             g.Caption = PressCaption(g);
-            if ((kind == "pad" || kind == "liftoff" || kind == "explosion") && Settings.SiteOn("snackboard") && !State.Forum.Any(t => t.Image != "" && State.Gallery.Any(x => x.File == t.Image && x.VesselId == vesselId && x.Kind == kind)))
+            // A craft still on the ground may be a test rig that never flies: nobody posts about it until it has really launched.
+            if ((kind == "pad" || kind == "liftoff" || kind == "explosion") && IsFlying(vesselId) && Settings.SiteOn("snackboard") && !State.Forum.Any(t => t.Image != "" && State.Gallery.Any(x => x.File == t.Image && x.VesselId == vesselId && x.Kind == kind)))
                 SpotterThread(g, ut);
             // Keep a few per vessel: the first of each kind, then the newest.
             var mine = State.Gallery.Where(x => x.IsPress && x.VesselId == vesselId).OrderBy(x => x.UT).ToList();
@@ -105,6 +106,22 @@ namespace KerbalNews
                 if (PressShotRemoved != null) PressShotRemoved(drop.File);
             }
             return g;
+        }
+
+        /// <summary>A flight that is under way: launched, and not recovered or lost since.</summary>
+        bool IsFlying(string vesselId)
+        {
+            var t = Tracked(vesselId);
+            return t != null && !IsGroundTest(vesselId) && !t.Flags.Contains("recovered") && !t.Flags.Contains("destroyed");
+        }
+
+        /// <summary>The craft has really launched: the spotter who photographed it on the pad posts that picture now.</summary>
+        void PostPadShot(string vesselId, double ut)
+        {
+            if (!Settings.SiteOn("snackboard")) return;
+            var g = State.Gallery.Where(x => x.IsPress && x.VesselId == vesselId && x.Kind == "pad" && ut - x.UT < Day && ut >= x.UT).OrderByDescending(x => x.UT).FirstOrDefault();
+            if (g == null || State.Forum.Any(t => t.Image != "" && State.Gallery.Any(x => x.File == t.Image && x.VesselId == vesselId && x.Kind == "pad"))) return;
+            SpotterThread(g, g.UT);
         }
 
         static string PressCaption(GalleryShot g)

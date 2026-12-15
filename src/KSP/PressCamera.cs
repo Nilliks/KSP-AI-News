@@ -58,11 +58,11 @@ namespace KerbalNews.KSP
                 // Give the scene time to settle, and retry every few seconds if the sky was missing.
                 if (padTime > 8 && now >= nextPadTry && skyRetries < 6 && !busy && !eng.HasPressShot(id, "pad")) { nextPadTry = now + 4f; Shoot(v, "pad", null); }
             }
-            // Liftoff: the craft was on the pad and is now flying, however the situation got there.
-            if (wasOnPad && (sit == Vessel.Situations.FLYING || sit == Vessel.Situations.SUB_ORBITAL || v.srfSpeed > 12))
+            // Liftoff: the craft was on the pad and has really left it (a test rig that is staged, hops or rolls about has not).
+            if (wasOnPad && (sit == Vessel.Situations.FLYING || sit == Vessel.Situations.SUB_ORBITAL) && eng.IsTracked(id) && !eng.IsGroundTest(id))
             {
                 wasOnPad = false;
-                liftoffAt = now + 2.5f;
+                liftoffAt = now + 0.4f;
                 nextAscent = now + 14f;
                 ascentShots = 0;
             }
@@ -74,7 +74,7 @@ namespace KerbalNews.KSP
                 Shoot(v, "ascent", null);
             }
             if (v.altitude >= 35000) nextAscent = -1;
-            if (!silent && (sit == Vessel.Situations.LANDED || sit == Vessel.Situations.SPLASHED) && (lastSit == Vessel.Situations.FLYING || lastSit == Vessel.Situations.SUB_ORBITAL))
+            if (!silent && eng.IsTracked(id) && !eng.IsGroundTest(id) && (sit == Vessel.Situations.LANDED || sit == Vessel.Situations.SPLASHED) && (lastSit == Vessel.Situations.FLYING || lastSit == Vessel.Situations.SUB_ORBITAL))
                 recoveryAt = now + 4f;
             if (recoveryAt > 0 && now > recoveryAt) { recoveryAt = -1; if (!eng.HasPressShot(id, "recovery")) Shoot(v, "recovery", null); }
             lastSit = sit;

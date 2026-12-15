@@ -118,6 +118,7 @@ namespace KerbalNews
             TrackLaunch(vesselId, craft, ut);
             var t = Tracked(vesselId);
             if (t != null) t.Watched = true;
+            try { PostPadShot(vesselId, ut); } catch (Exception) { }
             return t;
         }
 

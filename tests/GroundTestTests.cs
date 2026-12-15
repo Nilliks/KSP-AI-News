@@ -131,4 +131,26 @@ public static class GroundTestTests
         s.Save(n);
         Assert(NewsState.Load(n).GroundCleaned && eng.CleanGroundTests() == 0, "done once per save");
     }
+
+    public static void TestSpottersWaitForARealLaunch()
+    {
+        var s = new NewsState();
+        var eng = Engine(s);
+        eng.HoldOnGround(Pad());
+        eng.AddPressShot("pad.jpg", 200, "v1", "Test Rig", "Kerbin", "PRELAUNCH", "pad", "Shot from the causeway");
+        eng.AddPressShot("lift.jpg", 260, "v1", "Test Rig", "Kerbin", "LANDED", "liftoff", "");
+        Assert(s.Forum.Count == 0, "nobody posts about a craft that is still on the ground");
+        Assert(s.Gallery.Count == 2, "the pictures are kept");
+
+        eng.ConfirmLaunch("v1", new CraftSnapshot { VesselName = "Test Rig" }, 400);
+        Assert(s.Forum.Count == 1 && s.Forum[0].Image == "pad.jpg" && s.Forum[0].UT == 200, "once it has launched, the pad picture is posted");
+        eng.AddPressShot("lift2.jpg", 410, "v1", "Test Rig", "Kerbin", "FLYING", "liftoff", "");
+        Assert(s.Forum.Count == 2 && s.Forum[1].Title.Contains("Liftoff"), "and a real liftoff gets its post");
+
+        // After it is recovered, the next craft with the same id (the game reuses them) starts on the ground again.
+        eng.Tracked("v1").Flags.Add("recovered");
+        s.Forum.Clear();
+        eng.AddPressShot("pad3.jpg", 900000, "v1", "Test Rig", "Kerbin", "PRELAUNCH", "pad", "");
+        Assert(s.Forum.Count == 0, "a recovered flight is not a flight under way");
+    }
 }
