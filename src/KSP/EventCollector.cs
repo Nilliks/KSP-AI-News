@@ -117,9 +117,106 @@ namespace KerbalNews.KSP
             var eng = engine();
             var t = eng.Tracked(Id(v));
             if (t != null) return t;
+            if (Grounded(v)) return null;          // rolled out, not flown: nothing it does is news
+            t = eng.Tracked(Id(v));
+            if (t != null) return t;               // it had just left the ground
             if (v != FlightGlobals.ActiveVessel || !Covered(v)) return null;
+            // A craft first seen standing on the pad, or a piece that came off a craft being tested there, is part of the test.
+            if (v.situation == Vessel.Situations.PRELAUNCH) { Hold(v, null); return null; }
+            var near = NearGroundTest(v);
+            if (near != null) { Hold(v, near); return null; }
             eng.TrackLaunch(Id(v), Snapshots.Craft(v), UT);
             return eng.Tracked(Id(v));
+        }
+
+        // -------------------------------------------------------------- rolled out, not flown
+
+        static string BodyName(Vessel v) { return v.mainBody != null ? v.mainBody.bodyName : ""; }
+
+        static bool Left(GroundCraft g, Vessel v)
+        {
+            return GroundTests.HasLeft(g, BodyName(v), v.situation.ToString(), v.latitude, v.longitude, v.altitude, v.mainBody != null ? v.mainBody.Radius : 0);
+        }
+
+        /// <summary>
+        /// Start holding a craft as "on the ground". The game calls it launched as soon as it is staged or nudged on the pad;
+        /// the press only does once it has really left (see Grounded). A piece that came off a held craft is measured from the same spot.
+        /// </summary>
+        void Hold(Vessel v, GroundCraft from)
+        {
+            var eng = engine();
+            string id = Id(v);
+            if (eng.Tracked(id) != null || eng.Ground(id) != null) return;
+            var g = new GroundCraft { VesselId = id, Name = Names.Of(v), Body = BodyName(v), UT = UT, Lat = v.latitude, Lon = v.longitude, Alt = v.altitude, Site = Snapshots.SiteName(v.landedAt) };
+            if (from != null) { g.Lat = from.Lat; g.Lon = from.Lon; g.Alt = from.Alt; g.Site = from.Site; }
+            if (eng.HoldOnGround(g)) Debug.Log("[KerbalNews] \"" + g.Name + "\" is on the ground" + (g.Site != "" ? " at " + g.Site : "") + "; it is not a flight until it leaves.");
+        }
+
+        /// <summary>The held craft this one is still beside, if any.</summary>
+        GroundCraft NearGroundTest(Vessel v)
+        {
+            foreach (var g in engine().State.Ground.Values)
+                if (g.Body == BodyName(v) && !Left(g, v)) return g;
+            return null;
+        }
+
+        /// <summary>
+        /// True while the craft is held as "rolled out, not flown". The moment it is found to have left the ground it becomes
+        /// a flight: it joins the tracked list and its launch is reported, from where it stood.
+        /// </summary>
+        bool Grounded(Vessel v)
+        {
+            var eng = engine();
+            var g = eng.Ground(Id(v));
+            if (g == null) return false;
+            if (!Left(g, v)) return true;
+            Promote(v, g);
+            return false;
+        }
+
+        void Promote(Vessel v, GroundCraft g)
+        {
+            var eng = engine();
+            var craft = Snapshots.Craft(v);
+            if (craft.LaunchSite == "") craft.LaunchSite = g.Site;
+            eng.ConfirmLaunch(Id(v), craft, UT);
+            Debug.Log("[KerbalNews] \"" + Names.Of(v) + "\" has left the ground: reporting the launch.");
+            if (!Covered(v)) return;
+            var e = Make(EventTypes.Launch, v);
+            e.Detail = craft.LaunchSite;
+            eng.Ingest(e);
+            if (eng.State.OwedFirstLaunch)
+            {
+                eng.State.OwedFirstLaunch = false;
+                var m = Make(EventTypes.Milestone, v);
+                m.Detail = "first launch";
+                eng.Ingest(m);
+            }
+        }
+
+        /// <summary>
+        /// Called a few times a second in flight. Sees held craft leave the ground, and keeps the highest point of the flight
+        /// being flown so the press can be told how far it really went.
+        /// </summary>
+        public void Update()
+        {
+            Safe("ground watch", () =>
+            {
+                if (sceneChanging || !HighLogic.LoadedSceneIsFlight || !FlightGlobals.ready) return;
+                var eng = engine();
+                if (eng.State.Ground.Count > 0 && FlightGlobals.Vessels != null)
+                    foreach (var v in FlightGlobals.Vessels.ToList())
+                        if (v != null && v.loaded && v.mainBody != null) Grounded(v);
+                var a = FlightGlobals.ActiveVessel;
+                if (a == null || a.mainBody == null) return;
+                var home = FlightGlobals.GetHomeBody();
+                bool atHome = home == null || a.mainBody == home;
+                bool airless = atHome && (home == null || !home.atmosphere || home.atmosphereDepth <= 0);
+                bool space = !atHome
+                    || (airless ? a.situation == Vessel.Situations.ORBITING || a.situation == Vessel.Situations.SUB_ORBITAL || a.situation == Vessel.Situations.ESCAPING
+                                : a.altitude > home.atmosphereDepth);
+                eng.NoteFlight(Id(a), a.altitude, atHome, space);
+            });
         }
 
         static bool Flag(TrackedVessel t, string flag)
@@ -135,13 +232,11 @@ namespace KerbalNews.KSP
         {
             Safe("launch", () =>
             {
+                // The game fires this when a craft on the pad is staged or stops being "pre-launch", whether or not it goes anywhere.
+                // So nothing is reported here: the craft is held, and its launch is reported once it has really left the ground.
                 var v = FlightGlobals.ActiveVessel;
-                if (!Newsworthy(v)) return;
-                var craft = Snapshots.Craft(v);
-                engine().TrackLaunch(Id(v), craft, UT);
-                var e = Make(EventTypes.Launch, v);
-                e.Detail = craft.LaunchSite;
-                engine().Ingest(e);
+                if (!Newsworthy(v) || v.mainBody == null) return;
+                Hold(v, null);
             });
         }
 
@@ -153,7 +248,12 @@ namespace KerbalNews.KSP
                 if (!Covered(v)) return;
                 var from = d.from;
                 var to = d.to;
-                if (from == Vessel.Situations.PRELAUNCH) return; // launch is reported by onLaunch
+                if (from == Vessel.Situations.PRELAUNCH)
+                {
+                    // Not a launch yet (it may only have been nudged or staged): hold it until it has really left.
+                    if (Newsworthy(v) && v.mainBody != null) Hold(v, null);
+                    return;
+                }
                 var t = Track(v);
                 if (t == null) return;
                 string body = v.mainBody != null ? v.mainBody.bodyName : "";
@@ -229,7 +329,11 @@ namespace KerbalNews.KSP
                 if (v != null && engine().Tracked(Id(v)) == null)
                 {
                     var t = Track(v);
-                    if (t == null) e.VesselId = "";
+                    if (t == null)
+                    {
+                        e.VesselId = "";
+                        if (engine().Ground(Id(v)) != null) e.Detail = "It happened on the ground at the space centre, during a test of a craft that never took off.";
+                    }
                 }
                 engine().Ingest(e);
             });
@@ -243,6 +347,7 @@ namespace KerbalNews.KSP
         void OnTerminated(ProtoVessel pv)
         {
             if (pv != null) benignDestroy[pv.vesselID] = Time.realtimeSinceStartup;
+            Safe("terminated", () => { if (pv != null) engine().DropGround(pv.persistentId.ToString()); });
         }
 
         /// <summary>Science reaching Kerbin, transmitted or recovered. Kept for the journal; it makes no story by itself.</summary>
@@ -287,6 +392,12 @@ namespace KerbalNews.KSP
                 string id = pv.persistentId.ToString();
                 var t = engine().Tracked(id);
                 MiningLink.NoteRecovery(pv, t);   // any ore aboard reaches the warehouse a moment later
+                if (engine().DropGround(id))
+                {
+                    // Rolled out, tested and taken back in. It never flew, so there is nothing to report, even if another part of the mod listed it.
+                    Debug.Log("[KerbalNews] \"" + Names.Of(pv.vesselName) + "\" was taken back in without leaving the ground: no news.");
+                    return;
+                }
                 if (t == null) return;
                 if (!Flag(t, "recovered")) return;
                 var e = new NewsEvent { Type = EventTypes.Recovery, UT = UT, VesselId = id, VesselName = Names.Of(pv.vesselName), Body = "Kerbin" };
@@ -302,6 +413,14 @@ namespace KerbalNews.KSP
                 if (v == null || sceneChanging || !HighLogic.LoadedSceneIsFlight) return;
                 float when;
                 if (benignDestroy.TryGetValue(v.id, out when) && Time.realtimeSinceStartup - when < 10) return;
+                var held = engine().Ground(Id(v));
+                if (held != null)
+                {
+                    // Destroyed where it stood: a test, not a flight. Blown up in the air seconds after liftoff: a launch that failed.
+                    bool airborne = v.situation == Vessel.Situations.FLYING && v.altitude - held.Alt >= 20 && Covered(v);
+                    if (!airborne) { engine().DropGround(Id(v)); return; }
+                    Promote(v, held);
+                }
                 var t = engine().Tracked(Id(v));
                 if (t == null) return;
                 if (v.situation == Vessel.Situations.PRELAUNCH) return; // rolled out and scrapped
@@ -338,6 +457,9 @@ namespace KerbalNews.KSP
                 string detail = MilestoneText(node.Id, body);
                 if (detail == null) return;
                 var v = HighLogic.LoadedSceneIsFlight ? FlightGlobals.ActiveVessel : null;
+                // The game counts a "first launch" the moment a craft on the pad is staged. The press waits for a real one.
+                if (node.Id == "FirstLaunch" && v != null && engine().Tracked(Id(v)) == null) { engine().State.OwedFirstLaunch = true; return; }
+                if (v != null && engine().Ground(Id(v)) != null) v = null;
                 var e = Make(EventTypes.Milestone, v);
                 e.Detail = detail;
                 if (body != "") e.Body = body;

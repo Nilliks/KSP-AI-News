@@ -72,6 +72,7 @@ namespace KerbalNews
         public void TrackLaunch(string vesselId, CraftSnapshot craft, double ut)
         {
             if (string.IsNullOrEmpty(vesselId)) return;
+            State.Ground.Remove(vesselId);   // a flight now, whatever it was held as
             State.Tracked[vesselId] = new TrackedVessel { VesselId = vesselId, LaunchUT = ut, Craft = craft };
         }
 

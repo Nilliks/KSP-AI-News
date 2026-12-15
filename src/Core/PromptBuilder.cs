@@ -177,6 +177,11 @@ namespace KerbalNews
             TrackedVessel tv;
             if (story.VesselId != "" && state.Tracked.TryGetValue(story.VesselId, out tv) && tv.History.Count > 0)
                 sb.AppendLine("Earlier, the public already heard about this vessel: " + string.Join("; ", tv.History.ToArray()) + ".");
+            if (story.Kind == "mission" && story.VesselId != "" && state.Tracked.TryGetValue(story.VesselId, out tv))
+            {
+                string facts = GroundTests.FlightFacts(tv, story);
+                if (facts != "") sb.AppendLine(facts);
+            }
 
             sb.AppendLine();
             sb.AppendLine("PUBLIC MOOD: " + state.Mood.Describe());

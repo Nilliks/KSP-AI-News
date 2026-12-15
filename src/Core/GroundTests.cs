@@ -1,0 +1,133 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace KerbalNews
+{
+    /// <summary>
+    /// A craft that was rolled out but has not left the ground. Until it does it is not a flight: no launch, no story,
+    /// no entry on the tracked list, and recovering it is not a return from anywhere.
+    /// </summary>
+    public class GroundCraft
+    {
+        public string VesselId = "", Name = "", Body = "", Site = "";
+        public double UT;
+        /// <summary>Where it stood when first seen. Leaving is measured from here.</summary>
+        public double Lat, Lon, Alt;
+
+        public void Save(DataNode n)
+        {
+            n.Add("id", VesselId); n.AddText("name", Name); n.Add("body", Body); n.AddText("site", Site);
+            n.Add("ut", UT); n.Add("lat", Lat); n.Add("lon", Lon); n.Add("alt", Alt);
+        }
+
+        public static GroundCraft Load(DataNode n)
+        {
+            return new GroundCraft
+            {
+                VesselId = n.Get("id", ""), Name = n.GetText("name"), Body = n.Get("body", ""), Site = n.GetText("site"),
+                UT = n.GetDouble("ut"), Lat = n.GetDouble("lat"), Lon = n.GetDouble("lon"), Alt = n.GetDouble("alt"),
+            };
+        }
+    }
+
+    public static class GroundTests
+    {
+        /// <summary>Off the ground and this far above where it stood: it has lifted off. Lower than this is a hop or a part falling over.</summary>
+        public const double ClimbMeters = 100;
+        /// <summary>Off the ground and this far from where it stood: it has flown away (a plane leaving the runway low).</summary>
+        public const double FlownMeters = 1000;
+        /// <summary>On the ground this far from where it stood: it has driven, taxied or sailed off the space centre.</summary>
+        public const double DrivenMeters = 5000;
+        public const int MaxHeld = 60;
+
+        public static bool OnGround(string situation) { return situation == "PRELAUNCH" || situation == "LANDED" || situation == "SPLASHED"; }
+
+        /// <summary>
+        /// Has the craft really left the place where it was rolled out? Staging on the pad, running an engine in the clamps,
+        /// dropping parts, bouncing or rolling about the space centre do not count.
+        /// </summary>
+        public static bool HasLeft(GroundCraft g, string body, string situation, double lat, double lon, double alt, double bodyRadius)
+        {
+            if (g == null) return true;
+            if (!string.IsNullOrEmpty(body) && g.Body != "" && body != g.Body) return true;
+            if (situation == "ORBITING" || situation == "SUB_ORBITAL" || situation == "ESCAPING") return true;
+            double far = Distance(g.Lat, g.Lon, lat, lon, bodyRadius);
+            if (OnGround(situation)) return far >= DrivenMeters;
+            return alt - g.Alt >= ClimbMeters || far >= FlownMeters;
+        }
+
+        /// <summary>Distance over the ground between two points, in metres.</summary>
+        public static double Distance(double lat1, double lon1, double lat2, double lon2, double radius)
+        {
+            if (radius <= 0) return 0;
+            const double rad = Math.PI / 180;
+            double a = Math.Sin((lat2 - lat1) * rad / 2), b = Math.Sin((lon2 - lon1) * rad / 2);
+            double h = a * a + Math.Cos(lat1 * rad) * Math.Cos(lat2 * rad) * b * b;
+            return 2 * radius * Math.Asin(Math.Min(1, Math.Sqrt(Math.Max(0, h))));
+        }
+
+        /// <summary>What the trackers measured, for the writers: the press may not claim more than this.</summary>
+        public static string FlightFacts(TrackedVessel t, Story story)
+        {
+            if (t == null || !t.Watched || story == null) return "";
+            string name = t.Craft != null && t.Craft.VesselName != "" ? t.Craft.VesselName : "the craft";
+            // Anything it did beyond the home world is told by its own events.
+            if (t.Flags.Any(f => f.StartsWith("orbit:") || f.StartsWith("soi:"))) return "";
+            if (t.Space)
+                return story.HasEvent(EventTypes.Launch) ? "TRACKING DATA (fact): " + name + " climbed above the atmosphere into space on this flight. It did not reach orbit." : "";
+            if (t.PeakAlt < 0) return "";
+            double km = t.PeakAlt / 1000.0;
+            string peak = km < 1 ? Math.Round(t.PeakAlt / 10) * 10 + " m" : km < 20 ? km.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " km" : Math.Round(km) + " km";
+            return "TRACKING DATA (fact): " + name + " has NOT reached space or orbit. Its highest altitude so far was about " + peak
+                + ". No article, comment or post may say or imply that it reached space, orbit or another world.";
+        }
+    }
+
+    public partial class NewsEngine
+    {
+        /// <summary>The craft, if it is being held as "rolled out, not flown".</summary>
+        public GroundCraft Ground(string vesselId)
+        {
+            GroundCraft g;
+            return vesselId != null && State.Ground.TryGetValue(vesselId, out g) ? g : null;
+        }
+
+        /// <summary>The craft has been rolled out and has not flown, so nothing about it is news yet.</summary>
+        public bool IsGroundTest(string vesselId) { return Ground(vesselId) != null; }
+
+        /// <summary>Start holding a craft as "on the ground". False when it is already a known flight or already held.</summary>
+        public bool HoldOnGround(GroundCraft g)
+        {
+            if (g == null || string.IsNullOrEmpty(g.VesselId) || IsTracked(g.VesselId) || State.Ground.ContainsKey(g.VesselId)) return false;
+            State.Ground[g.VesselId] = g;
+            // Craft that vanished without the game saying so (another mod removing them) must not pile up.
+            while (State.Ground.Count > GroundTests.MaxHeld)
+                State.Ground.Remove(State.Ground.Values.OrderBy(x => x.UT).First().VesselId);
+            return true;
+        }
+
+        /// <summary>The craft was recovered, scrapped or destroyed where it stood. It was never a flight.</summary>
+        public bool DropGround(string vesselId) { return vesselId != null && State.Ground.Remove(vesselId); }
+
+        /// <summary>The craft has really left the ground: from here on it is a flight like any other.</summary>
+        public TrackedVessel ConfirmLaunch(string vesselId, CraftSnapshot craft, double ut)
+        {
+            if (string.IsNullOrEmpty(vesselId)) return null;
+            DropGround(vesselId);
+            TrackLaunch(vesselId, craft, ut);
+            var t = Tracked(vesselId);
+            if (t != null) t.Watched = true;
+            return t;
+        }
+
+        /// <summary>Where a followed flight is now. Keeps the highest point and whether it has been to space.</summary>
+        public void NoteFlight(string vesselId, double altitude, bool onHomeWorld, bool inSpace)
+        {
+            var t = Tracked(vesselId);
+            if (t == null || !t.Watched) return;
+            if (onHomeWorld && altitude > t.PeakAlt) t.PeakAlt = altitude;
+            if (inSpace) t.Space = true;
+        }
+    }
+}
